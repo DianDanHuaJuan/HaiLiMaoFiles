@@ -1,0 +1,369 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../../../app/di/service_locator.dart';
+import '../../../../core/pairing/pairing_payload.dart';
+import '../cubits/pairing_flow_cubit.dart';
+import '../../data/datasources/pairing_remote_data_source.dart';
+
+/// 附近设备点入时优先打开的入口。
+enum PairingSheetMode { menu, password, scan }
+
+/// 配对弹层入口（列表级顶栏「+」/空态引导/附近设备预填，doc/04 §4.2）。
+Future<void> showPairingSheet(
+  BuildContext context, {
+  String? prefillHost,
+  int? prefillPort,
+  PairingSheetMode preferredMode = PairingSheetMode.menu,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => BlocProvider(
+      create: (_) {
+        final cubit = PairingFlowCubit(
+          hostService: serviceLocator.pairingHostService(),
+          clientService: serviceLocator.pairingClientService(),
+          deviceIdentityService: serviceLocator.deviceIdentityService,
+          transport: const PairingRemoteDataSource(),
+          onPaired: serviceLocator.refreshPairedPeers,
+        );
+        if (preferredMode == PairingSheetMode.password) {
+          cubit.startPassword();
+        } else if (preferredMode == PairingSheetMode.scan) {
+          cubit.startScan();
+        }
+        return cubit;
+      },
+      child: BlocListener<PairingFlowCubit, PairingFlowState>(
+        listener: (ctx, state) {
+          if (state is PairingFlowSuccess) {
+            Future.delayed(const Duration(milliseconds: 900), () {
+              if (sheetContext.mounted) {
+                Navigator.of(sheetContext).maybePop();
+              }
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('配对成功：${state.peerName}')),
+                );
+              }
+            });
+          }
+        },
+        child: PairingSheetBody(
+          prefillHost: prefillHost,
+          prefillPort: prefillPort,
+        ),
+      ),
+    ),
+  );
+}
+
+class PairingSheetBody extends StatefulWidget {
+  const PairingSheetBody({
+    super.key,
+    this.prefillHost,
+    this.prefillPort,
+  });
+
+  final String? prefillHost;
+  final int? prefillPort;
+
+  @override
+  State<PairingSheetBody> createState() => _PairingSheetBodyState();
+}
+
+class _PairingSheetBodyState extends State<PairingSheetBody> {
+  late final TextEditingController _passwordController;
+  late final TextEditingController _hostController;
+  late final TextEditingController _portController;
+
+  @override
+  void initState() {
+    super.initState();
+    _passwordController = TextEditingController();
+    _hostController = TextEditingController(text: widget.prefillHost ?? '');
+    _portController = TextEditingController(
+      text: '${widget.prefillPort ?? defaultHostPort}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    _hostController.dispose();
+    _portController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: BlocBuilder<PairingFlowCubit, PairingFlowState>(
+        builder: (context, state) => switch (state) {
+          PairingFlowIdle() => _buildIdle(context),
+          PairingFlowQrShow(:final payload) => _buildQrShow(context, payload),
+          PairingFlowRunning(:final mode) => switch (mode) {
+              PairingMode.qrShow => _buildSpinner('生成二维码…'),
+              PairingMode.scan => _buildScan(context),
+              PairingMode.password => _buildPasswordForm(context),
+            },
+          PairingFlowFailed(:final message) => _buildFailed(context, message),
+          PairingFlowSuccess(:final peerName) => _buildSuccess(peerName),
+        },
+      ),
+    );
+  }
+
+  Widget _buildIdle(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 12),
+        Container(
+          width: 36,
+          height: 4,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.outlineVariant,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text('添加设备', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        ListTile(
+          leading: const Icon(Icons.qr_code_2),
+          title: const Text('我的二维码'),
+          subtitle: const Text('展示给对方扫一扫'),
+          onTap: () => context.read<PairingFlowCubit>().startQrShow(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.photo_camera_outlined),
+          title: const Text('扫一扫'),
+          subtitle: const Text('扫描对方展示的二维码'),
+          onTap: () => context.read<PairingFlowCubit>().startScan(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.password_outlined),
+          title: const Text('输入密码接入'),
+          subtitle: const Text('输入对方概览页展示的配对密码'),
+          onTap: () => context.read<PairingFlowCubit>().startPassword(),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildQrShow(BuildContext context, PairingPayload payload) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('我的二维码', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text(
+            '让对方在设备页「扫一扫」此码',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: QrImageView(
+              data: payload.encode(),
+              size: 220,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => context.read<PairingFlowCubit>().backToIdle(),
+            child: const Text('返回'),
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpinner(String message) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(message),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScan(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 12),
+        Text('扫一扫', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 280,
+          child: MobileScanner(
+            onDetect: (capture) {
+              final raw = capture.barcodes.isNotEmpty
+                  ? capture.barcodes.first.rawValue
+                  : null;
+              if (raw != null) {
+                context.read<PairingFlowCubit>().handleScanned(raw);
+              }
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            '对准对方「我的二维码」（NASPAIR4）',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        OutlinedButton(
+          onPressed: () => context.read<PairingFlowCubit>().backToIdle(),
+          child: const Text('取消'),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildPasswordForm(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('输入密码接入', style: Theme.of(context).textTheme.titleMedium),
+          if (_hostController.text.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '目标 ${_hostController.text}:${_portController.text}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+          const SizedBox(height: 16),
+          TextField(
+            controller: _passwordController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '配对密码',
+              hintText: '对方概览页「配对密码」',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _hostController,
+            decoration: const InputDecoration(
+              labelText: '对方 IP 地址',
+              hintText: '如 192.168.1.20',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _portController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: '端口',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () =>
+                      context.read<PairingFlowCubit>().backToIdle(),
+                  child: const Text('返回'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _submitPassword,
+                  child: const Text('配对'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  void _submitPassword() {
+    final password = _passwordController.text.trim();
+    final host = _hostController.text.trim();
+    if (password.isEmpty || host.isEmpty) return;
+    final port = int.tryParse(_portController.text.trim()) ?? defaultHostPort;
+    context.read<PairingFlowCubit>().submitPassword(
+          password: password,
+          host: host,
+          port: port,
+        );
+  }
+
+  Widget _buildFailed(BuildContext context, String message) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, size: 48, color: Colors.red),
+          const SizedBox(height: 12),
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              OutlinedButton(
+                onPressed: () => context.read<PairingFlowCubit>().backToIdle(),
+                child: const Text('返回'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: () => context.read<PairingFlowCubit>().retry(),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSuccess(String peerName) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.check_circle, size: 48, color: Colors.green),
+          const SizedBox(height: 12),
+          const Text('配对成功'),
+          Text(peerName, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
+}

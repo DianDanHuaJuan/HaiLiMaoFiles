@@ -1013,7 +1013,7 @@ packages:
     source: hosted
     version: "1.12.1"
   stream_channel:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: stream_channel
       sha256: "969e04c80b8bcdf826f8f16579c7b14d780458bd97f56d107d3950fdbeef059d"
@@ -1156,14 +1156,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.4.0"
-  video_thumbnail_plugin:
-    dependency: "direct main"
-    description:
-      name: video_thumbnail_plugin
-      sha256: "8fc390690d7413717f7801c79418afedcedd7fb568eaec895022fe9e3e0f5033"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.0.5"
   visibility_detector:
     dependency: transitive
     description:

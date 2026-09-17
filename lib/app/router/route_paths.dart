@@ -1,16 +1,29 @@
-/// Central route path constants (doc/02 §3.5).
+/// 三导航路由路径常量（doc/04 §7.2，决策 #16）。
 class RoutePaths {
   static const home = '/';
-  static const devices = '/devices';
-  static const deviceDetail = '/device/:peerId';
-  static const deviceChat = '/device/:peerId/chat';
-  static const files = '/files';
+
+  // 三 Tab 分支
+  static const overview = '/overview'; // Tab0 初始路由
+  static const devices = '/devices'; // Tab1 列表级
+  static const devicesSelfFiles =
+      '/devices/self/files'; // Tab1 子路由（本机卡；self 为保留字）
+  static const deviceInteract = '/devices/:peerId'; // Tab1 详情级容器
+  static const deviceChat = '/devices/:peerId/chat'; // chat 子页
+  static const deviceFiles = '/devices/:peerId/files'; // files 子页
+  static const settings = '/settings'; // Tab2
+
+  // 顶层 push 弹出页
+  static const transfers = '/transfers';
+  static const deviceInfo = '/device/:peerId';
   static const previewGallery = '/preview/gallery';
-  static const transfer = '/transfer';
-  static const backup = '/backup';
+  static const previewVideo = '/preview/video';
+  static const backupPlans = '/backup/plans';
   static const backupEdit = '/backup/edit';
-  static const nas = '/nas';
-  static const nasBackupFiles = '/nas/backup-files';
-  static const settings = '/settings';
+  static const settingsPeers = '/settings/peers';
   static const settingsAvatar = '/settings/avatar';
+
+  // 参数化路径拼接（页面跳转用）
+  static String deviceInteractFor(String peerId) => '/devices/$peerId';
+  static String deviceChatFor(String peerId) => '/devices/$peerId/chat';
+  static String deviceFilesFor(String peerId) => '/devices/$peerId/files';
 }

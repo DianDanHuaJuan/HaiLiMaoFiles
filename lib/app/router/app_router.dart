@@ -1,16 +1,20 @@
 import 'package:go_router/go_router.dart';
 
-import '../../../features/backup/presentation/pages/backup_page.dart';
-import '../../../features/devices/presentation/pages/device_list_page.dart';
-import '../../../features/files/presentation/pages/file_browser_page.dart';
+import '../../../features/devices/presentation/pages/device_chat_page.dart';
+import '../../../features/devices/presentation/pages/device_files_page.dart';
+import '../../../features/devices/presentation/pages/device_interact_page.dart';
+import '../../../features/devices/presentation/pages/devices_page.dart';
 import '../../../features/home/presentation/pages/home_shell_page.dart';
+import '../../../features/overview/presentation/pages/overview_page.dart';
 import '../../../features/settings/presentation/pages/settings_page.dart';
-import '../../../features/transfer/presentation/pages/transfer_page.dart';
 import 'route_paths.dart';
 
+/// 三导航路由表（doc/04 §7.2，决策 #16）：
+/// Tab0 概览（初始）/ Tab1 设备（列表级→详情级 chat|files）/ Tab2 设置；
+/// 传输、设备详情信息、预览、备份、peer 管理为顶层 push，阶段 2-4 陆续接入。
 GoRouter buildAppRouter() {
   return GoRouter(
-    initialLocation: RoutePaths.devices,
+    initialLocation: RoutePaths.overview,
     routes: [
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
@@ -19,32 +23,41 @@ GoRouter buildAppRouter() {
           StatefulShellBranch(
             routes: [
               GoRoute(
+                path: RoutePaths.overview,
+                builder: (context, state) => const OverviewPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
                 path: RoutePaths.devices,
-                builder: (context, state) => const DeviceListPage(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.files,
-                builder: (context, state) => const FileBrowserPage(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.transfer,
-                builder: (context, state) => const TransferPage(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: RoutePaths.backup,
-                builder: (context, state) => const BackupPage(),
+                builder: (context, state) => const DevicesPage(),
+                routes: [
+                  // self 保留字路由须声明在 :peerId 之前（匹配顺序）
+                  GoRoute(
+                    path: 'self/files',
+                    builder: (context, state) =>
+                        const DeviceFilesPage(isSelf: true),
+                  ),
+                  GoRoute(
+                    path: ':peerId',
+                    builder: (context, state) => DeviceInteractPage(
+                      peerId: state.pathParameters['peerId']!,
+                    ),
+                    routes: [
+                      GoRoute(
+                        path: 'chat',
+                        builder: (context, state) => const DeviceChatPage(),
+                      ),
+                      GoRoute(
+                        path: 'files',
+                        builder: (context, state) =>
+                            const DeviceFilesPage(isSelf: false),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ],
           ),

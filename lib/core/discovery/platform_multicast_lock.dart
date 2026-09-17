@@ -1,0 +1,29 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+import 'discovery_service.dart' show MulticastLock;
+
+/// Android MulticastLock 平台桥（Kotlin MulticastLockBridge 对侧）。
+/// 非 Android 平台退化 Noop（Windows 版无需锁）。
+class PlatformMulticastLock implements MulticastLock {
+  static const _channel = MethodChannel('com.diubangwenjian/multicast_lock');
+
+  @override
+  Future<void> acquire() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('acquire');
+    } catch (_) {
+      // 无 Wi-Fi 服务/权限异常：发现降级（组播可能收不到，配对仍可用）
+    }
+  }
+
+  @override
+  Future<void> release() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('release');
+    } catch (_) {}
+  }
+}

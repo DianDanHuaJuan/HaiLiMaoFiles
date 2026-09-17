@@ -66,10 +66,10 @@ dependencies:
   wechat_assets_picker: ^10.1.1
   photo_manager: ^3.9.0
   flutter_svg: ^2.1.0
-  video_thumbnail_plugin: ^0.0.4+2
 
   # Device info
   device_info_plus: ^12.0.0
+  stream_channel: ^2.1.4
 
 dependency_overrides:
   sqlite3: 2.9.4

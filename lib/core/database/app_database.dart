@@ -7,10 +7,16 @@ import 'migration_registry.dart';
 /// Single SQLite database (app.db) backing all features
 /// (doc/01 §五: one database, one source of truth).
 ///
-/// Phase 0: empty migration set; features register their
-/// SchemaMigration scripts via MigrationRegistry in later phases.
+/// 各 feature 的建表/升级脚本在 DI 装配时传入 [migrations]，
+/// AppDatabase 按 version 顺序执行（集中 schema_version）。
 class AppDatabase {
   static const String _dbName = 'app.db';
+
+  AppDatabase({List<SchemaMigration> migrations = const []}) {
+    for (final migration in migrations) {
+      MigrationRegistry.register(migration);
+    }
+  }
 
   Database? _database;
 

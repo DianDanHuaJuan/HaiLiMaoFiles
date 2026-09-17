@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-/// 5-tab navigation shell:
-/// devices / files / transfer / backup / settings (doc/02 §3.3 home).
+/// 三导航壳：概览/设备/设置（doc/04 §1.1，决策 #16）。
+/// 徽章规则：Tab1=聊天未读（阶段 2 接入）；Tab0=传输中任务数（阶段 4 接入）。
 class HomeShellPage extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -20,24 +20,14 @@ class HomeShellPage extends StatelessWidget {
         ),
         destinations: const [
           NavigationDestination(
+            icon: Icon(Icons.dns_outlined),
+            selectedIcon: Icon(Icons.dns),
+            label: '概览',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.devices_outlined),
             selectedIcon: Icon(Icons.devices),
             label: '设备',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.folder_outlined),
-            selectedIcon: Icon(Icons.folder),
-            label: '我的文件',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.swap_vert),
-            selectedIcon: Icon(Icons.swap_vert),
-            label: '传输',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.backup_outlined),
-            selectedIcon: Icon(Icons.backup),
-            label: '备份',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),

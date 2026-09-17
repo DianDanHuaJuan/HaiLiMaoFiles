@@ -1,0 +1,133 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+
+import '../auth/request_signer.dart';
+import '../identity/peer.dart';
+import '../identity/peer_repository.dart';
+
+/// 日常受信 API 客户端（doc/02 core/network：peer_api_client）。
+///
+/// 日常请求（非配对引导）统一走此栈：
+/// ① 按指纹查 peers 表 → 取地址 + secret（不在表 = 未配对，直接失败）；
+/// ② Bearer shared secret + X-Peer-Fingerprint；
+/// ③ TLS 证书固定：badCertificateCallback 验对端证书 DER 指纹 = peer
+///    指纹（防 MITM——announce 地址只是线索，证书才是身份）。
+///
+/// 连接复用：每 peer 一个缓存的 Dio 实例（HttpClient keep-alive）。
+class PeerApiClient {
+  PeerApiClient({
+    required Future<PeerRepository> Function() peerRepository,
+    required this.selfFingerprint,
+    RequestSigner signer = const RequestSigner(),
+    Dio? dio,
+    Duration connectTimeout = const Duration(seconds: 8),
+    Duration receiveTimeout = const Duration(seconds: 12),
+  })  : _peerRepository = peerRepository,
+        _signer = signer,
+        _dio = dio,
+        _connectTimeout = connectTimeout,
+        _receiveTimeout = receiveTimeout;
+
+  /// 本机指纹（呈递己方身份——对端 peers 表按此查行验 Bearer）。
+  final String selfFingerprint;
+
+  final Future<PeerRepository> Function() _peerRepository;
+  final RequestSigner _signer;
+  final Dio? _dio;
+
+  final Duration _connectTimeout;
+  final Duration _receiveTimeout;
+
+  final Map<String, Dio> _dioByFingerprint = {};
+
+  /// GET 受信端点（ping/file_list 等幂等读）。
+  Future<PeerApiResponse?> get(
+    String fingerprint,
+    String path, {
+    Map<String, dynamic>? query,
+  }) =>
+      _request(fingerprint, 'GET', path, queryParameters: query);
+
+  /// POST 受信端点（阶段 2 互传写操作）。
+  Future<PeerApiResponse?> post(
+    String fingerprint,
+    String path, {
+    Object? body,
+  }) =>
+      _request(fingerprint, 'POST', path, data: body);
+
+  Future<PeerApiResponse?> _request(
+    String fingerprint,
+    String method,
+    String path, {
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+  }) async {
+    final repository = await _peerRepository();
+    final peer = await repository.findByFingerprint(fingerprint);
+    if (peer == null) return null; // 未配对/已吊销
+    final address = peer.lastSeenAddress;
+    if (address == null || address.isEmpty) return null; // 无地址线索
+
+    final dio = _dioFor(peer);
+    final headers = _signer
+        .sign(
+          fingerprint: selfFingerprint,
+          secret: peer.secret,
+        )
+        .toMap();
+    try {
+      final response = await dio.request<dynamic>(
+        'https://$address$path',
+        data: data,
+        queryParameters: queryParameters,
+        options: Options(
+          method: method,
+          headers: headers,
+          validateStatus: (status) => status == 200,
+        ),
+      );
+      return PeerApiResponse(statusCode: 200, data: response.data);
+    } on DioException {
+      // 网络不可达 / 401 / 超时——调用侧按 null 判不可达
+      return null;
+    }
+  }
+
+  /// 每 peer 专属 Dio（证书固定绑定指纹；HttpClient 内部连接池复用）。
+  Dio _dioFor(Peer peer) {
+    final injected = _dio;
+    if (injected != null) return injected; // 测试注入单例
+    final cached = _dioByFingerprint[peer.fingerprint];
+    if (cached != null) return cached;
+
+    final dio = Dio();
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () => HttpClient()
+        ..badCertificateCallback = (cert, _, _) {
+          // 证书固定：对端证书 DER SHA-256 = peer 指纹（Syncthing 式）
+          final der = sha256.convert(cert.der).toString();
+          return der == peer.fingerprint;
+        },
+    );
+    dio.options
+      ..connectTimeout = _connectTimeout
+      ..receiveTimeout = _receiveTimeout;
+    _dioByFingerprint[peer.fingerprint] = dio;
+    return dio;
+  }
+
+  /// 对端吊销/地址变更后清缓存。
+  void invalidate(String fingerprint) => _dioByFingerprint.remove(fingerprint);
+}
+
+/// 受信应答（200 才非 null）。
+class PeerApiResponse {
+  const PeerApiResponse({required this.statusCode, required this.data});
+
+  final int statusCode;
+  final dynamic data;
+}
