@@ -37,6 +37,7 @@ class PairPasswordService {
     final generated = _crypto.generatePassword();
     await keyValueStore.setString(_kPassword, generated);
     _resetFailures();
+    _clearKeyCache();
     return generated;
   }
 
@@ -76,14 +77,29 @@ class PairPasswordService {
     return until.difference(DateTime.now()).inSeconds;
   }
 
-  /// 客户侧：密码派生密钥（enroll 载荷加密用）。
-  Future<List<int>> deriveKey(String password) =>
-      _crypto.deriveKeyFromPassword(password);
+  /// 客户侧 / 宿主侧：密码派生密钥（PBKDF2 较慢，按密码缓存）。
+  Future<List<int>> deriveKey(String password) async {
+    if (_cachedPassword == password && _cachedKey != null) {
+      return _cachedKey!;
+    }
+    final key = await _crypto.deriveKeyFromPassword(password);
+    _cachedPassword = password;
+    _cachedKey = key;
+    return key;
+  }
 
   void _resetFailures() {
     _failures = 0;
     _lockedUntil = null;
   }
+
+  void _clearKeyCache() {
+    _cachedPassword = null;
+    _cachedKey = null;
+  }
+
+  String? _cachedPassword;
+  List<int>? _cachedKey;
 }
 
 /// 一次性票据 + X25519 会话私钥（配对会话防重放）。

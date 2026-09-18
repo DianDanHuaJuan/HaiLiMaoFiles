@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth/peer_fingerprint_middleware.dart';
+import '../../core/common/app_logger.dart';
 import '../../core/common/key_value_store.dart';
 import '../../core/database/app_database.dart';
 import '../../core/discovery/discovery_service.dart';
+import '../../core/discovery/paired_peer_probe.dart';
 import '../../core/discovery/peer_registry.dart';
 import '../../core/discovery/platform_multicast_lock.dart';
 import '../../core/host/http_host_service.dart';
@@ -17,6 +19,7 @@ import '../../core/identity/migrations.dart' as identity;
 import '../../core/identity/peer.dart';
 import '../../core/identity/peer_repository.dart';
 import '../../core/identity/tls_certificate_manager.dart';
+import '../../core/network/peer_address.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
 import '../../features/devices/data/host_endpoints/pairing_endpoint.dart';
@@ -52,9 +55,12 @@ class ServiceLocator {
   Future<PairingHostService>? _pairingHostServiceFuture;
   Future<PairingClientService>? _pairingClientServiceFuture;
   Future<HttpHostService>? _hostServiceFuture;
+  HttpHostService? _hostService;
   DiscoveryService? _discoveryService;
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
+  PeerApiClient? _probeApiClient;
+  PairedPeerProbe? _pairedPeerProbe;
   Timer? _sweepTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
 
@@ -150,6 +156,7 @@ class ServiceLocator {
         },
         localAddress: await resolvedAddress,
         port: hostPort,
+        onPeerWritten: (peer) => onPairingSettled(peer),
       );
     }();
   }
@@ -162,6 +169,32 @@ class ServiceLocator {
       );
     }();
   }
+
+  /// 确保常驻宿主已监听（配对前调用，避免尚未 bind 就 enroll）。
+  Future<void> ensureHostRunning() async {
+    if (_keyValueStore == null) return; // DI 未就绪（单测）时跳过
+    AppLogger.log(
+      'ensureHostRunning…',
+      scope: 'pairing',
+      details: {'alreadyRunning': isHostRunning, 'port': hostPort},
+    );
+    final host = await hostService();
+    if (!host.isRunning) {
+      await host.start();
+    }
+    AppLogger.log(
+      'ensureHostRunning done',
+      scope: 'pairing',
+      details: {
+        'running': host.isRunning,
+        'boundPort': host.boundPort,
+      },
+    );
+  }
+
+  bool get isHostRunning => _hostService?.isRunning ?? false;
+
+  int? get boundHostPort => _hostService?.boundPort;
 
   /// 常驻宿主（bindSecure + 配对端点；阶段 2 增挂互传端点）。
   Future<HttpHostService> hostService() {
@@ -180,7 +213,7 @@ class ServiceLocator {
         PingEndpoint.path,
         PingEndpoint(identityService: deviceIdentityService).handler,
       );
-      return HttpHostService(
+      final host = HttpHostService(
         port: hostPort,
         securityContext: deviceIdentityService.serverSecurityContext(),
         publicRoutes: router,
@@ -196,6 +229,8 @@ class ServiceLocator {
           ),
         ],
       );
+      _hostService = host;
+      return host;
     }();
   }
 
@@ -243,6 +278,58 @@ class ServiceLocator {
     return _peerApiClient!;
   }
 
+  /// 设备页按需探活（短超时，避免离线机拖死整批）。
+  PeerApiClient _probePeerApiClient() {
+    final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
+    final cached = _probeApiClient;
+    if (cached == null || cached.selfFingerprint != fp) {
+      _probeApiClient = PeerApiClient(
+        peerRepository: peerRepository,
+        selfFingerprint: fp,
+        connectTimeout: const Duration(seconds: 1),
+        receiveTimeout: const Duration(seconds: 1),
+      );
+    }
+    return _probeApiClient!;
+  }
+
+  /// 切到设备 Tab 时触发的按需 ping（非后台常驻）。
+  PairedPeerProbe pairedPeerProbe() {
+    return _pairedPeerProbe ??= PairedPeerProbe(
+      ping: (fingerprint) async {
+        final response =
+            await _probePeerApiClient().get(fingerprint, '/api/v1/ping');
+        return response != null;
+      },
+      peerRegistry: peerRegistry,
+    );
+  }
+
+  /// 配对成功收尾（双边对称）：刷新列表、暂态在线、组播、单点探活。
+  Future<void> onPairingSettled(Peer peer) async {
+    await refreshPairedPeers();
+    await peerRegistry().reloadPaired();
+    discoveryService().announceNow();
+
+    final address = peer.lastSeenAddress;
+    if (address != null && address.isNotEmpty) {
+      peerRegistry().markReachable(
+        fingerprint: peer.fingerprint,
+        name: peer.name,
+        model: peer.model,
+        address: address,
+      );
+      unawaited(pairedPeerProbe().probeOne(peer, force: true));
+    }
+    peerApiClient().invalidate(peer.fingerprint);
+    _probeApiClient?.invalidate(peer.fingerprint);
+  }
+
+  /// 设备 Tab 可见：对 peers 表做节流探活。
+  Future<void> probePairedPeersOnDevicesVisible() async {
+    await pairedPeerProbe().probeVisible(pairedPeers.value);
+  }
+
   /// 启动发现链路（bootstrap 调用；宿主启动后）：
   /// 组播 announce + 监听 + 在线聚合 + 周期超时扫描 + 已配对地址回写。
   Future<void> startDiscovery() async {
@@ -273,11 +360,13 @@ class ServiceLocator {
       final repo = await peerRepository();
       final existing = await repo.findByFingerprint(payload.fingerprint);
       if (existing == null) return;
-      final address = '${payload.host}:${payload.port}';
+      final address = PeerAddress.format(payload.host, payload.port);
+      if (address == null) return;
       if (existing.lastSeenAddress == address) return;
       await repo.updateLastSeenAddress(payload.fingerprint, address);
       await refreshPairedPeers();
       peerApiClient().invalidate(payload.fingerprint);
+      _probeApiClient?.invalidate(payload.fingerprint);
     } catch (_) {}
   }
 

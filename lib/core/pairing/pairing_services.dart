@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import '../common/app_logger.dart';
 import '../common/key_value_store.dart';
 import '../identity/peer.dart';
+import '../network/peer_address.dart';
 import 'pair_password_service.dart';
 import 'pairing_payload.dart';
 import 'qr_crypto.dart';
@@ -47,7 +50,7 @@ class EnrollRequest {
         fingerprint: json['fp'] as String,
         deviceName: json['name'] as String,
         model: json['model'] as String,
-        listenPort: json['listenPort'] as int?,
+        listenPort: (json['listenPort'] as num?)?.toInt(),
       );
 }
 
@@ -122,6 +125,7 @@ class PairingHostService {
     required this.identity,
     required this.localAddress,
     required this.port,
+    this.onPeerWritten,
     PairingTicketRegistry? ticketRegistry,
     PairPasswordService? passwordService,
     PairingCrypto? crypto,
@@ -135,6 +139,9 @@ class PairingHostService {
   final LocalIdentityProvider identity;
   final String localAddress;
   final int port;
+
+  /// enroll 落表后钩子（刷新 UI / 暂态在线 / 探活）。
+  final Future<void> Function(Peer peer)? onPeerWritten;
 
   final PairingTicketRegistry _ticketRegistry;
   final PairPasswordService _passwordService;
@@ -176,12 +183,26 @@ class PairingHostService {
     String? remoteIp,
   }) async {
     final privateKeyBytes = _ticketRegistry.peekPrivateKey(ticket);
-    if (privateKeyBytes == null) return null;
+    if (privateKeyBytes == null) {
+      AppLogger.log(
+        'QR enroll reject: ticket unknown/expired',
+        scope: 'pairing',
+        details: {
+          'ticket': ticket.length >= 8 ? '${ticket.substring(0, 8)}…' : ticket,
+        },
+      );
+      return null;
+    }
 
     List<int> peerPublic;
     try {
       peerPublic = base64Url.decode(base64Url.normalize(clientPublicKey));
-    } catch (_) {
+    } catch (error) {
+      AppLogger.log(
+        'QR enroll reject: bad client_pub',
+        scope: 'pairing',
+        error: error,
+      );
       return null;
     }
 
@@ -192,14 +213,37 @@ class PairingHostService {
       peerPublicKeyBytes: peerPublic,
     );
     final opened = await _crypto.open(key: key, sealed: sealed);
-    if (opened == null) return null;
+    if (opened == null) {
+      AppLogger.log('QR enroll reject: decrypt failed', scope: 'pairing');
+      return null;
+    }
     final request = EnrollRequest.fromJson(opened);
 
     if (request.ticket != ticket || !_ticketRegistry.consume(ticket)) {
+      AppLogger.log(
+        'QR enroll reject: ticket mismatch or replay',
+        scope: 'pairing',
+      );
       return null;
     }
 
     final response = await _writePeer(request, remoteIp: remoteIp);
+    if (response == null) {
+      AppLogger.log('QR enroll reject: writePeer failed', scope: 'pairing');
+      return null;
+    }
+    AppLogger.log(
+      'QR enroll writePeer ok',
+      scope: 'pairing',
+      details: {
+        'peerFp': request.fingerprint.length >= 8
+            ? '${request.fingerprint.substring(0, 8)}…'
+            : request.fingerprint,
+        'peerName': request.deviceName,
+        'remoteIp': remoteIp,
+        'listenPort': request.listenPort,
+      },
+    );
     return _crypto.seal(key: key, plaintext: response.toJson());
   }
 
@@ -208,33 +252,86 @@ class PairingHostService {
     required String sealed,
     String? remoteIp,
   }) async {
+    final sw = Stopwatch()..start();
     final key =
         await _passwordService.deriveKey(await _passwordService.password());
+    AppLogger.log(
+      'password enroll key ready',
+      scope: 'pairing',
+      details: {'deriveMs': sw.elapsedMilliseconds},
+    );
     final opened = await _crypto.open(key: key, sealed: sealed);
-    if (opened == null) return null;
+    if (opened == null) {
+      AppLogger.log(
+        'password enroll reject: decrypt failed (wrong password?)',
+        scope: 'pairing',
+        details: {'elapsedMs': sw.elapsedMilliseconds},
+      );
+      return null;
+    }
     final request = EnrollRequest.fromJson(opened);
 
     final response = await _writePeer(request, remoteIp: remoteIp);
+    if (response == null) {
+      AppLogger.log('password enroll reject: writePeer failed', scope: 'pairing');
+      return null;
+    }
+    AppLogger.log(
+      'password enroll writePeer ok',
+      scope: 'pairing',
+      details: {
+        'peerFp': request.fingerprint.length >= 8
+            ? '${request.fingerprint.substring(0, 8)}…'
+            : request.fingerprint,
+        'peerName': request.deviceName,
+        'remoteIp': remoteIp,
+        'listenPort': request.listenPort,
+        'elapsedMs': sw.elapsedMilliseconds,
+      },
+    );
     return _crypto.seal(key: key, plaintext: response.toJson());
   }
 
-  Future<EnrollResponse> _writePeer(
+  /// listenPort 必填；地址用 PeerAddress 规范化。缺端口则拒绝 enroll。
+  Future<EnrollResponse?> _writePeer(
     EnrollRequest request, {
     String? remoteIp,
   }) async {
+    final listenPort = request.listenPort;
+    if (listenPort == null || listenPort <= 0 || listenPort > 65535) {
+      AppLogger.log(
+        'enroll rejected: missing/invalid listenPort',
+        scope: 'pairing',
+        details: {'listenPort': listenPort},
+      );
+      return null;
+    }
+
     final self = await identity();
     final secret = _generateSecret();
-    final dialAddress = remoteIp == null
-        ? null
-        : '$remoteIp:${request.listenPort ?? port}';
-    await peerRepository.upsert(Peer(
+    final dialAddress = PeerAddress.format(remoteIp, listenPort);
+    if (dialAddress == null) {
+      AppLogger.log(
+        'enroll: peer written without dial address (remoteIp unusable)',
+        scope: 'pairing',
+        details: {'remoteIp': remoteIp, 'listenPort': listenPort},
+      );
+    }
+
+    final peer = Peer(
       fingerprint: request.fingerprint,
       name: request.deviceName,
       model: request.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: secret,
       lastSeenAddress: dialAddress,
-    ));
+    );
+    await peerRepository.upsert(peer);
+    // 收尾不阻塞 enroll HTTP 应答（避免 PBKDF2+探活拖垮客户端超时）
+    final hook = onPeerWritten;
+    if (hook != null) {
+      unawaited(Future(() => hook(peer)));
+    }
     return EnrollResponse(
       fingerprint: self.fingerprint,
       deviceName: self.name,
@@ -332,7 +429,7 @@ class PairingClientService {
       model: response.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,
-      lastSeenAddress: '${payload.host}:${payload.port}',
+      lastSeenAddress: PeerAddress.format(payload.host, payload.port),
     );
     await peerRepository.upsert(peer);
     return PairingResult(
@@ -360,7 +457,7 @@ class PairingClientService {
       model: response.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,
-      lastSeenAddress: '$host:$port',
+      lastSeenAddress: PeerAddress.format(host, port),
     );
     await peerRepository.upsert(peer);
     return PairingResult(peer: peer, host: host, port: port);

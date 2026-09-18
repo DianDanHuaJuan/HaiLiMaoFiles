@@ -1,7 +1,9 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../core/common/app_logger.dart';
 import '../../../../core/identity/device_identity_service.dart';
+import '../../../../core/identity/peer.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../../core/pairing/pairing_services.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
@@ -66,9 +68,8 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
   final DeviceIdentityService deviceIdentityService;
   final PairingEnrollTransport transport;
 
-  /// 配对成功钩子（UI 层注入 serviceLocator.refreshPairedPeers——
-  /// 概览/设备两页的已配对列表即时刷新；测试可省略）。
-  final Future<void> Function()? onPaired;
+  /// 配对成功钩子（传入刚写入的对方 peer；UI 注入 onPairingSettled）。
+  final Future<void> Function(Peer peer)? onPaired;
 
   /// 「我的二维码」：生成本机配对载荷（被扫方）。
   Future<void> startQrShow() async {
@@ -76,8 +77,19 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
     try {
       final host = await _hostService;
       final payload = await host.buildQrPayload();
+      AppLogger.log(
+        'QR show ready',
+        scope: 'pairing',
+        details: {
+          'host': payload.host,
+          'port': payload.port,
+          'fp': _fp8(payload.fingerprint),
+          'ticket': payload.ticket.substring(0, 8),
+        },
+      );
       emit(PairingFlowQrShow(payload));
-    } catch (_) {
+    } catch (error) {
+      AppLogger.log('QR show failed', scope: 'pairing', error: error);
       emit(const PairingFlowFailed('二维码生成失败，请重试'));
     }
   }
@@ -90,19 +102,33 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
       emit(const PairingFlowRunning(PairingMode.password));
 
   /// 扫码结果回调（MobileScanner onDetect）。
-  ///
-  /// 非 NASPAIR4 格式忽略（继续取景等下一帧）；有效则走 enroll 闭环。
   Future<void> handleScanned(String raw) async {
     if (state is! PairingFlowRunning ||
         (state as PairingFlowRunning).mode != PairingMode.scan) {
-      return; // 防重复提交（enroll 进行中后到的帧忽略）
+      return;
     }
     final payload = PairingPayload.decode(raw);
-    if (payload == null) return;
+    if (payload == null) {
+      AppLogger.log(
+        'scan ignored: not NASPAIR4',
+        scope: 'pairing',
+        details: {'rawLen': raw.length},
+      );
+      return;
+    }
+    AppLogger.log(
+      'scan decoded',
+      scope: 'pairing',
+      details: {
+        'host': payload.host,
+        'port': payload.port,
+        'fp': _fp8(payload.fingerprint),
+      },
+    );
     await _enrollQr(payload);
   }
 
-  /// 密码提交（host:port 为对方地址——阶段 1 手动输入，阶段 2 发现预填）。
+  /// 密码提交。
   Future<void> submitPassword({
     required String password,
     required String host,
@@ -112,86 +138,208 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         (state as PairingFlowRunning).mode != PairingMode.password) {
       return;
     }
-    final identity = await deviceIdentityService.identity;
-    final client = await _clientService;
+    AppLogger.log(
+      'password enroll start',
+      scope: 'pairing',
+      details: {
+        'targetHost': host,
+        'targetPort': port,
+        'passwordLen': password.length,
+        'selfListenPort': serviceLocator.hostPort,
+        'selfHostRunning': serviceLocator.isHostRunning,
+      },
+    );
+    try {
+      await serviceLocator.ensureHostRunning();
+      AppLogger.log(
+        'local host ensured',
+        scope: 'pairing',
+        details: {
+          'running': serviceLocator.isHostRunning,
+          'boundPort': serviceLocator.boundHostPort,
+        },
+      );
+      final identity = await deviceIdentityService.identity;
+      final client = await _clientService;
 
-    final sealed = await client.buildPasswordEnroll(
-      password: password,
-      fingerprint: identity.fingerprint,
-      deviceName: identity.deviceName,
-      model: identity.model,
-      listenPort: serviceLocator.hostPort,
-    );
-    final sealedResponse = await transport.postEnroll(
-      host: host,
-      port: port,
-      path: PairPasswordEndpoint.path,
-      sealed: sealed,
-    );
-    if (sealedResponse == null) {
-      emit(const PairingFlowFailed('无法连接对方或密码错误'));
-      return;
+      AppLogger.log('building password sealed…', scope: 'pairing');
+      final sealed = await client.buildPasswordEnroll(
+        password: password,
+        fingerprint: identity.fingerprint,
+        deviceName: identity.deviceName,
+        model: identity.model,
+        listenPort: serviceLocator.hostPort,
+      );
+      AppLogger.log(
+        'password sealed ready, posting…',
+        scope: 'pairing',
+        details: {'sealedLen': sealed.length, 'selfFp': _fp8(identity.fingerprint)},
+      );
+      final sealedResponse = await transport.postEnroll(
+        host: host,
+        port: port,
+        path: PairPasswordEndpoint.path,
+        sealed: sealed,
+      );
+      if (sealedResponse == null) {
+        AppLogger.log('password enroll: empty sealed response', scope: 'pairing');
+        emit(const PairingFlowFailed('无法连接对方或密码错误'));
+        return;
+      }
+      AppLogger.log(
+        'password enroll response ok, consuming…',
+        scope: 'pairing',
+        details: {'responseLen': sealedResponse.length},
+      );
+      final result = await client.consumePasswordResponse(
+        password: password,
+        sealedResponse: sealedResponse,
+        host: host,
+        port: port,
+      );
+      if (result == null) {
+        AppLogger.log('password consume failed', scope: 'pairing');
+        emit(const PairingFlowFailed('应答校验失败，配对未完成'));
+        return;
+      }
+      AppLogger.log(
+        'password enroll success',
+        scope: 'pairing',
+        details: {
+          'peer': result.peer.name,
+          'peerFp': _fp8(result.peer.fingerprint),
+          'address': result.peer.lastSeenAddress,
+        },
+      );
+      await onPaired?.call(result.peer);
+      emit(PairingFlowSuccess(result.peer.name));
+    } on PairingTransportException catch (error) {
+      AppLogger.log(
+        'password enroll transport failed',
+        scope: 'pairing',
+        details: {'message': error.message},
+      );
+      emit(PairingFlowFailed(error.message));
+    } catch (error, st) {
+      AppLogger.log(
+        'password enroll exception',
+        scope: 'pairing',
+        error: error,
+        stackTrace: st,
+      );
+      emit(PairingFlowFailed('配对失败：$error'));
     }
-    final result = await client.consumePasswordResponse(
-      password: password,
-      sealedResponse: sealedResponse,
-      host: host,
-      port: port,
-    );
-    if (result == null) {
-      emit(const PairingFlowFailed('应答校验失败，配对未完成'));
-      return;
-    }
-    await onPaired?.call();
-    emit(PairingFlowSuccess(result.peer.name));
   }
 
-  /// 失败后重试（回三入口重新选择）。
   void retry() {
     if (state is PairingFlowFailed) emit(const PairingFlowIdle());
   }
 
-  /// 任意态返回三入口。
   void backToIdle() => emit(const PairingFlowIdle());
 
   Future<void> _enrollQr(PairingPayload payload) async {
-    // 进入 enroll 后切出 scan，避免相机连帧重复提交
     emit(const PairingFlowRunning(PairingMode.qrShow));
-    final identity = await deviceIdentityService.identity;
-    final client = await _clientService;
-
-    final package = await client.buildQrEnroll(
-      payload: payload,
-      fingerprint: identity.fingerprint,
-      deviceName: identity.deviceName,
-      model: identity.model,
-      listenPort: serviceLocator.hostPort,
-    );
-    final sealedResponse = await transport.postEnroll(
-      host: payload.host,
-      port: payload.port,
-      path: PairingEndpoint.path,
-      sealed: package.sealed,
-      expectedFingerprint: payload.fingerprint,
-      extraBody: {
-        'client_pub': package.clientPublicKey,
-        'ticket': payload.ticket,
+    AppLogger.log(
+      'QR enroll start',
+      scope: 'pairing',
+      details: {
+        'targetHost': payload.host,
+        'targetPort': payload.port,
+        'targetFp': _fp8(payload.fingerprint),
+        'selfListenPort': serviceLocator.hostPort,
+        'selfHostRunning': serviceLocator.isHostRunning,
       },
     );
-    if (sealedResponse == null) {
-      emit(const PairingFlowFailed('无法连接对方或配对被拒绝'));
-      return;
+    try {
+      await serviceLocator.ensureHostRunning();
+      AppLogger.log(
+        'local host ensured',
+        scope: 'pairing',
+        details: {
+          'running': serviceLocator.isHostRunning,
+          'boundPort': serviceLocator.boundHostPort,
+        },
+      );
+      final identity = await deviceIdentityService.identity;
+      final client = await _clientService;
+
+      AppLogger.log('building QR sealed…', scope: 'pairing');
+      final package = await client.buildQrEnroll(
+        payload: payload,
+        fingerprint: identity.fingerprint,
+        deviceName: identity.deviceName,
+        model: identity.model,
+        listenPort: serviceLocator.hostPort,
+      );
+      AppLogger.log(
+        'QR sealed ready, posting with TLS pin…',
+        scope: 'pairing',
+        details: {
+          'sealedLen': package.sealed.length,
+          'selfFp': _fp8(identity.fingerprint),
+          'pinFp': _fp8(payload.fingerprint),
+        },
+      );
+      final sealedResponse = await transport.postEnroll(
+        host: payload.host,
+        port: payload.port,
+        path: PairingEndpoint.path,
+        sealed: package.sealed,
+        expectedFingerprint: payload.fingerprint,
+        extraBody: {
+          'client_pub': package.clientPublicKey,
+          'ticket': payload.ticket,
+        },
+      );
+      if (sealedResponse == null) {
+        AppLogger.log('QR enroll: empty sealed response', scope: 'pairing');
+        emit(const PairingFlowFailed('无法连接对方或配对被拒绝'));
+        return;
+      }
+      AppLogger.log(
+        'QR enroll response ok, consuming…',
+        scope: 'pairing',
+        details: {'responseLen': sealedResponse.length},
+      );
+      final result = await client.consumeQrResponse(
+        payload: payload,
+        sealedResponse: sealedResponse,
+        sessionKey: package.sessionKey,
+      );
+      if (result == null) {
+        AppLogger.log('QR consume failed (fp mismatch?)', scope: 'pairing');
+        emit(const PairingFlowFailed('应答校验失败（指纹不一致），配对未完成'));
+        return;
+      }
+      AppLogger.log(
+        'QR enroll success',
+        scope: 'pairing',
+        details: {
+          'peer': result.peer.name,
+          'peerFp': _fp8(result.peer.fingerprint),
+          'address': result.peer.lastSeenAddress,
+        },
+      );
+      await onPaired?.call(result.peer);
+      emit(PairingFlowSuccess(result.peer.name));
+    } on PairingTransportException catch (error) {
+      AppLogger.log(
+        'QR enroll transport failed',
+        scope: 'pairing',
+        details: {'message': error.message},
+      );
+      emit(PairingFlowFailed(error.message));
+    } catch (error, st) {
+      AppLogger.log(
+        'QR enroll exception',
+        scope: 'pairing',
+        error: error,
+        stackTrace: st,
+      );
+      emit(PairingFlowFailed('配对失败：$error'));
     }
-    final result = await client.consumeQrResponse(
-      payload: payload,
-      sealedResponse: sealedResponse,
-      sessionKey: package.sessionKey,
-    );
-    if (result == null) {
-      emit(const PairingFlowFailed('应答校验失败（指纹不一致），配对未完成'));
-      return;
-    }
-    await onPaired?.call();
-    emit(PairingFlowSuccess(result.peer.name));
   }
+
+  static String _fp8(String fp) =>
+      fp.length <= 8 ? fp : '${fp.substring(0, 8)}…';
 }

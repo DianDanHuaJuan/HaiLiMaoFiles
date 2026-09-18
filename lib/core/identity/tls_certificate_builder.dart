@@ -15,18 +15,20 @@ class DeviceTlsMaterial {
   /// PEM 编码私钥（PKCS#8）。
   final String privateKeyPem;
 
-  /// 证书 DER 的 SHA-256 十六进制指纹 = Device ID（Syncthing 式）。
+  /// 证书 DER 的 SHA-256（仅生成时的 PEM 正文哈希；**不是**最终 Device ID）。
+  ///
+  /// 最终 Device ID 由 [TlsCertificateManager] 按 TLS 握手 `cert.der` 对齐后写入。
   final String fingerprintSha256;
 }
 
 /// EC P-256 自签证书生成器（决策 #2：无 CA 层，每设备一张身份证书）。
 ///
-/// 数据流参考旧服务端 ServerTlsCertificateBuilder 的 EC 密钥生成与
-/// ASN.1 组装路径；本项目去 CA 层：CSR → 自签证书一步完成。
+/// 注意：`basic_utils` 生成的证书 DER 在部分平台经 SecurityContext 加载后，
+/// 握手呈递字节可能与 PEM 正文解码不完全一致 → 勿直接用 PEM 哈希做钉扎。
 class TlsCertificateBuilder {
   static const _validityDays = 3650; // 10 年：设备身份，不轮换
 
-  /// 生成一套全新身份材料。
+  /// 生成一套全新身份材料（fingerprint 字段为临时 PEM 哈希，启动时会对齐）。
   DeviceTlsMaterial generate({required String deviceLabel}) {
     final keyPair = CryptoUtils.generateEcKeyPair();
     final privateKey = keyPair.privateKey as ECPrivateKey;
@@ -37,7 +39,6 @@ class TlsCertificateBuilder {
       'O': 'DiuBangWenJian',
     };
 
-    // CSR → 自签证书（issuer=subject=CN）
     final csrPem = X509Utils.generateEccCsrPem(
       attributes,
       privateKey,
@@ -57,7 +58,7 @@ class TlsCertificateBuilder {
     );
   }
 
-  /// 从 PEM 证书计算 SHA-256 指纹（加载已有证书时复核身份用）。
+  /// PEM 正文 Base64 解码后的 SHA-256（诊断/存储完整性用，非钉扎口径）。
   String fingerprintOf(String certificatePem) => sha256
       .convert(CryptoUtils.getBytesFromPEMString(certificatePem))
       .toString();

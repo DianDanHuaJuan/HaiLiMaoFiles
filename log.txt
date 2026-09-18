@@ -1,0 +1,350 @@
+I/CameraManagerExtImpl(22246): getInstance success!
+I/CameraManagerExtImpl(22246): packagename is com.diubangwenjian
+I/OplusCameraManager(22246): saveOpPackageName, mOpPackageName: com.diubangwenjian
+D/TransportRuntime.JobInfoScheduler(22246): Scheduling upload for context TransportContext(cct, DEFAULT, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) with jobId=289940633 in 30000ms(Backend next call timestamp 0). Attempt 1
+D/CompatibilityChangeReporter(22246): Compat change id reported: 194532703; UID 10024; state: ENABLED
+D/TransportRuntime.JobInfoScheduler(22246): Scheduling upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) with jobId=294921370 in 86400000ms(Backend next call timestamp 0). Attempt 1
+I/DynamiteModule(22246): Considering local module com.google.mlkit.dynamite.barcode:10000 and remote module com.google.mlkit.dynamite.barcode:0
+I/DynamiteModule(22246): Selected local version of com.google.mlkit.dynamite.barcode
+D/QuirkSettingsLoader(22246): QuirkSettings$MetadataHolderService is not found.
+D/CameraX (22246): QuirkSettings from app metadata: null
+D/CameraX (22246): QuirkSettings by default: QuirkSettings{enabledWhenDeviceHasQuirk=true, forceEnabledQuirks=[], forceDisabledQuirks=[]}
+W/GoogleApiManager(22246): The service for com.google.android.gms.common.internal.service.zap is not available: ConnectionResult{statusCode=SERVICE_DISABLED, resolution=null, message=null}
+I/CXCP    (22246): The provided context (com.diubangwenjian.WenJianApplication@608044c) is application scoped and will be used to infer the default display for computing the default preview size, orientation, and default aspect ratio for UseCase outputs.
+D/CXCP    (22246): Camera2DeviceCache: Expected minimum camera count = 2
+I/CameraManagerExtImpl(22246): packagename is com.diubangwenjian
+I/OplusCameraManager(22246): saveOpPackageName, mOpPackageName: com.diubangwenjian
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+I/OplusCameraManagerGlobal(22246): Connecting to camera service
+I/CameraManagerGlobal(22246): Connecting to camera service
+D/OplusCameraUtils(22246): new OplusCameraUtils!
+I/CXCP    (22246): Loaded CameraIdList [CameraId-0, CameraId-1]
+D/CXCP    (22246): Loading metadata for CameraId-0
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=DEFAULT, name=FIREBASE_ML_SDK for destination cct
+I/CXCP    (22246): Loaded metadata for CameraId-0 in 5.618 ms
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, DEFAULT, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/CompatibilityChangeReporter(22246): Compat change id reported: 206033068; UID 10024; state: ENABLED
+W/EncoderProfilesProviderAdapter(22246): Failed to create EncoderProfilesProxy, EncoderProfiles might contain invalid video profiles. 
+Use CamcorderProfile instead.
+W/EncoderProfilesProviderAdapter(22246): java.lang.NullPointerException: Attempt to invoke virtual method 'int android.media.EncoderProfiles$VideoProfile.getCodec()' on a null object reference
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.fromVideoProfiles(EncoderProfilesProxyCompatApi33Impl.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.from(EncoderProfilesProxyCompatApi33Impl.java:44)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompat.from(EncoderProfilesProxyCompat.java:41)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getProfilesInternal(EncoderProfilesProviderAdapter.kt:131)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getAll(EncoderProfilesProviderAdapter.kt:83)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.hasProfile(EncoderProfilesProviderAdapter.kt:68)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSizeFromCamcorderProfile(SupportedSurfaceCombination.kt:2205)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSize(SupportedSurfaceCombination.kt:2138)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.generateSurfaceSizeDefinition(SupportedSurfaceCombination.kt:2025)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.<init>(SupportedSurfaceCombination.kt:163)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.buildSurfaceCombinations(CameraSurfaceAdapter.kt:145)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.onCamerasUpdated(CameraSurfaceAdapter.kt:92)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.<init>(CameraSurfaceAdapter.kt:67)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.Camera2Config$Companion$$ExternalSyntheticLambda0.newInstance(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$3$androidx-camera-core-CameraX(CameraX.java:451)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)   
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:307)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)    
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1.lambda$newThread$0(CameraExecutor.java:76)   
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at java.lang.Thread.run(Thread.java:1012)
+W/EncoderProfilesProxyCompat(22246): Should use from(EncoderProfiles) on API 33instead. CamcorderProfile is deprecated on API 31.     
+D/CXCP    (22246): Loading metadata for CameraId-1
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+I/CXCP    (22246): Loaded metadata for CameraId-1 in 3.441 ms
+W/EncoderProfilesProviderAdapter(22246): Failed to create EncoderProfilesProxy, EncoderProfiles might contain invalid video profiles. 
+Use CamcorderProfile instead.
+W/EncoderProfilesProviderAdapter(22246): java.lang.NullPointerException: Attempt to invoke virtual method 'int android.media.EncoderProfiles$VideoProfile.getCodec()' on a null object reference
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.fromVideoProfiles(EncoderProfilesProxyCompatApi33Impl.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.from(EncoderProfilesProxyCompatApi33Impl.java:44)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompat.from(EncoderProfilesProxyCompat.java:41)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getProfilesInternal(EncoderProfilesProviderAdapter.kt:131)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getAll(EncoderProfilesProviderAdapter.kt:83)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.hasProfile(EncoderProfilesProviderAdapter.kt:68)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSizeFromCamcorderProfile(SupportedSurfaceCombination.kt:2205)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSize(SupportedSurfaceCombination.kt:2138)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.generateSurfaceSizeDefinition(SupportedSurfaceCombination.kt:2025)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.<init>(SupportedSurfaceCombination.kt:163)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.buildSurfaceCombinations(CameraSurfaceAdapter.kt:145)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.onCamerasUpdated(CameraSurfaceAdapter.kt:92)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraSurfaceAdapter.<init>(CameraSurfaceAdapter.kt:67)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.Camera2Config$Companion$$ExternalSyntheticLambda0.newInstance(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$3$androidx-camera-core-CameraX(CameraX.java:451)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:307)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)    
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)    
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1.lambda$newThread$0(CameraExecutor.java:76)   
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at java.lang.Thread.run(Thread.java:1012)
+W/EncoderProfilesProxyCompat(22246): Should use from(EncoderProfiles) on API 33instead. CamcorderProfile is deprecated on API 31.     
+W/EncoderProfilesProviderAdapter(22246): Failed to create EncoderProfilesProxy, EncoderProfiles might contain invalid video profiles. 
+Use CamcorderProfile instead.
+W/EncoderProfilesProviderAdapter(22246): java.lang.NullPointerException: Attempt to invoke virtual method 'int android.media.EncoderProfiles$VideoProfile.getCodec()' on a null object reference
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.fromVideoProfiles(EncoderProfilesProxyCompatApi33Impl.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.from(EncoderProfilesProxyCompatApi33Impl.java:44)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompat.from(EncoderProfilesProxyCompat.java:41)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getProfilesInternal(EncoderProfilesProviderAdapter.kt:131)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getAll(EncoderProfilesProviderAdapter.kt:83)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.hasProfile(EncoderProfilesProviderAdapter.kt:68)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSizeFromCamcorderProfile(SupportedSurfaceCombination.kt:2205)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSize(SupportedSurfaceCombination.kt:2138)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.generateSurfaceSizeDefinition(SupportedSurfaceCombination.kt:2025)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.<init>(SupportedSurfaceCombination.kt:163)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.impl.UseCaseManager.<init>(UseCaseManager.kt:142)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl$SwitchingProvider.get(DaggerCameraAppComponent.java:503)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.getSynchronized(DoubleCheck.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.get(DoubleCheck.java:45)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl$SwitchingProvider.get(DaggerCameraAppComponent.java:500)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.getSynchronized(DoubleCheck.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.get(DoubleCheck.java:45)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DelegateFactory.get(DelegateFactory.java:38)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl.getCameraInternal(DaggerCameraAppComponent.java:478)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraFactoryAdapter.getCamera(CameraFactoryAdapter.kt:167)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.CameraRepository.init(CameraRepository.java:71)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$3$androidx-camera-core-CameraX(CameraX.java:462)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)   
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:307)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)    
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)    
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1.lambda$newThread$0(CameraExecutor.java:76)   
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at java.lang.Thread.run(Thread.java:1012)
+W/EncoderProfilesProxyCompat(22246): Should use from(EncoderProfiles) on API 33instead. CamcorderProfile is deprecated on API 31.     
+I/CXCP    (22246): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+W/EncoderProfilesProviderAdapter(22246): Failed to create EncoderProfilesProxy, EncoderProfiles might contain invalid video profiles. 
+Use CamcorderProfile instead.
+W/EncoderProfilesProviderAdapter(22246): java.lang.NullPointerException: Attempt to invoke virtual method 'int android.media.EncoderProfiles$VideoProfile.getCodec()' on a null object reference
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.fromVideoProfiles(EncoderProfilesProxyCompatApi33Impl.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompatApi33Impl.from(EncoderProfilesProxyCompatApi33Impl.java:44)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.compat.EncoderProfilesProxyCompat.from(EncoderProfilesProxyCompat.java:41)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getProfilesInternal(EncoderProfilesProviderAdapter.kt:131)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.getAll(EncoderProfilesProviderAdapter.kt:83)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.EncoderProfilesProviderAdapter.hasProfile(EncoderProfilesProviderAdapter.kt:68)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSizeFromCamcorderProfile(SupportedSurfaceCombination.kt:2205)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.getRecordSize(SupportedSurfaceCombination.kt:2138)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.generateSurfaceSizeDefinition(SupportedSurfaceCombination.kt:2025)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.SupportedSurfaceCombination.<init>(SupportedSurfaceCombination.kt:163)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.impl.UseCaseManager.<init>(UseCaseManager.kt:142)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl$SwitchingProvider.get(DaggerCameraAppComponent.java:503)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.getSynchronized(DoubleCheck.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.get(DoubleCheck.java:45)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl$SwitchingProvider.get(DaggerCameraAppComponent.java:500)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.getSynchronized(DoubleCheck.java:54)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DoubleCheck.get(DoubleCheck.java:45)
+W/EncoderProfilesProviderAdapter(22246):        at dagger.internal.DelegateFactory.get(DelegateFactory.java:38)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.config.DaggerCameraAppComponent$CameraComponentImpl.getCameraInternal(DaggerCameraAppComponent.java:478)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.camera2.adapter.CameraFactoryAdapter.getCamera(CameraFactoryAdapter.kt:167)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.impl.CameraRepository.init(CameraRepository.java:71)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$3$androidx-camera-core-CameraX(CameraX.java:462)
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)   
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:307)
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)    
+W/EncoderProfilesProviderAdapter(22246):        at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)    
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1.lambda$newThread$0(CameraExecutor.java:76)   
+W/EncoderProfilesProviderAdapter(22246):        at androidx.camera.core.CameraExecutor$1$$ExternalSyntheticLambda0.run(D8$$SyntheticClass:0)
+W/EncoderProfilesProviderAdapter(22246):        at java.lang.Thread.run(Thread.java:1012)
+W/EncoderProfilesProxyCompat(22246): Should use from(EncoderProfiles) on API 33instead. CamcorderProfile is deprecated on API 31.     
+I/CXCP    (22246): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/CXCP    (22246): Loaded ConcurrentCameraIdsSet {}
+I/CameraPresencePrvdr(22246): Starting CameraPresenceProvider monitoring.
+I/CameraPresenceSrc(22246): First observer added. Starting monitoring.
+I/PipePresenceSrc(22246): Starting to collect camera ID flow.
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/CXCP    (22246): Emitting camera ID list: [CameraId-0, CameraId-1]
+D/CXCP    (22246): Emitting camera ID list: [CameraId-0, CameraId-1]
+D/CXCP    (22246): Emitting camera ID list: [CameraId-0, CameraId-1]
+D/PipePresenceSrc(22246): Flow emitted new camera set: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}
+I/PipePresenceSrc(22246): Handling first camera set, triggering fresh query.
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/PipePresenceSrc(22246): [FetchData] Refreshed camera list from hardware: [CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}]
+W/CXCP    (22246): Detaching [] from UseCaseManager<CameraGraphConfigProvider<CameraId-0>> (Ignored)
+W/CXCP    (22246): Detaching [] from UseCaseManager<CameraGraphConfigProvider<CameraId-0>> (Ignored)
+D/BufferQueueConsumer(22246): [](id:56e600000002,api:0,p:-1,c:22246) connect: controlledByApp=true
+D/BufferQueueConsumer(22246): [](id:56e600000003,api:0,p:-1,c:22246) connect: controlledByApp=true
+W/CXCP    (22246): Expected stream use case for androidx.camera.core.SurfaceRequest$2@49cfc36, null cannot be set!
+W/CXCP    (22246): Expected stream use case for androidx.camera.core.impl.ImmediateSurface@df7dfd3, null cannot be set!
+D/BufferQueueConsumer(22246): [](id:56e600000004,api:0,p:-1,c:22246) connect: controlledByApp=true
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+I/CXCP    (22246): CameraGraph-1 (Camera 0)
+I/CXCP    (22246):   Facing:    Back (Physical, Level 3)
+I/CXCP    (22246):   Mode:      Normal
+I/CXCP    (22246): Outputs:
+I/CXCP    (22246):   Stream-1    Output-1    1024x768    PRIVATE          [DynamicRangeProfile(value=1)] [StreamUseHint(value=0)]     
+I/CXCP    (22246):   Stream-2    Output-2    1920x1440   YUV_420_888      [DynamicRangeProfile(value=1)] [StreamUseHint(value=0)]     
+I/CXCP    (22246): Session Template: TEMPLATE_PREVIEW
+I/CXCP    (22246): Session Parameters: (None)
+I/CXCP    (22246): Default Template: TEMPLATE_PREVIEW
+I/CXCP    (22246): Default Parameters
+I/CXCP    (22246):   Metadata.Key(androidx.camera.camera2.pipe.captureRequestTag) android.hardware.camera2.CaptureRequest.setTag.CX   
+I/CXCP    (22246): Required Parameters: (None)
+D/CXCP    (22246): Camera 0 has become available
+I/CXCP    (22246): Starting CameraGraph-1
+D/CXCP    (22246): GraphProcessor(cameraGraph: CameraGraph-1) onGraphStarting
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1) (CameraId-0) camera status changed: CameraAvailable(camera=CameraId-0)      
+D/CXCP    (22246): PruningProcessingQueue: Pruning [RequestOpen(virtualCamera=VirtualCamera-1, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-1), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@eaecd96)]
+D/CXCP    (22246): Started Camera2CameraController(CameraGraph-1)
+D/CXCP    (22246): PruningProcessingQueue: Processing RequestOpen(virtualCamera=VirtualCamera-1, sharedCameraIds=[], graphListener=GraphProcessor(cameraGraph: CameraGraph-1), isPrewarm=false, isForegroundObserver=androidx.camera.camera2.pipe.compat.Camera2CameraController$$ExternalSyntheticLambda1@eaecd96)
+I/CXCP    (22246): PruningCamera2DeviceManager#processRequestOpen(CameraId-0)
+D/CXCP    (22246): Opening CameraId-0 with retries...
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1): Not restarting. Controller state = androidx.camera.camera2.pipe.CameraController$ControllerState$STARTED@b156d17, last camera error = null, camera availability = CameraAvailable(camera=CameraId-0), last camera priorities changed = null, current timestamp = TimestampNs(value=69436442696978).
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+I/CXCP    (22246): Opening CameraId-0
+I/CXCP    (22246): Configured Stream-1 with Surface(name=null)/@0x6ace4be
+I/CXCP    (22246): Configured Stream-2 with Surface(name=null)/@0xb39f96e
+I/CXCP    (22246): Surface setup complete
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/CXCP    (22246): CameraId-0 has become available! Notifying listeners...
+I/CameraDeviceImplExtImpl(22246): getInstance success!
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/CXCP    (22246): Controller3A#update3A: cancelling previous request null
+D/CXCP    (22246): Controller3A#update3A: cancelling previous request CompletableDeferredImpl{Active}@5d3c846
+I/OplusCameraUtils(22246): current activityName: com.diubangwenjian.MainActivity
+I/OplusCameraUtils(22246): getComponentName, componentName: com.diubangwenjian/com.diubangwenjian.MainActivity, packageName:com.diubangwenjian, activityName:com.diubangwenjian.MainActivity
+E/CameraManagerGlobal(22246): Camera 3 is not available. Ignore physical camera status change
+I/CXCP    (22246): Unavailable camera 0 detected
+I/OplusCameraManagerGlobal(22246): setClientInfo, packageName: com.diubangwenjian, uid: 10024, pid: 22246
+D/CXCP    (22246): Camera 0 has become unavailable
+I/CXCP    (22246): Loaded CameraIdList [CameraId-0, CameraId-1]
+D/CXCP    (22246): Emitting camera ID list: [CameraId-0, CameraId-1]
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1) (CameraId-0) camera status changed: CameraUnavailable(camera=CameraId-0)    
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1): Not restarting. Controller state = androidx.camera.camera2.pipe.CameraController$ControllerState$STARTED@b156d17, last camera error = null, camera availability = CameraUnavailable(camera=CameraId-0), last camera priorities changed = null, current timestamp = TimestampNs(value=69436483784362).
+I/CXCP    (22246): Opened CameraId-0 in 52.135 ms
+D/CXCP    (22246): tryOpenCamera: openCamera() for CameraId-0 returned
+D/OplusStatistics--(22246): newThread.ThreadFactory
+D/CXCP    (22246): tryOpenCamera: CameraId-0 opened
+I/CXCP    (22246): Camera open completed: OpenCameraResult(cameraState=CameraState-1, errorCode=null)
+D/OplusCamera2StatisticsManager(22246): addInfo, eventMap: {halLevel=3, cameraId=0, pkgName=com.diubangwenjian, connentTime=1789695318658, apLevel=2}
+I/CXCP    (22246): PruningCameraDeviceManager: CameraId-0 opened successfully
+I/CXCP    (22246): Creating CameraCaptureSession from CameraId-0 using CaptureSessionState-1 with {Stream-1=Surface(name=null)/@0x6ace4be, Stream-2=Surface(name=null)/@0xb39f96e}
+D/CXCP    (22246): CXCP#createCaptureSession-0 - 29.784 ms
+D/CXCP    (22246): CaptureSessionState-1 Configured
+I/CXCP    (22246): Configured CaptureSessionState-1 in 39.494 ms
+D/CXCP    (22246): GraphProcessor(cameraGraph: CameraGraph-1) onGraphStarted
+D/CXCP    (22246): CaptureSessionState-1 Ready
+D/CXCP    (22246): Building CaptureRequest for Request(streams=[Stream-2, Stream-1], template=RequestTemplate(value=1))@544cef6       
+D/CXCP    (22246): CXCP#createCaptureRequest-0 - 0.483 ms
+D/CXCP    (22246): GraphRequestProcessor-1 submitting Camera2CaptureSequence-1
+D/CXCP    (22246): CXCP#setRepeatingRequest-0 - 1.159 ms
+D/CXCP    (22246): GraphRequestProcessor-1 submitted Camera2CaptureSequence-1
+D/CXCP    (22246): CaptureSessionState-1 Active
+E/ion     (22246): ioctl c0044901 failed with code -1: Invalid argument
+I/tflite  (22246): Initialized TensorFlow Lite runtime.
+W/libc    (22246): Access denied finding property "ro.hardware.chipname"
+I/tflite  (22246): Created TensorFlow Lite XNNPACK delegate for CPU.
+I/tflite  (22246): Replacing 43 out of 43 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 1 partitions for the whole graph.
+I/tflite  (22246): Replacing 35 out of 47 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 23 partitions for the whole graph.
+I/native  (22246): I0000 00:00:1789695319.036198   26919 oned_decoder_client.cc:696] barhopper::deep_learning::OnedDecoderClient is created successfully.
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+W/GoogleApiManager(22246): The service for com.google.android.gms.common.internal.service.zap is not available: ConnectionResult{statusCode=SERVICE_DISABLED, resolution=null, message=null}
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+I/flutter (22246): [pairing] scan decoded details={"scope":"pairing","host":"192.168.3.117","port":5244,"fp":"8ebda2f2…"}
+I/flutter (22246): [pairing] QR enroll start details={"scope":"pairing","targetHost":"192.168.3.117","targetPort":5244,"targetFp":"8ebda2f2…","selfListenPort":5244,"selfHostRunning":true}
+I/flutter (22246): [pairing] ensureHostRunning… details={"scope":"pairing","alreadyRunning":true,"port":5244}
+I/flutter (22246): [pairing] ensureHostRunning done details={"scope":"pairing","running":true,"boundPort":5244}
+I/flutter (22246): [pairing] local host ensured details={"scope":"pairing","running":true,"boundPort":5244}
+I/flutter (22246): [pairing] building QR sealed… details={"scope":"pairing"}
+I/flutter (22246): [pairing] QR sealed ready, posting with TLS pin… details={"scope":"pairing","sealedLen":268,"selfFp":"ac3329f9…","pinFp":"8ebda2f2…"}
+I/flutter (22246): [pairing] POST enroll begin details={"scope":"pairing","uri":"https://192.168.3.117:5244/api/v1/pair/enroll","path":"/api/v1/pair/enroll","pin":"8ebda2f2…","sealedLen":268,"extraKeys":["client_pub","ticket"]}
+I/CXCP    (22246): Closing CameraGraph-1
+W/CXCP    (22246): Attach [] from UseCaseManager<CameraGraphConfigProvider<CameraId-0>> (Ignored)
+W/CXCP    (22246): Detaching [] from UseCaseManager<CameraGraphConfigProvider<CameraId-0>> (Ignored)
+D/CXCP    (22246): Closing GraphRequestProcessor-1
+D/CXCP    (22246): Closed Camera2CameraController(CameraGraph-1)
+D/BufferQueueConsumer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) disconnect
+D/CXCP    (22246): Closing GraphRequestProcessor-1
+D/CXCP    (22246): Quirk: Closing CameraId-0 during Camera2CameraController(CameraGraph-1)#close
+D/CXCP    (22246): GraphProcessor(cameraGraph: CameraGraph-1) onGraphStopping
+D/CXCP    (22246): CaptureSessionState-1 Shutdown
+D/CXCP    (22246): PruningProcessingQueue: Pruning [RequestCloseById(CameraId-0)]
+D/CXCP    (22246): PruningProcessingQueue: Processing RequestCloseById(CameraId-0)
+I/CXCP    (22246): PruningCamera2DeviceManager#processRequestCloseById(CameraId-0)
+D/CXCP    (22246): Camera2CaptureSequenceProcessor-1#stopRepeating
+D/TransportRuntime.SQLiteEventStore(22246): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/CXCP    (22246): CXCP#stopRepeating-0 - 0.384 ms
+D/CXCP    (22246): PruningProcessingQueue: Pruning [RequestClose(activeCamera=ActiveCamera(cameraId=CameraId-0)@f7422d2)]
+D/CXCP    (22246): Camera2CaptureSequenceProcessor-1#abortCaptures
+D/CXCP    (22246): handleQuirksBeforeClosing(android.hardware.camera2.impl.CameraDeviceImpl@2deb08a)
+D/CXCP    (22246): CaptureSessionState-1 session disconnecting
+D/TransportRuntime.JobInfoScheduler(22246): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+E/BufferQueueProducer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) cancelBuffer: BufferQueue has 
+been abandoned
+E/BufferQueueProducer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) cancelBuffer: BufferQueue has 
+been abandoned
+E/BufferQueueProducer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) queueBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) cancelBuffer: BufferQueue has 
+been abandoned
+E/BufferQueueProducer(22246): [ImageReader-1024x768f22m7-22246-2](id:56e600000004,api:4,p:1123,c:22246) cancelBuffer: BufferQueue has 
+been abandoned
+D/CXCP    (22246): CXCP#abortCaptures-0 - 65.684 ms
+D/CXCP    (22246): Closing capture session for CaptureSessionState-1
+D/CXCP    (22246): GraphProcessor(cameraGraph: CameraGraph-1) onGraphStopped
+D/CXCP    (22246): closeCameraDevice(0)
+I/CXCP    (22246): Disconnecting VirtualCamera-1
+D/CXCP    (22246): CaptureSessionState-1 Ready
+D/CXCP    (22246): CaptureSessionState-1 Closed
+D/CXCP    (22246): CaptureSessionState-1 session finalizing
+D/CXCP    (22246): Finalizing CaptureSessionState-1
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1) is closed
+D/CXCP    (22246): Camera2CameraController(CameraGraph-1) finalized
+I/CXCP    (22246): Closing Camera 0
+D/BufferQueueConsumer(22246): [ImageReader-1920x1440f23m4-22246-0](id:56e600000002,api:4,p:1123,c:22246) disconnect
+D/BufferQueueConsumer(22246): [ImageReader-1920x1440f23m4-22246-1](id:56e600000003,api:0,p:-1,c:22246) disconnect
+I/flutter (22246): [pairing] TLS pin MISMATCH details={"scope":"pairing","host":"192.168.3.117","port":5244,"expected":"8ebda2f2543d64ef…","actual":"ad1d35cfb0eb648c…"}
+I/flutter (22246): [pairing] POST enroll DioException details={"scope":"pairing","uri":"https://192.168.3.117:5244/api/v1/pair/enroll","reason":"无法连接对方","type":"unknown","status":null,"message":null,"underlying":"HandshakeException: Handshake error in client (OS Error: \n\tCERTIFICATE_VERIFY_FAILED: self signed certificate(handshake.cc:298))","elapsedMs":280}
+I/flutter (22246): [pairing] QR enroll transport failed details={"scope":"pairing","message":"无法连接对方"}
+E/CameraManagerGlobal(22246): Camera 3 is not available. Ignore physical camera status change
+D/CXCP    (22246): Emitting camera ID list: [CameraId-0, CameraId-1]
+D/CXCP    (22246): CXCP#CameraDevice-0#close - 112.851 ms
+D/CXCP    (22246): CameraId-0: onClosed
+D/CXCP    (22246): CameraState-1: onFinalized
+D/OplusCamera2StatisticsManager(22246): addPreviewInfo, eventMap: {halLevel=3, preview_time=2911, face_count=0, cameraId=0, touchxy_value=0,0, pkgName=com.diubangwenjian, apLevel=2}
+D/OplusCamera2StatisticsManager(22246): addInfo, eventMap: {halLevel=3, cameraId=0, disconnectTime=1789695321569, pkgName=com.diubangwenjian, connentTime=1789695318658, apLevel=2, timeCost=2911}
+D/CXCP    (22246): PruningProcessingQueue: Processing RequestClose(activeCamera=ActiveCamera(cameraId=CameraId-0)@f7422d2)
+I/CXCP    (22246): PruningCamera2DeviceManager#processRequestClose(CameraId-0)
+E/ActivityThread(22246): Failed to find provider info for com.oplus.statistics.provider
+E/OplusStatistics--(22246): IllegalArgumentException:java.lang.IllegalArgumentException: Unknown URL content://com.oplus.statistics.provider/track_event
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+I/System.out(22246): [okhttp]:check permission begin!
+I/System.out(22246): [okhttp]:not MMS!
+I/System.out(22246): [okhttp]:not Email!
+D/TrafficStats(22246): tagSocket(185) with statsTag=0xffffffff, statsUid=-1
+I/flutter (22246): [pairing] QR show ready details={"scope":"pairing","host":"192.168.3.104","port":5244,"fp":"ac3329f9…","ticket":"26240fbb"}
+I/Quality (22246): Skipped: false 18 cost 305.27487 refreshRate 16666667 bit true processName com.diubangwenjian
+I/flutter (22246): [pairing] HOST recv QR enroll details={"scope":"pairing","remoteIp":"192.168.3.117","path":"/api/v1/pair/enroll"}
+I/flutter (22246): [pairing] HOST QR enroll handling… details={"scope":"pairing","ticket":"26240fbb…","clientPubLen":44,"sealedLen":272}
+I/flutter (22246): [pairing] QR enroll writePeer ok details={"scope":"pairing","peerFp":"8ebda2f2…","peerName":"OnePlus PJF110","remoteIp":"192.168.3.117","listenPort":5244}
+I/flutter (22246): [pairing] HOST QR enroll OK details={"scope":"pairing","responseLen":288}
+I/flutter (22246): [host] POST /api/v1/pair/enroll -> 200 details={"scope":"host"}
+I/flutter (22246): [dial] dial failed: unknown details={"scope":"dial","fp":"8ebda2f2","uri":"https://192.168.3.117:5244/api/v1/ping","type":"unknown","status":null}
+I/flutter (22246): [host] GET /api/v1/ping -> 200 details={"scope":"host"}

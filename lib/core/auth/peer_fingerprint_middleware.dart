@@ -27,9 +27,12 @@ Middleware peerFingerprintMiddleware({
   required PeerLookup peerLookup,
   Set<String> exemptPaths = const {},
 }) {
+  final normalizedExempt = {
+    for (final p in exemptPaths) _normalizePath(p),
+  };
   return (inner) => (request) async {
-        final path = '/${request.url.path}';
-        if (exemptPaths.contains(path)) return inner(request);
+        final path = _normalizePath('/${request.url.path}');
+        if (normalizedExempt.contains(path)) return inner(request);
 
         final fingerprint = request.headers[peerFingerprintHeader];
         if (fingerprint == null || fingerprint.isEmpty) {
@@ -50,6 +53,12 @@ Middleware peerFingerprintMiddleware({
 
         return inner(request.change(context: {peerKey: peer}));
       };
+}
+
+String _normalizePath(String path) {
+  if (path.isEmpty) return '/';
+  final withSlash = path.startsWith('/') ? path : '/$path';
+  return withSlash.replaceAll(RegExp(r'/+'), '/');
 }
 
 String? _extractBearer(String? authorization) {

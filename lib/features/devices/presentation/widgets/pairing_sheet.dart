@@ -28,7 +28,7 @@ Future<void> showPairingSheet(
           clientService: serviceLocator.pairingClientService(),
           deviceIdentityService: serviceLocator.deviceIdentityService,
           transport: const PairingRemoteDataSource(),
-          onPaired: serviceLocator.refreshPairedPeers,
+          onPaired: (peer) => serviceLocator.onPairingSettled(peer),
         );
         if (preferredMode == PairingSheetMode.password) {
           cubit.startPassword();

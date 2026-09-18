@@ -3,18 +3,18 @@ import 'dart:io';
 
 import 'package:shelf/shelf.dart';
 
+import '../../../../core/common/app_logger.dart';
+import '../../../../core/network/peer_address.dart';
 import '../../../../core/pairing/pairing_services.dart';
 
 String? _remoteIpFromRequest(Request request) {
   final info = request.context['shelf.io.connection_info'];
   if (info is! HttpConnectionInfo) return null;
   final address = info.remoteAddress.address;
-  return address.isEmpty ? null : address;
+  return PeerAddress.preferIpv4(address);
 }
 
 /// NASPAIR4 扫码配对端点（POST /api/v1/pair/enroll）。
-///
-/// 载荷：`{ sealed, client_pub, ticket }`——X25519 协商会话密钥加密 enroll。
 class PairingEndpoint {
   static const path = '/api/v1/pair/enroll';
 
@@ -23,17 +23,52 @@ class PairingEndpoint {
   final PairingHostService hostService;
 
   Handler get handler => (Request request) async {
+        final remoteIp = _remoteIpFromRequest(request);
+        AppLogger.log(
+          'HOST recv QR enroll',
+          scope: 'pairing',
+          details: {
+            'remoteIp': remoteIp,
+            'path': request.requestedUri.path,
+          },
+        );
         final body = await request.readAsString();
         final parsed = _extractBody(body);
-        if (parsed == null) return Response(400, body: 'bad payload');
+        if (parsed == null) {
+          AppLogger.log(
+            'HOST QR enroll bad payload',
+            scope: 'pairing',
+            details: {'bodyLen': body.length},
+          );
+          return Response(400, body: 'bad payload');
+        }
 
+        AppLogger.log(
+          'HOST QR enroll handling…',
+          scope: 'pairing',
+          details: {
+            'ticket': parsed.ticket.length >= 8
+                ? '${parsed.ticket.substring(0, 8)}…'
+                : parsed.ticket,
+            'clientPubLen': parsed.clientPublicKey.length,
+            'sealedLen': parsed.sealed.length,
+          },
+        );
         final response = await hostService.handleQrEnroll(
           sealed: parsed.sealed,
           clientPublicKey: parsed.clientPublicKey,
           ticket: parsed.ticket,
-          remoteIp: _remoteIpFromRequest(request),
+          remoteIp: remoteIp,
         );
-        if (response == null) return Response(403, body: 'enroll rejected');
+        if (response == null) {
+          AppLogger.log('HOST QR enroll REJECTED', scope: 'pairing');
+          return Response(403, body: 'enroll rejected');
+        }
+        AppLogger.log(
+          'HOST QR enroll OK',
+          scope: 'pairing',
+          details: {'responseLen': response.length},
+        );
         return Response.ok(
           jsonEncode({'sealed': response}),
           headers: {'content-type': 'application/json'},
@@ -63,7 +98,7 @@ class PairingEndpoint {
   }
 }
 
-/// 密码配对端点（POST /api/v1/pair/password-enroll，决策 #15）。
+/// 密码配对端点（POST /api/v1/pair/password-enroll）。
 class PairPasswordEndpoint {
   static const path = '/api/v1/pair/password-enroll';
 
@@ -72,15 +107,44 @@ class PairPasswordEndpoint {
   final PairingHostService hostService;
 
   Handler get handler => (Request request) async {
+        final remoteIp = _remoteIpFromRequest(request);
+        AppLogger.log(
+          'HOST recv password enroll',
+          scope: 'pairing',
+          details: {
+            'remoteIp': remoteIp,
+            'path': request.requestedUri.path,
+          },
+        );
         final body = await request.readAsString();
         final sealed = _extractSealed(body);
-        if (sealed == null) return Response(400, body: 'bad payload');
+        if (sealed == null) {
+          AppLogger.log(
+            'HOST password enroll bad payload',
+            scope: 'pairing',
+            details: {'bodyLen': body.length},
+          );
+          return Response(400, body: 'bad payload');
+        }
 
+        AppLogger.log(
+          'HOST password enroll handling…',
+          scope: 'pairing',
+          details: {'sealedLen': sealed.length},
+        );
         final response = await hostService.handlePasswordEnroll(
           sealed: sealed,
-          remoteIp: _remoteIpFromRequest(request),
+          remoteIp: remoteIp,
         );
-        if (response == null) return Response(403, body: 'enroll rejected');
+        if (response == null) {
+          AppLogger.log('HOST password enroll REJECTED', scope: 'pairing');
+          return Response(403, body: 'enroll rejected');
+        }
+        AppLogger.log(
+          'HOST password enroll OK',
+          scope: 'pairing',
+          details: {'responseLen': response.length},
+        );
         return Response.ok(
           jsonEncode({'sealed': response}),
           headers: {'content-type': 'application/json'},

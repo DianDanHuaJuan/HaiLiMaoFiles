@@ -6,6 +6,7 @@ import '../../../../app/router/route_paths.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/network/peer_address.dart';
 import '../widgets/pairing_sheet.dart';
 
 /// 设备页列表级（Tab1 分支根 /devices，doc/04 §4.1）。
@@ -115,15 +116,12 @@ class DevicesPage extends StatelessWidget {
                         ),
                         trailing: const Icon(Icons.link),
                         onTap: () {
-                          final parts = device.address.split(':');
-                          final host = parts.isNotEmpty ? parts.first : '';
-                          final port = parts.length > 1
-                              ? int.tryParse(parts.last) ?? defaultHostPort
-                              : defaultHostPort;
+                          final parsed =
+                              PeerAddress.tryParse(device.address);
                           showPairingSheet(
                             context,
-                            prefillHost: host,
-                            prefillPort: port,
+                            prefillHost: parsed?.host ?? '',
+                            prefillPort: parsed?.port ?? defaultHostPort,
                             preferredMode: PairingSheetMode.password,
                           );
                         },
@@ -148,6 +146,12 @@ class _PairedPeerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isOnline = online != null;
+    final addressText =
+        online?.address ?? peer.lastSeenAddress ?? '地址未知';
+    final hasAddress = PeerAddress.tryParse(
+          online?.address ?? peer.lastSeenAddress,
+        ) !=
+        null;
     return Opacity(
       opacity: isOnline ? 1 : 0.55,
       child: Card(
@@ -155,8 +159,8 @@ class _PairedPeerTile extends StatelessWidget {
           leading: _OnlineDot(online: isOnline),
           title: Text(peer.name),
           subtitle: Text(
-            '${peer.model} · ${online?.address ?? peer.lastSeenAddress ?? '地址未知'}'
-            '${isOnline ? '' : ' · 离线'}',
+            '${peer.model} · $addressText'
+            '${isOnline ? '' : (hasAddress ? ' · 离线' : ' · 等待对方上线')}',
           ),
           trailing: Icon(
             isOnline ? Icons.chevron_right : Icons.cloud_off_outlined,
@@ -164,7 +168,11 @@ class _PairedPeerTile extends StatelessWidget {
           onTap: () {
             if (!isOnline) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('设备离线，无法进入')),
+                SnackBar(
+                  content: Text(
+                    hasAddress ? '设备离线，无法进入' : '地址未知，等待对方上线后再试',
+                  ),
+                ),
               );
               return;
             }

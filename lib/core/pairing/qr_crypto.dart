@@ -59,7 +59,11 @@ class PairingCrypto {
   }
 
   /// 密码派生密钥（密码配对路径，PBKDF2-SHA256，100k 轮）。
+  /// 同实例对同一密码缓存，避免 build+consume / 宿主重复派生超时。
   Future<List<int>> deriveKeyFromPassword(String password) async {
+    if (_cachedPassword == password && _cachedPasswordKey != null) {
+      return _cachedPasswordKey!;
+    }
     final salt = utf8.encode('diubangwenjian/pair-password');
     final kdf = Pbkdf2(
       macAlgorithm: Hmac.sha256(),
@@ -70,8 +74,14 @@ class PairingCrypto {
       secretKey: SecretKey(utf8.encode(password)),
       nonce: salt,
     );
-    return key.extractBytes();
+    final bytes = await key.extractBytes();
+    _cachedPassword = password;
+    _cachedPasswordKey = bytes;
+    return bytes;
   }
+
+  String? _cachedPassword;
+  List<int>? _cachedPasswordKey;
 
   /// AES-256-GCM 加密（enroll 载荷）。
   Future<String> seal({

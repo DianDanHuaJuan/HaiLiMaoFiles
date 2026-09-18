@@ -26,20 +26,22 @@ abstract final class AppLogger {
     StackTrace? stackTrace,
     Map<String, Object?> details = const <String, Object?>{},
   }) {
-    if (!kDebugMode) {
+    // 配对/连接排障：debug 与 profile 都打到控制台，方便 flutter run 抓取
+    if (kReleaseMode) {
       return;
     }
     final payload = <String, Object?>{
       'scope': scope,
       ...details,
     };
-    final rendered = '$message details=${jsonEncode(payload)}';
+    final rendered = '[$scope] $message details=${jsonEncode(payload)}';
     developer.log(
       rendered,
       name: 'diubangwenjian.$scope',
       error: error,
       stackTrace: stackTrace,
     );
-    debugPrint(rendered);
+    // ignore: avoid_print — 实测排障需要 flutter run 终端必见
+    print(rendered);
   }
 }

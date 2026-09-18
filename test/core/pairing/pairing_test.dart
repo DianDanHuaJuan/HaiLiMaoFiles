@@ -192,6 +192,48 @@ void main() {
       expect(hostRepo.saved.first.lastSeenAddress, '192.168.1.20:5244');
     });
 
+    test('缺 listenPort → enroll 拒绝且不落表', () async {
+      final store = <String, PeerRecord>{};
+      final hostRepo = _FakePeerRepository(store, 'host');
+
+      SharedPreferences.setMockInitialValues({});
+      final kvs = KeyValueStore(
+        sharedPreferences: await SharedPreferences.getInstance(),
+      );
+      final host = PairingHostService(
+        peerRepository: hostRepo,
+        keyValueStore: kvs,
+        identity: () async => (
+              fingerprint: '11' * 32,
+              name: '服务机',
+              model: 'M',
+            ),
+        localAddress: '192.168.1.10',
+        port: 5244,
+      );
+
+      // 手工构造无 listenPort 的密封包
+      final crypto = PairingCrypto();
+      final password = await host.pairingPassword();
+      final key = await crypto.deriveKeyFromPassword(password);
+      final sealed = await crypto.seal(
+        key: key,
+        plaintext: EnrollRequest(
+          ticket: '',
+          fingerprint: '22' * 32,
+          deviceName: '发起机',
+          model: 'K60',
+        ).toJson(),
+      );
+
+      final response = await host.handlePasswordEnroll(
+        sealed: sealed,
+        remoteIp: '192.168.1.20',
+      );
+      expect(response, isNull);
+      expect(hostRepo.saved, isEmpty);
+    });
+
     test('密码错误 → 解密失败 → 双端都不落表', () async {
       final store = <String, PeerRecord>{};
       final hostRepo = _FakePeerRepository(store, 'host');

@@ -5,8 +5,10 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
 import '../auth/request_signer.dart';
+import '../common/app_logger.dart';
 import '../identity/peer.dart';
 import '../identity/peer_repository.dart';
+import 'peer_address.dart';
 
 /// 日常受信 API 客户端（doc/02 core/network：peer_api_client）。
 ///
@@ -68,9 +70,30 @@ class PeerApiClient {
   }) async {
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
-    if (peer == null) return null; // 未配对/已吊销
-    final address = peer.lastSeenAddress;
-    if (address == null || address.isEmpty) return null; // 无地址线索
+    if (peer == null) {
+      AppLogger.log(
+        'dial skip: peer not in table',
+        scope: 'dial',
+        details: {'fp': fingerprint.substring(0, 8)},
+      );
+      return null;
+    }
+    final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
+    if (parsed == null) {
+      AppLogger.log(
+        'dial skip: bad/missing address',
+        scope: 'dial',
+        details: {
+          'fp': fingerprint.substring(0, 8),
+          'address': peer.lastSeenAddress,
+        },
+      );
+      return null;
+    }
+    if (selfFingerprint.isEmpty) {
+      AppLogger.log('dial skip: empty self fingerprint', scope: 'dial');
+      return null;
+    }
 
     final dio = _dioFor(peer);
     final headers = _signer
@@ -79,9 +102,10 @@ class PeerApiClient {
           secret: peer.secret,
         )
         .toMap();
+    final uri = parsed.toHttpsUri(path);
     try {
       final response = await dio.request<dynamic>(
-        'https://$address$path',
+        uri.toString(),
         data: data,
         queryParameters: queryParameters,
         options: Options(
@@ -91,10 +115,38 @@ class PeerApiClient {
         ),
       );
       return PeerApiResponse(statusCode: 200, data: response.data);
-    } on DioException {
-      // 网络不可达 / 401 / 超时——调用侧按 null 判不可达
+    } on DioException catch (error) {
+      final reason = _classifyDialFailure(error);
+      AppLogger.log(
+        'dial failed: $reason',
+        scope: 'dial',
+        details: {
+          'fp': fingerprint.substring(0, 8),
+          'uri': uri.toString(),
+          'type': error.type.name,
+          'status': error.response?.statusCode,
+        },
+      );
       return null;
     }
+  }
+
+  String _classifyDialFailure(DioException error) {
+    final status = error.response?.statusCode;
+    if (status == 401) return 'unauthorized';
+    if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return 'timeout';
+    }
+    if (error.type == DioExceptionType.badCertificate) {
+      return 'tls_pin_mismatch';
+    }
+    if (error.type == DioExceptionType.connectionError) {
+      return 'unreachable';
+    }
+    if (status != null) return 'http_$status';
+    return 'unknown';
   }
 
   /// 每 peer 专属 Dio（证书固定绑定指纹；HttpClient 内部连接池复用）。

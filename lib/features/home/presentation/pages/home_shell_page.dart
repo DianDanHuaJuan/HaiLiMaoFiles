@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../../../app/di/service_locator.dart';
 
 /// 三导航壳：概览/设备/设置（doc/04 §1.1，决策 #16）。
 /// 徽章规则：Tab1=聊天未读（阶段 2 接入）；Tab0=传输中任务数（阶段 4 接入）。
@@ -14,10 +18,16 @@ class HomeShellPage extends StatelessWidget {
       body: navigationShell,
       bottomNavigationBar: NavigationBar(
         selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: (index) => navigationShell.goBranch(
-          index,
-          initialLocation: index == navigationShell.currentIndex,
-        ),
+        onDestinationSelected: (index) {
+          navigationShell.goBranch(
+            index,
+            initialLocation: index == navigationShell.currentIndex,
+          );
+          // 设备 Tab：按需探活（announce 已在线的跳过；离线无地址跳过）
+          if (index == 1) {
+            unawaited(serviceLocator.probePairedPeersOnDevicesVisible());
+          }
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dns_outlined),

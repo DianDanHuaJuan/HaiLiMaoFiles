@@ -25,7 +25,13 @@ class _Route {
 
   _Route(this.method, this.path, this.handler);
 
-  bool matches(Request request) =>
-      request.method == method &&
-      '/${request.url.path}' == (path.startsWith('/') ? path : '/$path');
+  bool matches(Request request) {
+    if (request.method != method) return false;
+    final incoming = _normalize('/${request.url.path}');
+    final expected = _normalize(path.startsWith('/') ? path : '/$path');
+    return incoming == expected;
+  }
+
+  static String _normalize(String path) =>
+      path.replaceAll(RegExp(r'/+'), '/');
 }
