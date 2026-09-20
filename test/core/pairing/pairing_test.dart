@@ -155,7 +155,7 @@ void main() {
               name: '服务机',
               model: 'SM-S9080',
             ),
-        localAddress: '192.168.1.10',
+        localAddress: () => '192.168.1.10',
         port: 5244,
       );
 
@@ -208,7 +208,7 @@ void main() {
               name: '服务机',
               model: 'M',
             ),
-        localAddress: '192.168.1.10',
+        localAddress: () => '192.168.1.10',
         port: 5244,
       );
 
@@ -251,7 +251,7 @@ void main() {
               name: '服务机',
               model: 'M',
             ),
-        localAddress: '192.168.1.10',
+        localAddress: () => '192.168.1.10',
         port: 5244,
       );
       final client = PairingClientService(peerRepository: clientRepo);
@@ -288,7 +288,7 @@ void main() {
               name: '被扫机',
               model: 'M2',
             ),
-        localAddress: '192.168.1.10',
+        localAddress: () => '192.168.1.10',
         port: 5244,
       );
       final client = PairingClientService(peerRepository: clientRepo);
@@ -344,7 +344,7 @@ void main() {
               name: '被扫机',
               model: 'M2',
             ),
-        localAddress: '192.168.1.10',
+        localAddress: () => '192.168.1.10',
         port: 5244,
       );
       final client =

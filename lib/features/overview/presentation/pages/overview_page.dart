@@ -7,13 +7,10 @@ import '../../../../app/router/route_paths.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../common/widgets/peer_entry_card.dart';
+import '../../../common/widgets/section_header.dart';
 
-/// 概览页（Tab0，doc/04 §三）。
-///
-/// 上区本机卡：真实身份（名称可改、型号、IP 点击复制、配对密码
-/// 点击复制——密码配对时对方输入此值）；内存/硬盘占位「—」。
-/// 下区已连接设备：peer 表驱动（批次 G1 最小可见性，阶段 2 接
-/// PeerRegistry 在线流）。
+/// 概览页（Tab0）：旧客户端 dashboard 节奏 + 本项目身份/配对/共享路径。
 class OverviewPage extends StatefulWidget {
   const OverviewPage({super.key});
 
@@ -22,8 +19,10 @@ class OverviewPage extends StatefulWidget {
 }
 
 class _OverviewPageState extends State<OverviewPage> {
-  late final Future<DeviceIdentity> _identityFuture;
-  late final Future<String> _pairingPasswordFuture;
+  late Future<DeviceIdentity> _identityFuture;
+  late Future<String> _pairingPasswordFuture;
+
+  static const _sharePathLabel = 'Documents/铥棒共享';
 
   @override
   void initState() {
@@ -40,40 +39,131 @@ class _OverviewPageState extends State<OverviewPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('概览')),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          _LocalDeviceCard(
-            identityFuture: _identityFuture,
-            pairingPasswordFuture: _pairingPasswordFuture,
-            onRenamed: _reload,
-          ),
-          const SizedBox(height: 16),
-          const _ConnectedDevicesSection(),
-        ],
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 112),
+          children: [
+            const SectionHeader(
+              title: '概览',
+              subtitle: '本机状态与已连接设备',
+              large: true,
+            ),
+            const SizedBox(height: 20),
+            _LocalDeviceCard(
+              identityFuture: _identityFuture,
+              pairingPasswordFuture: _pairingPasswordFuture,
+              sharePathLabel: _sharePathLabel,
+              onRenamed: _reload,
+            ),
+            const SizedBox(height: 20),
+            const _NasSwitchPlaceholder(),
+            const SizedBox(height: 28),
+            SectionHeader(
+              title: '已连接',
+              trailing: TextButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('传输列表建设中（阶段 2）')),
+                  );
+                },
+                child: const Text('传输'),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const _ConnectedDevicesSection(),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// 本机卡（04 §3.2：名称点击改名；IP/配对密码点击复制）。
+/// NAS 开关占位（阶段 3，不接真逻辑）。
+class _NasSwitchPlaceholder extends StatelessWidget {
+  const _NasSwitchPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: Ink(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE6E2DC)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAF3EC),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.hub_outlined, color: Color(0xFF3D8A5A)),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'NAS 文件共享',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '阶段 3 接入 · 开关关闭',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: const Color(0xFF6D6C6A),
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            Switch.adaptive(
+              value: false,
+              onChanged: (_) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('NAS 开关将在阶段 3 接入')),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LocalDeviceCard extends StatelessWidget {
   const _LocalDeviceCard({
     required this.identityFuture,
     required this.pairingPasswordFuture,
+    required this.sharePathLabel,
     this.onRenamed,
   });
 
   final Future<DeviceIdentity> identityFuture;
   final Future<String> pairingPasswordFuture;
+  final String sharePathLabel;
   final VoidCallback? onRenamed;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: Ink(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFE6E2DC)),
+        ),
         child: FutureBuilder<DeviceIdentity>(
           future: identityFuture,
           builder: (context, snapshot) {
@@ -82,21 +172,21 @@ class _LocalDeviceCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InkWell(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(8),
                   onTap: () => _promptRename(context, identity),
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(
                           identity?.deviceName ?? '…',
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
                       const Icon(Icons.edit_outlined, size: 18),
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
                 _infoRow(
                   context,
                   icon: Icons.category_outlined,
@@ -107,27 +197,48 @@ class _LocalDeviceCard extends StatelessWidget {
                 _pairingPasswordRow(context),
                 _infoRow(
                   context,
-                  icon: Icons.memory_outlined,
-                  label: '内存',
-                  value: '—', // 阶段 3：dashboard 数据源
+                  icon: Icons.folder_outlined,
+                  label: '共享位置',
+                  value: sharePathLabel,
                 ),
-                _infoRow(
-                  context,
-                  icon: Icons.storage_outlined,
-                  label: '硬盘',
-                  value: '—', // 阶段 3：dashboard 数据源
-                ),
-                const Divider(height: 24),
-                // NAS 开关 + 端口/密码下拉：阶段 3 接入（04 §3.2）
-                Text(
-                  'NAS 服务：阶段 3 接入',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                const SizedBox(height: 10),
+                _placeholderBar(context, label: '内存', valueText: '—'),
+                const SizedBox(height: 8),
+                _placeholderBar(context, label: '存储', valueText: '—'),
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _placeholderBar(
+    BuildContext context, {
+    required String label,
+    required String valueText,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            const Spacer(),
+            Text(valueText, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: 0,
+            minHeight: 8,
+            backgroundColor: const Color(0xFFE7E3DA),
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.35),
+          ),
+        ),
+      ],
     );
   }
 
@@ -138,23 +249,29 @@ class _LocalDeviceCard extends StatelessWidget {
     required String value,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
           Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
           Text(label, style: Theme.of(context).textTheme.bodySmall),
-          const Spacer(),
-          Text(value, style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.bodyMedium,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  /// 配对密码行：密码配对时对方输入此值（点击复制；密码服务首访生成）。
   Widget _pairingPasswordRow(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: FutureBuilder<String>(
         future: pairingPasswordFuture,
         builder: (context, snapshot) => InkWell(
@@ -180,7 +297,8 @@ class _LocalDeviceCard extends StatelessWidget {
               const Spacer(),
               Text(
                 snapshot.data ?? '…',
-                style: (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+                style: (Theme.of(context).textTheme.bodyMedium ??
+                        const TextStyle())
                     .copyWith(
                   letterSpacing: 2,
                   fontWeight: FontWeight.bold,
@@ -195,19 +313,17 @@ class _LocalDeviceCard extends StatelessWidget {
     );
   }
 
-  /// IP 行：同步缓存值即时显示，探测完成自动刷新（不阻塞整卡）。
   Widget _ipRow(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: FutureBuilder<String>(
-        future: serviceLocator.resolvedAddress,
-        initialData: serviceLocator.hostAddress,
-        builder: (context, snapshot) => InkWell(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: ValueListenableBuilder<String>(
+        valueListenable: serviceLocator.hostAddressListenable,
+        builder: (context, address, _) => InkWell(
           borderRadius: BorderRadius.circular(6),
-          onTap: () {
-            final ip = snapshot.data ?? '';
-            if (ip.isNotEmpty && ip != '0.0.0.0') {
-              Clipboard.setData(ClipboardData(text: ip));
+          onTap: () => _showLocalAddressPicker(context),
+          onLongPress: () {
+            if (address.isNotEmpty && address != '0.0.0.0') {
+              Clipboard.setData(ClipboardData(text: address));
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('已复制 IP')),
               );
@@ -223,12 +339,16 @@ class _LocalDeviceCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text('局域网 IP', style: Theme.of(context).textTheme.bodySmall),
               const Spacer(),
-              Text(
-                snapshot.data ?? '…',
-                style: Theme.of(context).textTheme.bodyMedium,
+              Flexible(
+                child: Text(
+                  address,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                ),
               ),
               const SizedBox(width: 4),
-              const Icon(Icons.copy, size: 14),
+              const Icon(Icons.expand_more, size: 18),
             ],
           ),
         ),
@@ -236,13 +356,93 @@ class _LocalDeviceCard extends StatelessWidget {
     );
   }
 
+  Future<void> _showLocalAddressPicker(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: FutureBuilder(
+            future: () async {
+              await serviceLocator.refreshLocalAddress();
+              return serviceLocator.listLocalIpv4();
+            }(),
+            builder: (context, snapshot) {
+              final selected = serviceLocator.hostAddress;
+              final candidates = snapshot.data;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Text(
+                      '选择局域网地址',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      '二维码与附近发现将使用所选 IP。长按可复制。',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  if (snapshot.connectionState != ConnectionState.done)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (candidates == null || candidates.isEmpty)
+                    const ListTile(
+                      leading: Icon(Icons.warning_amber_outlined),
+                      title: Text('未发现可用 IPv4'),
+                      subtitle: Text('请确认已连接 Wi‑Fi 或局域网'),
+                    )
+                  else
+                    for (final c in candidates)
+                      ListTile(
+                        leading: Icon(
+                          c.address == selected
+                              ? Icons.radio_button_checked
+                              : Icons.radio_button_off,
+                        ),
+                        title: Text(c.address),
+                        subtitle: Text(c.interfaceName),
+                        selected: c.address == selected,
+                        onTap: () async {
+                          await serviceLocator.selectLocalAddress(c.address);
+                          if (sheetContext.mounted) {
+                            Navigator.of(sheetContext).pop();
+                          }
+                        },
+                      ),
+                  ListTile(
+                    leading: const Icon(Icons.refresh),
+                    title: const Text('重新检测网卡'),
+                    onTap: () async {
+                      await serviceLocator.refreshLocalAddress();
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                        await _showLocalAddressPicker(context);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _promptRename(
     BuildContext context,
     DeviceIdentity? identity,
   ) async {
-    final controller = TextEditingController(
-      text: identity?.deviceName ?? '',
-    );
+    final controller = TextEditingController(text: identity?.deviceName ?? '');
     final newName = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -260,109 +460,105 @@ class _LocalDeviceCard extends StatelessWidget {
           FilledButton(
             onPressed: () {
               final value = controller.text.trim();
-              Navigator.of(dialogContext).pop(
-                value.isEmpty ? null : value,
-              );
+              Navigator.of(dialogContext).pop(value.isEmpty ? null : value);
             },
-            child: const Text('确定'),
+            child: const Text('保存'),
           ),
         ],
       ),
     );
-    if (newName != null && newName != identity?.deviceName) {
-      await serviceLocator.deviceIdentityService.rename(newName);
-      onRenamed?.call();
-    }
+    if (newName == null || newName.isEmpty) return;
+    await serviceLocator.deviceIdentityService.rename(newName);
+    onRenamed?.call();
   }
 }
 
-/// 下区：已连接设备（peer 表 ∩ announce 在线）。
 class _ConnectedDevicesSection extends StatelessWidget {
   const _ConnectedDevicesSection();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('已连接设备', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        ValueListenableBuilder<List<Peer>>(
-          valueListenable: serviceLocator.pairedPeers,
-          builder: (context, peers, _) {
-            return StreamBuilder<List<OnlinePeer>>(
-              stream: serviceLocator.peerRegistry().onlinePairedStream,
-              initialData: serviceLocator.peerRegistry().onlinePaired,
-              builder: (context, snapshot) {
-                final online = snapshot.data ?? const <OnlinePeer>[];
-                final onlineByFp = {
-                  for (final o in online) o.fingerprint: o,
-                };
-                final connected = peers
-                    .where((p) => onlineByFp.containsKey(p.fingerprint))
-                    .toList();
-
-                if (peers.isEmpty || connected.isEmpty) {
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: [
-                          const Icon(Icons.devices_other, size: 40),
-                          const SizedBox(height: 8),
-                          Text(
-                            peers.isEmpty ? '尚无已连接设备' : '已配对设备均离线',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            peers.isEmpty
-                                ? '去「设备」页完成配对后，在线设备将在此展示'
-                                : '等待对端上线或检查同一局域网',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          if (peers.isEmpty) ...[
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: () => context.go(RoutePaths.devices),
-                              icon: const Icon(Icons.add),
-                              label: const Text('去配对'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return Column(
+    return ValueListenableBuilder<List<Peer>>(
+      valueListenable: serviceLocator.pairedPeers,
+      builder: (context, peers, _) {
+        if (peers.isEmpty) {
+          return Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => context.go(RoutePaths.devices),
+              child: Ink(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFE6E2DC)),
+                ),
+                child: Column(
                   children: [
-                    for (final peer in connected)
-                      Card(
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.circle,
-                            size: 16,
-                            color: Colors.green,
-                          ),
-                          title: Text(peer.name),
-                          subtitle: Text(
-                            '${peer.model} · '
-                            '${onlineByFp[peer.fingerprint]?.address ?? peer.lastSeenAddress ?? ''}',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.go(
-                            RoutePaths.deviceInteractFor(peer.fingerprint),
-                          ),
-                        ),
-                      ),
+                    Icon(
+                      Icons.devices_other_outlined,
+                      size: 36,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '暂无已连接设备',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '前往「设备」页扫码或输密码配对',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
                   ],
-                );
-              },
+                ),
+              ),
+            ),
+          );
+        }
+
+        return StreamBuilder<List<OnlinePeer>>(
+          stream: serviceLocator.peerRegistry().onlinePairedStream,
+          initialData: serviceLocator.peerRegistry().onlinePaired,
+          builder: (context, snapshot) {
+            final online = snapshot.data ?? const <OnlinePeer>[];
+            final onlineByFp = {
+              for (final o in online) o.fingerprint: o,
+            };
+            return Column(
+              children: [
+                for (final peer in peers) ...[
+                  PeerEntryCard(
+                    title: peer.name,
+                    primaryText:
+                        onlineByFp[peer.fingerprint]?.address ??
+                            peer.lastSeenAddress ??
+                            '地址未知',
+                    secondaryText: peer.model,
+                    isOnline: onlineByFp.containsKey(peer.fingerprint),
+                    statusLabel: onlineByFp.containsKey(peer.fingerprint)
+                        ? '在线'
+                        : null,
+                    onTap: () {
+                      if (!onlineByFp.containsKey(peer.fingerprint)) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('设备离线，无法进入')),
+                        );
+                        return;
+                      }
+                      context.go(
+                        RoutePaths.deviceInteractFor(peer.fingerprint),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              ],
             );
           },
-        ),
-      ],
+        );
+      },
     );
   }
 }

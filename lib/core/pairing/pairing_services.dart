@@ -137,7 +137,9 @@ class PairingHostService {
   final PeerWriter peerRepository;
   final KeyValueStore keyValueStore;
   final LocalIdentityProvider identity;
-  final String localAddress;
+
+  /// 本机局域网地址（每次展码读取，支持换网 / 用户改选网卡）。
+  final String Function() localAddress;
   final int port;
 
   /// enroll 落表后钩子（刷新 UI / 暂态在线 / 探活）。
@@ -156,7 +158,7 @@ class PairingHostService {
     final ticket = _ticketRegistry.issue(privateKeyBytes: privateKey);
     return PairingPayload(
       version: PairingPayload.supportedVersion,
-      host: localAddress,
+      host: localAddress(),
       port: port,
       deviceName: self.name,
       model: self.model,

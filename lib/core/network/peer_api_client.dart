@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
@@ -8,6 +7,7 @@ import '../auth/request_signer.dart';
 import '../common/app_logger.dart';
 import '../identity/peer.dart';
 import '../identity/peer_repository.dart';
+import '../identity/tls_certificate_builder.dart';
 import 'peer_address.dart';
 
 /// 日常受信 API 客户端（doc/02 core/network：peer_api_client）。
@@ -160,9 +160,8 @@ class PeerApiClient {
     dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () => HttpClient()
         ..badCertificateCallback = (cert, _, _) {
-          // 证书固定：对端证书 DER SHA-256 = peer 指纹（Syncthing 式）
-          final der = sha256.convert(cert.der).toString();
-          return der == peer.fingerprint;
+          // 与 Device ID / QR 同一套：CertificateFingerprint
+          return CertificateFingerprint.fromDer(cert.der) == peer.fingerprint;
         },
     );
     dio.options

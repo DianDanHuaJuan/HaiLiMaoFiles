@@ -5,8 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 
-/// 三导航壳：概览/设备/设置（doc/04 §1.1，决策 #16）。
-/// 徽章规则：Tab1=聊天未读（阶段 2 接入）；Tab0=传输中任务数（阶段 4 接入）。
+/// 三导航壳：概览/设备/设置（doc/04 §1.1）。
+/// 底栏视觉对齐旧客户端自定义导航（白底、72+inset、选中绿）。
 class HomeShellPage extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -15,36 +15,116 @@ class HomeShellPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: navigationShell,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: _BottomNavigationBar(
         selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: (index) {
+        onSelect: (index) {
           navigationShell.goBranch(
             index,
             initialLocation: index == navigationShell.currentIndex,
           );
-          // 设备 Tab：按需探活（announce 已在线的跳过；离线无地址跳过）
           if (index == 1) {
             unawaited(serviceLocator.probePairedPeersOnDevicesVisible());
           }
         },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.dns_outlined),
-            selectedIcon: Icon(Icons.dns),
-            label: '概览',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.devices_outlined),
-            selectedIcon: Icon(Icons.devices),
-            label: '设备',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: '设置',
+      ),
+    );
+  }
+}
+
+class _BottomNavigationBar extends StatelessWidget {
+  const _BottomNavigationBar({
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      height: 72 + bottomInset,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 16,
+            offset: const Offset(0, -2),
           ),
         ],
+      ),
+      padding: EdgeInsets.fromLTRB(16, 10, 16, 10 + bottomInset),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _NavigationItem(
+            icon: Icons.dns_outlined,
+            label: '概览',
+            selected: selectedIndex == 0,
+            onTap: () => onSelect(0),
+          ),
+          _NavigationItem(
+            icon: Icons.devices_outlined,
+            label: '设备',
+            selected: selectedIndex == 1,
+            onTap: () => onSelect(1),
+          ),
+          _NavigationItem(
+            icon: Icons.settings_outlined,
+            label: '设置',
+            selected: selectedIndex == 2,
+            onTap: () => onSelect(2),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavigationItem extends StatelessWidget {
+  const _NavigationItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = selected
+        ? theme.colorScheme.primary
+        : theme.textTheme.bodySmall?.color ?? const Color(0xFF9C9B99);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: SizedBox(
+        width: 64,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 23),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

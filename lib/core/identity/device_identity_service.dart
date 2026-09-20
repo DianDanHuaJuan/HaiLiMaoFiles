@@ -6,8 +6,7 @@ import '../common/key_value_store.dart';
 import 'tls_certificate_manager.dart';
 
 /// 本机身份自省（doc/02 core/identity：device_identity_service）。
-/// 汇集：TLS 指纹（Device ID）、设备名、型号；IP 采集在阶段 2 接入
-/// （依赖 UDP announce 所用网卡）。
+/// 汇集：TLS 指纹（Device ID）、设备名、型号。
 class DeviceIdentity {
   const DeviceIdentity({
     required this.fingerprint,
@@ -32,47 +31,74 @@ class DeviceIdentityService {
   /// 单项采集上限（平台通道无响应/极慢时兜底，不让概览卡永久等待）。
   static const _collectTimeout = Duration(seconds: 5);
 
+  /// 指纹失败时最多再试几次（不把失败结果永久写进缓存）。
+  static const _fingerprintAttempts = 3;
+
   final TlsCertificateManager certificateManager;
   final KeyValueStore? _keyValueStore;
   final DeviceInfoPlugin _deviceInfo;
 
   DeviceIdentity? _cached;
-  String? _nameOverride; // 用户改名（批次 E：KeyValueStore 持久化）
+  String? _nameOverride;
+  String? _cachedModel;
+  String? _cachedDefaultName;
 
-  /// 同步缓存视图（发现服务 announce 快照用；未采集为 null）。
+  /// 同步缓存视图（发现服务 announce 快照用；未就绪为 null）。
   DeviceIdentity? get cachedIdentity => _cached;
 
-  /// 当前身份（首次调用采集并缓存）。
+  /// 当前身份。指纹未就绪时不写入永久缓存，下次调用会重试。
   Future<DeviceIdentity> get identity async {
     if (_cached != null) return _cached!;
 
-    // 指纹采集失败/超时（安全存储无响应等）不阻塞身份可用性——
-    // 显示兜底值而非永久等待；宿主链路各自持有失败语义
-    String fingerprint = 'unavailable';
-    try {
-      fingerprint = await certificateManager.fingerprint
-          .timeout(_collectTimeout);
-    } catch (_) {}
+    final fingerprint = await _loadFingerprint();
 
-    String model = 'unknown';
-    String defaultName = '未知设备';
-    try {
-      final android = await _deviceInfo.androidInfo.timeout(_collectTimeout);
-      model = android.model;
-      defaultName = '${android.brand} ${android.model}';
-    } catch (_) {
-      // 采集失败不阻塞身份可用性（模拟器/测试环境）
-    }
-
+    await _ensureDeviceInfo();
     _nameOverride ??= _keyValueStore?.getString(_kNameOverride);
 
-    _cached = DeviceIdentity(
-      fingerprint: fingerprint,
-      deviceName: _nameOverride ?? defaultName,
-      model: model,
+    final identity = DeviceIdentity(
+      fingerprint: fingerprint ?? 'unavailable',
+      deviceName: _nameOverride ?? _cachedDefaultName ?? '未知设备',
+      model: _cachedModel ?? 'unknown',
     );
-    return _cached!;
+
+    // 只有拿到合法 Device ID 才缓存，避免把 unavailable 冻死一整次进程
+    if (fingerprint != null) {
+      _cached = identity;
+    }
+    return identity;
   }
+
+  /// 强制下次重新采集指纹（例如证书刚写回后）。
+  void invalidateCache() {
+    _cached = null;
+  }
+
+  Future<String?> _loadFingerprint() async {
+    for (var i = 0; i < _fingerprintAttempts; i++) {
+      try {
+        final fp = await certificateManager.fingerprint.timeout(
+          _collectTimeout,
+        );
+        if (_isValidFingerprint(fp)) return fp;
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  Future<void> _ensureDeviceInfo() async {
+    if (_cachedModel != null && _cachedDefaultName != null) return;
+    try {
+      final android = await _deviceInfo.androidInfo.timeout(_collectTimeout);
+      _cachedModel = android.model;
+      _cachedDefaultName = '${android.brand} ${android.model}';
+    } catch (_) {
+      _cachedModel ??= 'unknown';
+      _cachedDefaultName ??= '未知设备';
+    }
+  }
+
+  static bool _isValidFingerprint(String fp) =>
+      RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(fp);
 
   /// 改名（概览本机卡点击改名，04 §3.2；持久化到 KeyValueStore）。
   Future<void> rename(String newName) async {

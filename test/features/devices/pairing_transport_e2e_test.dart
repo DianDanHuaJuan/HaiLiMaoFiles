@@ -31,7 +31,7 @@ void main() {
             name: '被配对',
             model: 'M',
           ),
-      localAddress: '127.0.0.1',
+      localAddress: () => '127.0.0.1',
       port: 0,
     );
 

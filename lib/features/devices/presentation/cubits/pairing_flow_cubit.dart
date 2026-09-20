@@ -75,6 +75,13 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
   Future<void> startQrShow() async {
     emit(const PairingFlowRunning(PairingMode.qrShow));
     try {
+      // 展码前刷新网卡列表（保留用户已选 IP）
+      await serviceLocator.refreshLocalAddress();
+      final identity = await deviceIdentityService.identity;
+      if (identity.fingerprint == 'unavailable') {
+        emit(const PairingFlowFailed('本机身份未就绪，请稍后重试'));
+        return;
+      }
       final host = await _hostService;
       final payload = await host.buildQrPayload();
       AppLogger.log(

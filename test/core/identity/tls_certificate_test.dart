@@ -20,6 +20,10 @@ void main() {
   test('指纹可从 PEM 复算且一致（加载缓存复核路径）', () {
     final m = builder.generate(deviceLabel: 'TEST-02');
     expect(builder.fingerprintOf(m.certificatePem), m.fingerprintSha256);
+    expect(
+      CertificateFingerprint.fromPem(m.certificatePem),
+      m.fingerprintSha256,
+    );
   });
 
   test('两次生成指纹不同（随机身份）', () {

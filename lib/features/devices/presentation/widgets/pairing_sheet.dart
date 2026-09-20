@@ -9,7 +9,7 @@ import '../cubits/pairing_flow_cubit.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
 
 /// 附近设备点入时优先打开的入口。
-enum PairingSheetMode { menu, password, scan }
+enum PairingSheetMode { menu, password, scan, qrShow }
 
 /// 配对弹层入口（列表级顶栏「+」/空态引导/附近设备预填，doc/04 §4.2）。
 Future<void> showPairingSheet(
@@ -34,6 +34,8 @@ Future<void> showPairingSheet(
           cubit.startPassword();
         } else if (preferredMode == PairingSheetMode.scan) {
           cubit.startScan();
+        } else if (preferredMode == PairingSheetMode.qrShow) {
+          cubit.startQrShow();
         }
         return cubit;
       },

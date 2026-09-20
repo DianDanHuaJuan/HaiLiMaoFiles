@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
@@ -19,6 +18,7 @@ import '../../core/identity/migrations.dart' as identity;
 import '../../core/identity/peer.dart';
 import '../../core/identity/peer_repository.dart';
 import '../../core/identity/tls_certificate_manager.dart';
+import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
@@ -68,15 +68,19 @@ class ServiceLocator {
   String? _hostAddress;
   Future<String>? _addressFuture;
 
+  static const _kPreferredIpv4 = 'network.preferred_ipv4';
+
+  /// 本机局域网 IP（概览多网卡选择 / 换网刷新后通知 UI）。
+  final ValueNotifier<String> hostAddressListenable = ValueNotifier('0.0.0.0');
+
   Future<void> init({
     required KeyValueStore keyValueStore,
     required int hostPort,
   }) async {
     _keyValueStore = keyValueStore;
     _hostPort = hostPort;
-    // 地址探测为真实网络 IO——不阻塞 DI 装配（测试 fake-async 环境
-    // await 真实 IO 会挂死；宿主链路按需 resolvedAddress 等待）
-    _addressFuture ??= _detectLocalAddress();
+    // 地址探测为真实网络 IO——不阻塞 DI 装配
+    _addressFuture ??= refreshLocalAddress();
   }
 
   /// 已配对设备全局通知（概览/设备两页共用；阶段 2 被 PeerRegistry
@@ -99,7 +103,7 @@ class ServiceLocator {
   int get hostPort => _hostPort;
 
   /// 同步缓存地址（探测未完成时为回退值；概览展示按需用 [resolvedAddress]）。
-  String get hostAddress => _hostAddress ?? '0.0.0.0';
+  String get hostAddress => _hostAddress ?? hostAddressListenable.value;
 
   /// 探测完成后的地址（宿主/二维码等需要准确地址的链路 await 此值）。
   Future<String> get resolvedAddress async {
@@ -108,6 +112,41 @@ class ServiceLocator {
       _hostAddress = await future;
     }
     return _hostAddress ?? '0.0.0.0';
+  }
+
+  /// 枚举本机 IPv4（多网卡 UI）。
+  Future<List<LocalIpv4Candidate>> listLocalIpv4() =>
+      listLocalIpv4Candidates();
+
+  /// 重新探测并选定本机 IP（保留用户偏好，若仍在列表中）。
+  Future<String> refreshLocalAddress() async {
+    final candidates = await listLocalIpv4Candidates();
+    final preferred = _keyValueStore?.getString(_kPreferredIpv4);
+    late final String chosen;
+    if (preferred != null &&
+        preferred.isNotEmpty &&
+        candidates.any((c) => c.address == preferred)) {
+      chosen = preferred;
+    } else if (candidates.isNotEmpty) {
+      chosen = candidates.first.address;
+    } else {
+      chosen = '0.0.0.0';
+    }
+    _applyHostAddress(chosen);
+    return chosen;
+  }
+
+  /// 用户选定用于二维码 / UDP 广播的本机 IP。
+  Future<void> selectLocalAddress(String address) async {
+    await _keyValueStore?.setString(_kPreferredIpv4, address);
+    _applyHostAddress(address);
+    _addressFuture = Future.value(address);
+    discoveryService().announceNow();
+  }
+
+  void _applyHostAddress(String address) {
+    _hostAddress = address;
+    hostAddressListenable.value = address;
   }
 
   /// 单库（app.db）：按需初始化，迁移含 identity 注册的 v1。
@@ -154,7 +193,7 @@ class ServiceLocator {
             model: i.model,
           );
         },
-        localAddress: await resolvedAddress,
+        localAddress: () => hostAddress,
         port: hostPort,
         onPeerWritten: (peer) => onPairingSettled(peer),
       );
@@ -241,12 +280,13 @@ class ServiceLocator {
       self: () {
         // 同步快照：身份缓存未就绪时指纹字段为空——心跳周期内自愈
         final identity = deviceIdentityService.cachedIdentity;
+        final fp = identity?.fingerprint;
         return AnnouncePayload(
           version: 1,
-          fingerprint: identity?.fingerprint ?? '',
+          fingerprint: (fp != null && fp != 'unavailable') ? fp : '',
           name: identity?.deviceName ?? '未知设备',
           model: identity?.model ?? 'unknown',
-          host: _hostAddress ?? '0.0.0.0',
+          host: hostAddress,
           port: _hostPort,
         );
       },
@@ -325,6 +365,17 @@ class ServiceLocator {
     _probeApiClient?.invalidate(peer.fingerprint);
   }
 
+  /// 解除配对：删 peers 行 + 清拨号缓存 + 离线视图。
+  Future<void> revokePeer(String fingerprint) async {
+    final repo = await peerRepository();
+    await repo.revoke(fingerprint);
+    await refreshPairedPeers();
+    await peerRegistry().reloadPaired();
+    peerRegistry().markUnreachable(fingerprint);
+    peerApiClient().invalidate(fingerprint);
+    _probeApiClient?.invalidate(fingerprint);
+  }
+
   /// 设备 Tab 可见：对 peers 表做节流探活。
   Future<void> probePairedPeersOnDevicesVisible() async {
     await pairedPeerProbe().probeVisible(pairedPeers.value);
@@ -334,8 +385,14 @@ class ServiceLocator {
   /// 组播 announce + 监听 + 在线聚合 + 周期超时扫描 + 已配对地址回写。
   Future<void> startDiscovery() async {
     // 身份/地址就绪再广播（announce 带真实指纹）
-    await deviceIdentityService.identity;
-    await resolvedAddress;
+    var identity = await deviceIdentityService.identity;
+    if (identity.fingerprint == 'unavailable') {
+      // 指纹曾失败未缓存：再等一轮
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      identity = await deviceIdentityService.identity;
+    }
+    await refreshLocalAddress();
+    _addressFuture = Future.value(hostAddress);
 
     final registry = peerRegistry();
     final discovery = discoveryService();
@@ -377,21 +434,6 @@ class ServiceLocator {
     await _announceSubscription?.cancel();
     _announceSubscription = null;
     await _discoveryService?.stop();
-  }
-
-  /// 本机局域网地址（配对二维码/概览展示用；取首个非回环 IPv4）。
-  Future<String> _detectLocalAddress() async {
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-      );
-      for (final interface in interfaces) {
-        for (final address in interface.addresses) {
-          if (!address.isLoopback) return address.address;
-        }
-      }
-    } catch (_) {}
-    return '0.0.0.0';
   }
 }
 

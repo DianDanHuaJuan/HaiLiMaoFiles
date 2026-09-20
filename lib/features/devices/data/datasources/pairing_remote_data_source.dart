@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
 import '../../../../core/common/app_logger.dart';
+import '../../../../core/identity/tls_certificate_builder.dart';
 import '../../../../core/network/peer_address.dart';
 
 /// 配对 enroll 上报通道抽象（cubit 依赖此接口；测试注入假实现）。
@@ -70,20 +70,17 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
             );
             return true;
           }
-          final der = sha256.convert(cert.der).toString();
-          final ok = der == expectedFingerprint;
+          final actual =
+              CertificateFingerprint.fromDer(cert.der);
+          final ok = actual == expectedFingerprint;
           AppLogger.log(
-            ok ? 'TLS pin OK' : 'TLS pin MISMATCH (QR fp vs handshake cert.der)',
+            ok ? 'TLS pin OK' : 'TLS pin MISMATCH',
             scope: 'pairing',
             details: {
               'host': hostName,
               'port': portNum,
-              'expectedFromQr': expectedFingerprint,
-              'actualHandshakeDer': der,
-              'derLen': cert.der.length,
-              'hint':
-                  'Device ID must be SHA256(X509Certificate.der); '
-                  'see doc/07 + [identity] fingerprint diagnostics',
+              'expected': expectedFingerprint,
+              'actual': actual,
             },
           );
           return ok;

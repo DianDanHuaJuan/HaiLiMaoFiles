@@ -4,13 +4,12 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../common/widgets/settings_entry_tile.dart';
 import '../widgets/ping_test_widget.dart';
 
 /// 设备页详情级容器（Tab1 子路由 /devices/:peerId，doc/04 §4.3）。
 ///
-/// 进入即定型：对端 announce cap 含 nas → 默认装载 files 子页；否则 chat 子页。
-/// chat⇄files 顶栏图标互切（IndexedStack 保活，不丢子页状态）。
-/// 当前：连接测试卡（信任链路闭环验证）；阶段 2 接 cap 感知与子页装载。
+/// 成品壳：入口卡片 + 次要区域保留 ping；互传正文阶段 2。
 class DeviceInteractPage extends StatelessWidget {
   const DeviceInteractPage({super.key, required this.peerId});
 
@@ -31,29 +30,86 @@ class DeviceInteractPage extends StatelessWidget {
               Text(snapshot.data?.name ?? '设备 ${peerId.substring(0, 8)}'),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.chat_bubble_outline),
-            tooltip: '聊天',
-            onPressed: () => context.go(RoutePaths.deviceChatFor(peerId)),
-          ),
-          IconButton(
-            icon: const Icon(Icons.folder_outlined),
-            tooltip: '文件',
-            onPressed: () => context.go(RoutePaths.deviceFilesFor(peerId)),
+          PopupMenuButton<String>(
+            onSelected: (value) async {
+              if (value != 'revoke') return;
+              final peer = await serviceLocator
+                  .peerRepository()
+                  .then((repo) => repo.findByFingerprint(peerId));
+              final name = peer?.name ?? '该设备';
+              if (!context.mounted) return;
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('解除配对'),
+                  content: Text('确定忘记「$name」？'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(true),
+                      child: const Text('解除'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok != true || !context.mounted) return;
+              await serviceLocator.revokePeer(peerId);
+              if (!context.mounted) return;
+              context.go(RoutePaths.devices);
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'revoke', child: Text('解除配对')),
+            ],
           ),
         ],
       ),
-      // 阶段 2：按 cap 默认形态 + IndexedStack 装载 chat/files 子页
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         children: [
-          PingTestResult(fingerprint: peerId),
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('互传建设中'),
-              subtitle: const Text('阶段 2 接入聊天与文件互传（形态按对端能力）'),
+          Text(
+            '与设备互动',
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                  fontSize: 26,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '聊天互传与文件浏览将在后续阶段接入',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 20),
+          SettingsEntryTile(
+            icon: Icons.chat_bubble_outline,
+            title: '聊天',
+            subtitle: '文字与文件报价（阶段 2）',
+            onTap: () => context.go(RoutePaths.deviceChatFor(peerId)),
+          ),
+          const SizedBox(height: 10),
+          SettingsEntryTile(
+            icon: Icons.folder_outlined,
+            title: '文件',
+            subtitle: '浏览对方共享区（阶段 4）',
+            onTap: () => context.go(RoutePaths.deviceFilesFor(peerId)),
+          ),
+          const SizedBox(height: 28),
+          Text(
+            '连接测试',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            child: Ink(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xFFE6E2DC)),
+              ),
+              child: PingTestResult(fingerprint: peerId),
             ),
           ),
         ],

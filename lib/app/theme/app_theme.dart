@@ -174,6 +174,20 @@ ThemeData buildAppTheme() {
       linearTrackColor: Color(0xFFE7E3DA),
       circularTrackColor: Color(0xFFE7E3DA),
     ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return Colors.white;
+        }
+        return const Color(0xFFF5F4F1);
+      }),
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return primaryColor;
+        }
+        return const Color(0xFFE7E3DA);
+      }),
+    ),
     checkboxTheme: CheckboxThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       side: const BorderSide(color: mutedTextColor, width: 1.2),

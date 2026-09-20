@@ -29,7 +29,7 @@ void main() {
             name: '被扫机',
             model: 'M2',
           ),
-      localAddress: '192.168.1.10',
+      localAddress: () => '192.168.1.10',
       port: 5244,
     );
     client = PairingClientService(peerRepository: _FakeRepo());
