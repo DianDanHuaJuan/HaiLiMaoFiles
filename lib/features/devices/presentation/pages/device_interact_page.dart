@@ -7,9 +7,7 @@ import '../../../../core/identity/peer.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
 import '../widgets/ping_test_widget.dart';
 
-/// 设备页详情级容器（Tab1 子路由 /devices/:peerId，doc/04 §4.3）。
-///
-/// 成品壳：入口卡片 + 次要区域保留 ping；互传正文阶段 2。
+/// 设备详情级容器：默认进聊天互传；文件/探活为次要入口。
 class DeviceInteractPage extends StatelessWidget {
   const DeviceInteractPage({super.key, required this.peerId});
 
@@ -77,14 +75,14 @@ class DeviceInteractPage extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            '聊天互传与文件浏览将在后续阶段接入',
+            '聊天互传已可用；文件浏览仍为建设中',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 20),
           SettingsEntryTile(
             icon: Icons.chat_bubble_outline,
-            title: '聊天',
-            subtitle: '文字与文件报价（阶段 2）',
+            title: '聊天互传',
+            subtitle: '文字与文件报价确认',
             onTap: () => context.go(RoutePaths.deviceChatFor(peerId)),
           ),
           const SizedBox(height: 10),

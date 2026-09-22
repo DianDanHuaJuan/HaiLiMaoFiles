@@ -1,0 +1,207 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:shelf/shelf.dart';
+
+import '../../../../core/auth/peer_fingerprint_middleware.dart';
+import '../../../../core/identity/device_identity_service.dart';
+import '../../../../core/identity/peer.dart';
+import '../../../../core/task/transfer_task.dart';
+import '../../../../core/task/transfer_task_store.dart';
+import '../../application/offer_accept_service.dart';
+
+/// GET /api/v1/transfer/pending —— 对端待接收的 offer 列表。
+class PendingEndpoint {
+  static const path = '/api/v1/transfer/pending';
+
+  PendingEndpoint({required this.taskStore});
+
+  final TransferTaskStore taskStore;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        final pending = await taskStore.listPendingForPeer(peer.fingerprint);
+        return Response.ok(
+          jsonEncode({
+            'items': pending
+                .map(
+                  (t) => {
+                    'id': t.id,
+                    'fileName': t.fileName,
+                    'sizeBytes': t.sizeBytes,
+                    'sha256': t.sha256Hex,
+                    'createdAtMs': t.createdAtMs,
+                    'ttlExpireAtMs': t.ttlExpireAtMs,
+                  },
+                )
+                .toList(),
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      };
+}
+
+/// GET /api/v1/info —— 本机公开资料。
+class DeviceInfoEndpoint {
+  static const path = '/api/v1/info';
+
+  DeviceInfoEndpoint({required this.identityService});
+
+  final DeviceIdentityService identityService;
+
+  Handler get handler => (Request request) async {
+        final identity = await identityService.identity;
+        return Response.ok(
+          jsonEncode({
+            'fingerprint': identity.fingerprint,
+            'name': identity.deviceName,
+            'model': identity.model,
+            'caps': <String>[],
+          }),
+          headers: {'content-type': 'application/json'},
+        );
+      };
+}
+
+/// GET /api/v1/transfer/payload?id= —— 下载本机持有的 offer 原件。
+class PayloadEndpoint {
+  static const path = '/api/v1/transfer/payload';
+
+  PayloadEndpoint({required this.taskStore});
+
+  final TransferTaskStore taskStore;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        final id = request.url.queryParameters['id'];
+        if (id == null || id.isEmpty) {
+          return Response.badRequest(body: 'id required');
+        }
+        final task = await taskStore.findById(id);
+        if (task == null ||
+            task.type != TransferTaskType.p2pOffer ||
+            task.peerFingerprint != peer.fingerprint) {
+          return Response.notFound('offer not found');
+        }
+        final path = task.localPath;
+        if (path == null || path.isEmpty) {
+          return Response.notFound('file missing');
+        }
+        final file = File(path);
+        if (!await file.exists()) {
+          return Response.notFound('file missing');
+        }
+
+        final length = await file.length();
+        final range = request.headers['range'];
+        if (range != null && range.startsWith('bytes=')) {
+          final spec = range.substring(6);
+          final parts = spec.split('-');
+          final start = int.tryParse(parts[0]) ?? 0;
+          final end = parts.length > 1 && parts[1].isNotEmpty
+              ? (int.tryParse(parts[1]) ?? (length - 1))
+              : length - 1;
+          if (start < 0 || end >= length || start > end) {
+            return Response(416, body: 'invalid range');
+          }
+          final sliceLen = end - start + 1;
+          final raf = await file.open();
+          await raf.setPosition(start);
+          final bytes = await raf.read(sliceLen);
+          await raf.close();
+          return Response(
+            206,
+            body: bytes,
+            headers: {
+              'content-type': 'application/octet-stream',
+              'content-length': '$sliceLen',
+              'content-range': 'bytes $start-$end/$length',
+              'accept-ranges': 'bytes',
+              'x-sha256': task.sha256Hex ?? '',
+              'x-file-name': Uri.encodeComponent(task.fileName),
+            },
+          );
+        }
+
+        return Response.ok(
+          file.openRead(),
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': '$length',
+            'accept-ranges': 'bytes',
+            'x-sha256': task.sha256Hex ?? '',
+            'x-file-name': Uri.encodeComponent(task.fileName),
+          },
+        );
+      };
+}
+
+/// POST /api/v1/transfer/receipt —— 接收方回执。
+class ReceiptEndpoint {
+  static const path = '/api/v1/transfer/receipt';
+
+  ReceiptEndpoint({required this.offerAccept});
+
+  final OfferAcceptService offerAccept;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        final body = jsonDecode(await request.readAsString()) as Map;
+        final taskId = body['taskId'] as String?;
+        if (taskId == null) {
+          return Response.badRequest(body: 'taskId required');
+        }
+        await offerAccept.onReceiptHttp(
+          fromPeer: peer.fingerprint,
+          taskId: taskId,
+          ok: body['ok'] as bool? ?? false,
+          error: body['error'] as String?,
+        );
+        return Response.ok(
+          jsonEncode({'ok': true}),
+          headers: {'content-type': 'application/json'},
+        );
+      };
+}
+
+/// POST /api/v1/chat —— 文字消息 HTTP 兜底。
+class ChatEndpoint {
+  static const path = '/api/v1/chat';
+
+  ChatEndpoint({required this.offerAccept});
+
+  final OfferAcceptService offerAccept;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        final body = jsonDecode(await request.readAsString()) as Map;
+        final id = body['id'] as String?;
+        final text = body['text'] as String?;
+        if (id == null || text == null) {
+          return Response.badRequest(body: 'id/text required');
+        }
+        await offerAccept.onChatHttp(
+          fromPeer: peer.fingerprint,
+          id: id,
+          text: text,
+          createdAtMs: body['createdAtMs'] as int? ??
+              DateTime.now().millisecondsSinceEpoch,
+        );
+        return Response.ok(
+          jsonEncode({'ok': true}),
+          headers: {'content-type': 'application/json'},
+        );
+      };
+}

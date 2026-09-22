@@ -1,63 +1,187 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
-/// chat 子页（/devices/:peerId/chat，doc/04 §4.4）。
-///
-/// 成品壳空态：与主题一致的说明；真实气泡/报价卡阶段 2 再接。
+import '../../../../app/di/service_locator.dart';
+import '../../../../app/router/route_paths.dart';
+import '../../../../core/identity/peer.dart';
+import '../../../../core/task/transfer_task.dart';
+import '../../domain/entities/chat_message.dart';
+import '../cubits/device_chat_cubit.dart';
+import '../widgets/chat_bubble_widget.dart';
+import '../widgets/offer_card_widget.dart';
+
+/// chat 子页：文字气泡 + 报价卡（阶段 2）。
 class DeviceChatPage extends StatelessWidget {
-  const DeviceChatPage({super.key});
+  const DeviceChatPage({super.key, required this.peerId});
+
+  final String peerId;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => DeviceChatCubit(peerId: peerId)..start(),
+      child: _DeviceChatView(peerId: peerId),
+    );
+  }
+}
+
+class _DeviceChatView extends StatefulWidget {
+  const _DeviceChatView({required this.peerId});
+
+  final String peerId;
+
+  @override
+  State<_DeviceChatView> createState() => _DeviceChatViewState();
+}
+
+class _DeviceChatViewState extends State<_DeviceChatView> {
+  final _controller = TextEditingController();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('聊天')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => context.go(RoutePaths.deviceInteractFor(widget.peerId)),
+        ),
+        title: FutureBuilder<Peer?>(
+          future: serviceLocator
+              .peerRepository()
+              .then((r) => r.findByFingerprint(widget.peerId)),
+          builder: (context, snapshot) =>
+              Text(snapshot.data?.name ?? '聊天'),
+        ),
+        actions: [
+          IconButton(
+            tooltip: '刷新待收',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => context.read<DeviceChatCubit>().refresh(),
+          ),
+        ],
+      ),
+      body: Column(
         children: [
-          Text(
-            '互传会话',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontSize: 26,
+          Expanded(
+            child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
+              listener: (context, state) {
+                if (state.error != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(state.error!)),
+                  );
+                }
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (_scroll.hasClients) {
+                    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                  }
+                });
+              },
+              builder: (context, state) {
+                if (state.connecting && state.messages.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state.messages.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        '发送文字或文件开始互传',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  itemCount: state.messages.length,
+                  itemBuilder: (context, index) {
+                    final msg = state.messages[index];
+                    if (msg.kind == ChatMessageKind.offer) {
+                      final task = state.tasksById[msg.body];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: OfferCardWidget(
+                          message: msg,
+                          task: task,
+                          busy: state.busy,
+                          onAccept: task == null ||
+                                  task.state != TransferTaskState.offered ||
+                                  msg.direction != ChatDirection.inbound
+                              ? null
+                              : () => context
+                                  .read<DeviceChatCubit>()
+                                  .acceptOffer(task.id),
+                        ),
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ChatBubbleWidget(message: msg),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Material(
+              color: Colors.white,
+              elevation: 8,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: '发送文件',
+                      onPressed: () =>
+                          context.read<DeviceChatCubit>().pickAndSendFiles(),
+                      icon: const Icon(Icons.attach_file),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          hintText: '输入消息',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        onSubmitted: (_) => _send(context),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: () => _send(context),
+                      icon: const Icon(Icons.send),
+                    ),
+                  ],
                 ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '文字与文件报价将出现在这里',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 28),
-          Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              padding: const EdgeInsets.fromLTRB(20, 40, 20, 40),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE6E2DC)),
-              ),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.chat_bubble_outline,
-                    size: 40,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    '聊天互传建设中',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '阶段 2 接入气泡与报价卡状态机',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  void _send(BuildContext context) {
+    final text = _controller.text;
+    _controller.clear();
+    context.read<DeviceChatCubit>().sendText(text);
   }
 }

@@ -48,7 +48,9 @@ GoRouter buildAppRouter() {
                     routes: [
                       GoRoute(
                         path: 'chat',
-                        builder: (context, state) => const DeviceChatPage(),
+                        builder: (context, state) => DeviceChatPage(
+                          peerId: state.pathParameters['peerId']!,
+                        ),
                       ),
                       GoRoute(
                         path: 'files',

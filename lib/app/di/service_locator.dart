@@ -22,8 +22,19 @@ import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
+import '../../core/realtime/realtime_connection_registry.dart';
+import '../../core/realtime/realtime_hub.dart';
+import '../../core/realtime/realtime_session_service.dart';
+import '../../core/storage/share_reader.dart';
+import '../../core/storage/share_writer.dart';
+import '../../core/storage/storage_root_store.dart';
+import '../../core/task/transfer_task_store.dart';
+import '../../features/devices/application/offer_accept_service.dart';
+import '../../features/devices/data/datasources/chat_local_data_source.dart';
 import '../../features/devices/data/host_endpoints/pairing_endpoint.dart';
 import '../../features/devices/data/host_endpoints/ping_endpoint.dart';
+import '../../features/devices/data/host_endpoints/transfer_endpoints.dart';
+import '../../features/devices/data/repositories/chat_repository.dart';
 
 /// Central dependency registry (core services register first).
 /// 阶段 1：数据库 + TLS 身份 + peer 表 + 配对（扫码/密码）+ 最小宿主。
@@ -61,6 +72,16 @@ class ServiceLocator {
   PeerApiClient? _peerApiClient;
   PeerApiClient? _probeApiClient;
   PairedPeerProbe? _pairedPeerProbe;
+  StorageRootStore? _storageRootStore;
+  ShareWriter? _shareWriter;
+  ShareReader? _shareReader;
+  Future<TransferTaskStore>? _transferTaskStoreFuture;
+  Future<ChatRepository>? _chatRepositoryFuture;
+  RealtimeConnectionRegistry? _realtimeRegistry;
+  RealtimeHub? _realtimeHub;
+  RealtimeSessionService? _realtimeSession;
+  Future<OfferAcceptService>? _offerAcceptFuture;
+  OfferAcceptService? _offerAcceptService;
   Timer? _sweepTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
 
@@ -149,14 +170,100 @@ class ServiceLocator {
     hostAddressListenable.value = address;
   }
 
-  /// 单库（app.db）：按需初始化，迁移含 identity 注册的 v1。
+  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4。
   Future<Database> sqlite() {
     return _sqliteFuture ??= () async {
       final appDb = AppDatabase(migrations: [
         ...identity.identityMigrations,
+        ...taskMigrations,
+        ...chatMigrations,
       ]);
       return appDb.database;
     }();
+  }
+
+  /// 共享根持久化（阶段 2.6a）。
+  StorageRootStore storageRootStore() {
+    return _storageRootStore ??= StorageRootStore(keyValueStore: keyValueStore);
+  }
+
+  ShareWriter shareWriter() {
+    return _shareWriter ??= ShareWriter(rootStore: storageRootStore());
+  }
+
+  ShareReader shareReader() {
+    return _shareReader ??= ShareReader(rootStore: storageRootStore());
+  }
+
+  /// 传输任务表。
+  Future<TransferTaskStore> transferTaskStore() {
+    return _transferTaskStoreFuture ??= () async {
+      final sqlite = await this.sqlite();
+      return TransferTaskStore(db: () => sqlite);
+    }();
+  }
+
+  Future<ChatRepository> chatRepository() {
+    return _chatRepositoryFuture ??= () async {
+      final sqlite = await this.sqlite();
+      return ChatRepository(
+        local: ChatLocalDataSource(db: () => sqlite),
+      );
+    }();
+  }
+
+  RealtimeConnectionRegistry realtimeRegistry() {
+    return _realtimeRegistry ??= RealtimeConnectionRegistry();
+  }
+
+  RealtimeSessionService realtimeSession() {
+    final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
+    final cached = _realtimeSession;
+    if (cached == null || cached.selfFingerprint != fp) {
+      unawaited(cached?.dispose() ?? Future.value());
+      _realtimeSession = RealtimeSessionService(
+        peerRepository: peerRepository,
+        selfFingerprint: fp,
+      );
+    }
+    return _realtimeSession!;
+  }
+
+  RealtimeHub realtimeHub() {
+    return _realtimeHub ??= RealtimeHub(
+      registry: realtimeRegistry(),
+      onEvent: (fp, event) async {
+        final svc = await offerAcceptService();
+        await svc.handleInboundEvent(fp, event);
+      },
+    );
+  }
+
+  /// 互传编排（懒异步单例）。
+  Future<OfferAcceptService> offerAcceptService() {
+    return _offerAcceptFuture ??= () async {
+      // 身份指纹就绪后再建 session
+      await deviceIdentityService.identity;
+      final service = OfferAcceptService(
+        taskStore: await transferTaskStore(),
+        chatRepository: await chatRepository(),
+        peerApiClient: peerApiClient(),
+        shareWriter: shareWriter(),
+        session: realtimeSession(),
+        hubRegistry: realtimeRegistry(),
+      );
+      _offerAcceptService = service;
+      return service;
+    }();
+  }
+
+  /// 同步取已就绪实例（未就绪则抛错；UI 应 await [offerAcceptService]）。
+  OfferAcceptService requireOfferAcceptService() {
+    final s = _offerAcceptService;
+    if (s == null) {
+      throw StateError('OfferAcceptService not ready');
+    }
+    return s;
   }
 
   /// peer 表仓库（信任模型核心）。
@@ -235,11 +342,15 @@ class ServiceLocator {
 
   int? get boundHostPort => _hostService?.boundPort;
 
-  /// 常驻宿主（bindSecure + 配对端点；阶段 2 增挂互传端点）。
+  /// 常驻宿主（bindSecure + 配对端点 + 阶段 2 互传/WS）。
   Future<HttpHostService> hostService() {
     return _hostServiceFuture ??= () async {
       final router = Router();
       final pairing = await pairingHostService();
+      final tasks = await transferTaskStore();
+      final offers = await offerAcceptService();
+      final hub = realtimeHub();
+
       router.post(
         PairingEndpoint.path,
         PairingEndpoint(hostService: pairing).handler,
@@ -252,11 +363,32 @@ class ServiceLocator {
         PingEndpoint.path,
         PingEndpoint(identityService: deviceIdentityService).handler,
       );
+      router.get(
+        DeviceInfoEndpoint.path,
+        DeviceInfoEndpoint(identityService: deviceIdentityService).handler,
+      );
+      router.get(
+        PendingEndpoint.path,
+        PendingEndpoint(taskStore: tasks).handler,
+      );
+      router.get(
+        PayloadEndpoint.path,
+        PayloadEndpoint(taskStore: tasks).handler,
+      );
+      router.post(
+        ReceiptEndpoint.path,
+        ReceiptEndpoint(offerAccept: offers).handler,
+      );
+      router.post(
+        ChatEndpoint.path,
+        ChatEndpoint(offerAccept: offers).handler,
+      );
+      router.get(RealtimeHub.path, hub.handler);
+
       final host = HttpHostService(
         port: hostPort,
         securityContext: deviceIdentityService.serverSecurityContext(),
         publicRoutes: router,
-        // 局域网轻量认证（指纹头 + Bearer）：配对端点为认证前引导，豁免
         middlewares: [
           peerFingerprintMiddleware(
             peerLookup: (fingerprint) async =>

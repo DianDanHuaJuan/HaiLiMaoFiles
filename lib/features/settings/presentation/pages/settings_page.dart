@@ -5,14 +5,14 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/storage/storage_constants.dart';
+import '../../../../core/storage/storage_root.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
 
 /// 设置页（Tab2）：分组列表（doc/04 §五）。
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
-
-  static const _sharePathLabel = 'Documents/铥棒共享';
 
   void _comingSoon(BuildContext context, [String? label]) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -51,11 +51,19 @@ class SettingsPage extends StatelessWidget {
             const SizedBox(height: 24),
             const _GroupLabel('传输'),
             const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.folder_outlined,
-              title: '共享位置',
-              subtitle: _sharePathLabel,
-              onTap: () => _showShareLocationSheet(context),
+            FutureBuilder<StorageRoot>(
+              future: serviceLocator.storageRootStore().ensureCurrent(),
+              builder: (context, snapshot) {
+                final root = snapshot.data;
+                final subtitle =
+                    root?.displayName ?? StorageConstants.displayPathLabel;
+                return SettingsEntryTile(
+                  icon: Icons.folder_outlined,
+                  title: '共享位置',
+                  subtitle: subtitle,
+                  onTap: () => _showShareLocationSheet(context, root),
+                );
+              },
             ),
             const SizedBox(height: 10),
             SettingsEntryTile(
@@ -126,7 +134,12 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Future<void> _showShareLocationSheet(BuildContext context) async {
+  Future<void> _showShareLocationSheet(
+    BuildContext context,
+    StorageRoot? root,
+  ) async {
+    final display = root?.displayName ?? StorageConstants.displayPathLabel;
+    final pathHint = root?.uriOrPath ?? '';
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -144,7 +157,7 @@ class SettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '当前写入与对外共享使用应用文档目录下的固定文件夹（只读说明）。',
+                  '接收文件只写入当前共享根；不自动切换磁盘。更换位置（含 OTG/SAF）将在后续接入。',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
@@ -153,19 +166,31 @@ class SettingsPage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.folder, color: Color(0xFF3D8A5A)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            _sharePathLabel,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
+                        Row(
+                          children: [
+                            const Icon(Icons.folder, color: Color(0xFF3D8A5A)),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                display,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
                         ),
+                        if (pathHint.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            pathHint,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -175,7 +200,7 @@ class SettingsPage extends StatelessWidget {
                   onPressed: () {
                     Navigator.of(sheetContext).pop();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('更换共享位置将在阶段 4 接入')),
+                      const SnackBar(content: Text('更换共享位置（SAF）将在阶段 4 接入')),
                     );
                   },
                   child: const Text('更换位置（占位）'),

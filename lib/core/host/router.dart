@@ -10,6 +10,9 @@ class Router {
   void post(String path, Handler handler) =>
       _routes.add(_Route('POST', path, handler));
 
+  void put(String path, Handler handler) =>
+      _routes.add(_Route('PUT', path, handler));
+
   Handler get handler => (Request request) async {
         for (final route in _routes) {
           if (route.matches(request)) return route.handler(request);

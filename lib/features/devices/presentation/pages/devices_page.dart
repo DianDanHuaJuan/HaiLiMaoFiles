@@ -288,7 +288,7 @@ class _PairedPeerCard extends StatelessWidget {
       );
       return;
     }
-    context.go(RoutePaths.deviceInteractFor(peer.fingerprint));
+    context.go(RoutePaths.deviceChatFor(peer.fingerprint));
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {

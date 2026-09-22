@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -61,6 +62,49 @@ class PeerApiClient {
   }) =>
       _request(fingerprint, 'POST', path, data: body);
 
+  /// 下载整文件（报价原件）；失败返回 null。
+  Future<List<int>?> downloadBytes(
+    String fingerprint,
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final repository = await _peerRepository();
+    final peer = await repository.findByFingerprint(fingerprint);
+    if (peer == null) return null;
+    final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
+    if (parsed == null || selfFingerprint.isEmpty) return null;
+
+    final dio = _dioFor(peer);
+    // 大文件：拉长接收超时
+    dio.options.receiveTimeout = const Duration(minutes: 30);
+    final headers = _signer
+        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .toMap();
+    final uri = parsed.toHttpsUri(path);
+    try {
+      final response = await dio.get<List<int>>(
+        uri.toString(),
+        queryParameters: query,
+        options: Options(
+          headers: headers,
+          responseType: ResponseType.bytes,
+          validateStatus: (status) => status == 200,
+        ),
+      );
+      return response.data;
+    } on DioException catch (error) {
+      AppLogger.log(
+        'download failed: ${_classifyDialFailure(error)}',
+        scope: 'dial',
+        details: {
+          'fp': fingerprint.substring(0, 8),
+          'uri': uri.toString(),
+        },
+      );
+      return null;
+    }
+  }
+
   Future<PeerApiResponse?> _request(
     String fingerprint,
     String method,
@@ -102,11 +146,14 @@ class PeerApiClient {
           secret: peer.secret,
         )
         .toMap();
+    if (data != null) {
+      headers['content-type'] = 'application/json';
+    }
     final uri = parsed.toHttpsUri(path);
     try {
       final response = await dio.request<dynamic>(
         uri.toString(),
-        data: data,
+        data: data is Map || data is List ? jsonEncode(data) : data,
         queryParameters: queryParameters,
         options: Options(
           method: method,

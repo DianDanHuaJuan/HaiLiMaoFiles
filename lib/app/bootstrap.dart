@@ -29,6 +29,8 @@ Future<void> bootstrap() async {
     serviceLocator.hostService().then((_) => serviceLocator.startDiscovery()),
   );
   serviceLocator.refreshPairedPeers();
+  // 阶段 2.6a：预创建默认共享根（Documents/铥棒共享 或应用文档回退）
+  unawaited(serviceLocator.storageRootStore().ensureCurrent());
 
   runApp(const DiuBangApp());
 }

@@ -548,7 +548,7 @@ class _ConnectedDevicesSection extends StatelessWidget {
                         return;
                       }
                       context.go(
-                        RoutePaths.deviceInteractFor(peer.fingerprint),
+                        RoutePaths.deviceChatFor(peer.fingerprint),
                       );
                     },
                   ),
