@@ -12,11 +12,13 @@ class DeviceIdentity {
     required this.fingerprint,
     required this.deviceName,
     required this.model,
+    this.brand = '',
   });
 
   final String fingerprint;
   final String deviceName;
   final String model;
+  final String brand;
 }
 
 class DeviceIdentityService {
@@ -41,6 +43,7 @@ class DeviceIdentityService {
   DeviceIdentity? _cached;
   String? _nameOverride;
   String? _cachedModel;
+  String? _cachedBrand;
   String? _cachedDefaultName;
 
   /// 同步缓存视图（发现服务 announce 快照用；未就绪为 null）。
@@ -59,6 +62,7 @@ class DeviceIdentityService {
       fingerprint: fingerprint ?? 'unavailable',
       deviceName: _nameOverride ?? _cachedDefaultName ?? '未知设备',
       model: _cachedModel ?? 'unknown',
+      brand: _cachedBrand ?? '',
     );
 
     // 只有拿到合法 Device ID 才缓存，避免把 unavailable 冻死一整次进程
@@ -90,9 +94,11 @@ class DeviceIdentityService {
     try {
       final android = await _deviceInfo.androidInfo.timeout(_collectTimeout);
       _cachedModel = android.model;
+      _cachedBrand = android.brand;
       _cachedDefaultName = '${android.brand} ${android.model}';
     } catch (_) {
       _cachedModel ??= 'unknown';
+      _cachedBrand ??= '';
       _cachedDefaultName ??= '未知设备';
     }
   }
@@ -110,6 +116,7 @@ class DeviceIdentityService {
         fingerprint: old.fingerprint,
         deviceName: newName,
         model: old.model,
+        brand: old.brand,
       );
     }
   }

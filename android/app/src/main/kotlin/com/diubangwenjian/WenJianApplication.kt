@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.diubangwenjian.bridge.IdentityKeyStoreBridge
 import com.diubangwenjian.bridge.MulticastLockBridge
+import com.diubangwenjian.bridge.SystemStatsBridge
 import io.flutter.embedding.engine.FlutterEngine
 
 // App process entry; foreground-task lifecycle listener is
@@ -18,6 +19,7 @@ class WenJianApplication : Application() {
     fun registerBridges(flutterEngine: FlutterEngine) {
         IdentityKeyStoreBridge.register(flutterEngine)
         MulticastLockBridge.register(flutterEngine)
+        SystemStatsBridge.register(flutterEngine)
     }
 
     companion object {

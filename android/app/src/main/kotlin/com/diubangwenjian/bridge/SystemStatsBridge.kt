@@ -1,0 +1,58 @@
+package com.diubangwenjian.bridge
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Environment
+import android.os.StatFs
+import com.diubangwenjian.WenJianApplication
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/// 本机内存 / 存储容量采集（概览环形图）。
+object SystemStatsBridge {
+
+    private const val CHANNEL = "com.diubangwenjian/system_stats"
+
+    fun register(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getStats" -> result.success(readStats())
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun readStats(): Map<String, Long> {
+        val ctx = WenJianApplication.appContext
+            ?: return emptyMap()
+
+        var memTotal = 0L
+        var memAvail = 0L
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            memTotal = info.totalMem
+            memAvail = info.availMem
+        } catch (_: Exception) {
+        }
+
+        var storageTotal = 0L
+        var storageAvail = 0L
+        try {
+            val path = Environment.getDataDirectory()
+            val stat = StatFs(path.path)
+            storageTotal = stat.blockCountLong * stat.blockSizeLong
+            storageAvail = stat.availableBlocksLong * stat.blockSizeLong
+        } catch (_: Exception) {
+        }
+
+        return mapOf(
+            "memTotal" to memTotal,
+            "memAvail" to memAvail,
+            "storageTotal" to storageTotal,
+            "storageAvail" to storageAvail,
+        )
+    }
+}
