@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
+import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
@@ -292,24 +293,14 @@ class _PairedPeerCard extends StatelessWidget {
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('解除配对'),
-        content: Text('确定忘记「${peer.name}」？双方需各自解除后才能重新配对。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('解除'),
-          ),
-        ],
-      ),
+    final ok = await AppDialog.confirm(
+      context,
+      title: '解除配对',
+      message: '确定忘记「${peer.name}」？双方需各自解除后才能重新配对。',
+      okLabel: '解除',
+      destructive: true,
     );
-    if (ok != true || !context.mounted) return;
+    if (!ok || !context.mounted) return;
     await serviceLocator.revokePeer(peer.fingerprint);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(

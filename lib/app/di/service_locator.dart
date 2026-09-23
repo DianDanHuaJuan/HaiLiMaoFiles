@@ -7,7 +7,9 @@ import '../../core/auth/peer_fingerprint_middleware.dart';
 import '../../core/common/app_logger.dart';
 import '../../core/common/key_value_store.dart';
 import '../../core/database/app_database.dart';
+import '../../core/device/local_basics.dart';
 import '../../core/discovery/discovery_service.dart';
+import '../../core/storage/local_system_stats.dart';
 import '../../core/discovery/paired_peer_probe.dart';
 import '../../core/discovery/peer_registry.dart';
 import '../../core/discovery/platform_multicast_lock.dart';
@@ -82,6 +84,7 @@ class ServiceLocator {
   RealtimeSessionService? _realtimeSession;
   Future<OfferAcceptService>? _offerAcceptFuture;
   OfferAcceptService? _offerAcceptService;
+  LocalBasics? _localBasics;
   Timer? _sweepTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
 
@@ -102,7 +105,20 @@ class ServiceLocator {
     _hostPort = hostPort;
     // 地址探测为真实网络 IO——不阻塞 DI 装配
     _addressFuture ??= refreshLocalAddress();
+    _localBasics ??= LocalBasics(
+      refreshAddress: refreshLocalAddress,
+      readStats: () => LocalSystemStatsSource().read(),
+      currentAddress: () => hostAddress,
+      onAddressChanged: () {
+        // Discovery 可能尚未懒创建；已创建则重播
+        _discoveryService?.announceNow();
+      },
+    );
+    _localBasics!.start();
   }
+
+  /// 本机基本信息（IP + 内存/存储）；见 doc/基本信息采集刷新机制.md。
+  LocalBasics get localBasics => _localBasics!;
 
   /// 已配对设备全局通知（概览/设备两页共用；阶段 2 被 PeerRegistry
   /// 在线流正式替代——阶段 1 最小可见性方案）。

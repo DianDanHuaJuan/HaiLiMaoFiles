@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
+import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
 import '../widgets/ping_test_widget.dart';
@@ -36,24 +37,14 @@ class DeviceInteractPage extends StatelessWidget {
                   .then((repo) => repo.findByFingerprint(peerId));
               final name = peer?.name ?? '该设备';
               if (!context.mounted) return;
-              final ok = await showDialog<bool>(
-                context: context,
-                builder: (dialogContext) => AlertDialog(
-                  title: const Text('解除配对'),
-                  content: Text('确定忘记「$name」？'),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(false),
-                      child: const Text('取消'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(true),
-                      child: const Text('解除'),
-                    ),
-                  ],
-                ),
+              final ok = await AppDialog.confirm(
+                context,
+                title: '解除配对',
+                message: '确定忘记「$name」？',
+                okLabel: '解除',
+                destructive: true,
               );
-              if (ok != true || !context.mounted) return;
+              if (!ok || !context.mounted) return;
               await serviceLocator.revokePeer(peerId);
               if (!context.mounted) return;
               context.go(RoutePaths.devices);

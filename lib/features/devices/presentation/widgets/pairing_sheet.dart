@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../cubits/pairing_flow_cubit.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
@@ -18,9 +19,8 @@ Future<void> showPairingSheet(
   int? prefillPort,
   PairingSheetMode preferredMode = PairingSheetMode.menu,
 }) {
-  return showModalBottomSheet<void>(
+  return AppSheet.show<void>(
     context: context,
-    isScrollControlled: true,
     builder: (sheetContext) => BlocProvider(
       create: (_) {
         final cubit = PairingFlowCubit(

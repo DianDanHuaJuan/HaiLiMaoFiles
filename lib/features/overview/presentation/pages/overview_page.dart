@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -5,11 +7,13 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
+import '../../../../app/ui/app_dialog.dart';
+import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
-import '../../../../core/storage/local_system_stats.dart';
 
 /// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 白底已连接列表。
 class OverviewPage extends StatefulWidget {
@@ -22,19 +26,24 @@ class OverviewPage extends StatefulWidget {
 class _OverviewPageState extends State<OverviewPage> {
   late Future<DeviceIdentity> _identityFuture;
   late Future<String> _pairingPasswordFuture;
-  late Future<LocalSystemStats> _statsFuture;
 
   @override
   void initState() {
     super.initState();
+    serviceLocator.localBasics.attach();
     _reloadFutures();
+  }
+
+  @override
+  void dispose() {
+    serviceLocator.localBasics.detach();
+    super.dispose();
   }
 
   void _reloadFutures() {
     _identityFuture = serviceLocator.deviceIdentityService.identity;
     _pairingPasswordFuture =
         serviceLocator.pairingHostService().then((h) => h.pairingPassword());
-    _statsFuture = LocalSystemStatsSource().read();
   }
 
   Future<void> _refresh() async {
@@ -42,7 +51,7 @@ class _OverviewPageState extends State<OverviewPage> {
     await Future.wait([
       _identityFuture,
       _pairingPasswordFuture,
-      _statsFuture,
+      serviceLocator.localBasics.refresh(),
     ]);
   }
 
@@ -54,7 +63,7 @@ class _OverviewPageState extends State<OverviewPage> {
           onRefresh: _refresh,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 112),
+            padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
             children: [
               Text(
                 '设备信息',
@@ -66,7 +75,6 @@ class _OverviewPageState extends State<OverviewPage> {
               _LocalHeroCard(
                 identityFuture: _identityFuture,
                 pairingPasswordFuture: _pairingPasswordFuture,
-                statsFuture: _statsFuture,
                 onRenamed: () => setState(_reloadFutures),
               ),
               const SizedBox(height: 14),
@@ -97,13 +105,11 @@ class _LocalHeroCard extends StatefulWidget {
   const _LocalHeroCard({
     required this.identityFuture,
     required this.pairingPasswordFuture,
-    required this.statsFuture,
     this.onRenamed,
   });
 
   final Future<DeviceIdentity> identityFuture;
   final Future<String> pairingPasswordFuture;
-  final Future<LocalSystemStats> statsFuture;
   final VoidCallback? onRenamed;
 
   @override
@@ -224,10 +230,10 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
           const SizedBox(height: 18),
           const Divider(height: 1, color: Color(0xFFE7E3DA)),
           const SizedBox(height: 18),
-          FutureBuilder<LocalSystemStats>(
-            future: widget.statsFuture,
-            builder: (context, snapshot) {
-              final stats = snapshot.data ?? LocalSystemStats.empty;
+          ListenableBuilder(
+            listenable: serviceLocator.localBasics,
+            builder: (context, _) {
+              final stats = serviceLocator.localBasics.stats;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -272,336 +278,378 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
     BuildContext context,
     DeviceIdentity? identity,
   ) async {
-    final controller = TextEditingController(text: identity?.deviceName ?? '');
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('修改设备名'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '新名称'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = controller.text.trim();
-              Navigator.of(dialogContext).pop(value.isEmpty ? null : value);
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final newName = await AppDialog.prompt(
+      context,
+      title: '修改设备名',
+      initial: identity?.deviceName,
+      hint: '新名称',
     );
     if (newName == null || newName.isEmpty) return;
     await serviceLocator.deviceIdentityService.rename(newName);
     widget.onRenamed?.call();
   }
 
-  Future<void> _showNasDetailSheet(BuildContext context) async {
-    await showModalBottomSheet<void>(
+  Future<void> _showNasDetailSheet(BuildContext context) {
+    return AppSheet.show<void>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) {
-        return SafeArea(
-          child: StatefulBuilder(
-            builder: (context, setSheetState) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'NAS 服务',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '开启后对外提供文件共享能力（阶段 3 接入真实逻辑）',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 18),
-                    Material(
-                      color: const Color(0xFFF5F4F1),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.dns_outlined,
-                              size: 22,
-                              color: Color(0xFF3D8A5A),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    '启用 NAS',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF1A1918),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _nasEnabled ? '当前已开启' : '当前已关闭',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Color(0xFF8B867C),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Switch.adaptive(
-                              value: _nasEnabled,
-                              onChanged: (value) {
-                                setState(() => _nasEnabled = value);
-                                setSheetState(() {});
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _showPairingSheet(
-    BuildContext context,
-    String password,
-  ) async {
-    await serviceLocator.ensureHostRunning();
-    if (!context.mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
-            child: FutureBuilder<PairingPayload>(
-              future: () async {
-                await serviceLocator.refreshLocalAddress();
-                final host = await serviceLocator.pairingHostService();
-                return host.buildQrPayload();
-              }(),
-              builder: (context, snapshot) {
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '配对本机',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '对方可扫码，或在设备页输入下方密码',
-                      style: Theme.of(context).textTheme.bodySmall,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 18),
-                    if (snapshot.connectionState != ConnectionState.done)
-                      const SizedBox(
-                        height: 200,
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (snapshot.hasError || snapshot.data == null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Text(
-                          '二维码生成失败：${snapshot.error ?? '未知错误'}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    else ...[
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF5F4F1),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: QrImageView(
-                          data: snapshot.data!.encode(),
-                          size: 188,
-                          backgroundColor: const Color(0xFFF5F4F1),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '${snapshot.data!.host}:${snapshot.data!.port}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: const Color(0xFF8B867C),
-                            ),
-                      ),
-                    ],
-                    const SizedBox(height: 18),
-                    Material(
-                      color: const Color(0xFFF5F4F1),
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () {
-                          if (password.isEmpty) return;
-                          Clipboard.setData(ClipboardData(text: password));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已复制配对密码')),
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.lock_outline,
-                                size: 20,
-                                color: Color(0xFF8B867C),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                '配对密码',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: const Color(0xFF8B867C)),
-                              ),
-                              const Spacer(),
-                              Text(
-                                password.isEmpty ? '…' : password,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 2,
-                                  color: Color(0xFF1A1918),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Icon(
-                                Icons.copy,
-                                size: 16,
-                                color: Color(0xFF8B867C),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _showLocalAddressPicker(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: FutureBuilder(
-            future: () async {
-              await serviceLocator.refreshLocalAddress();
-              return serviceLocator.listLocalIpv4();
-            }(),
-            builder: (context, snapshot) {
-              final selected = serviceLocator.hostAddress;
-              final candidates = snapshot.data;
-              return Column(
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                    child: Text(
-                      '选择局域网地址',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text(
-                      '二维码与附近发现将使用所选 IP。长按胶囊可复制。',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                  if (snapshot.connectionState != ConnectionState.done)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (candidates == null || candidates.isEmpty)
-                    const ListTile(
-                      leading: Icon(Icons.warning_amber_outlined),
-                      title: Text('未发现可用 IPv4'),
-                    )
-                  else
-                    for (final c in candidates)
-                      ListTile(
-                        leading: Icon(
-                          c.address == selected
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
+                  Text(
+                    'NAS 服务',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
-                        title: Text(c.address),
-                        subtitle: Text(c.interfaceName),
-                        selected: c.address == selected,
-                        onTap: () async {
-                          await serviceLocator.selectLocalAddress(c.address);
-                          if (sheetContext.mounted) {
-                            Navigator.of(sheetContext).pop();
-                          }
-                        },
-                      ),
-                  ListTile(
-                    leading: const Icon(Icons.refresh),
-                    title: const Text('重新检测网卡'),
-                    onTap: () async {
-                      await serviceLocator.refreshLocalAddress();
-                      if (sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
-                        await _showLocalAddressPicker(context);
-                      }
-                    },
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
+                  Text(
+                    '开启后对外提供文件共享能力（阶段 3 接入真实逻辑）',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 18),
+                  Material(
+                    color: const Color(0xFFF5F4F1),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.dns_outlined,
+                            size: 22,
+                            color: Color(0xFF3D8A5A),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  '启用 NAS',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF1A1918),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _nasEnabled ? '当前已开启' : '当前已关闭',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFF8B867C),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: _nasEnabled,
+                            onChanged: (value) {
+                              setState(() => _nasEnabled = value);
+                              setSheetState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+            );
+          },
         );
       },
+    );
+  }
+
+  Future<void> _showPairingSheet(BuildContext context, String password) {
+    return AppSheet.show<void>(
+      context: context,
+      builder: (_) => _OverviewPairingSheetBody(password: password),
+    );
+  }
+
+  Future<void> _showLocalAddressPicker(BuildContext context) {
+    return AppSheet.show<void>(
+      context: context,
+      builder: (_) => const _LocalAddressSheetBody(),
+    );
+  }
+}
+
+/// 连接胶囊：先出壳，sheet 内刷 IP / 启宿主 / 生成 QR。
+class _OverviewPairingSheetBody extends StatefulWidget {
+  const _OverviewPairingSheetBody({required this.password});
+
+  final String password;
+
+  @override
+  State<_OverviewPairingSheetBody> createState() =>
+      _OverviewPairingSheetBodyState();
+}
+
+class _OverviewPairingSheetBodyState extends State<_OverviewPairingSheetBody> {
+  late final Future<PairingPayload> _payloadFuture = _preparePayload();
+
+  Future<PairingPayload> _preparePayload() async {
+    await serviceLocator.localBasics.refresh(stats: false, address: true);
+    await serviceLocator.ensureHostRunning();
+    final host = await serviceLocator.pairingHostService();
+    return host.buildQrPayload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 28),
+      child: FutureBuilder<PairingPayload>(
+        future: _payloadFuture,
+        builder: (context, snapshot) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '配对本机',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '对方可扫码，或在设备页输入下方密码',
+                style: Theme.of(context).textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: snapshot.connectionState != ConnectionState.done
+                    ? const SizedBox(
+                        key: ValueKey('loading'),
+                        height: 200,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : snapshot.hasError || snapshot.data == null
+                        ? Padding(
+                            key: const ValueKey('error'),
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              '二维码生成失败：${snapshot.error ?? '未知错误'}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : Column(
+                            key: const ValueKey('qr'),
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF5F4F1),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: QrImageView(
+                                  data: snapshot.data!.encode(),
+                                  size: 188,
+                                  backgroundColor: const Color(0xFFF5F4F1),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                '${snapshot.data!.host}:${snapshot.data!.port}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: const Color(0xFF8B867C),
+                                    ),
+                              ),
+                            ],
+                          ),
+              ),
+              const SizedBox(height: 18),
+              Material(
+                color: const Color(0xFFF5F4F1),
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    if (widget.password.isEmpty) return;
+                    Clipboard.setData(ClipboardData(text: widget.password));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('已复制配对密码')),
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.lock_outline,
+                          size: 20,
+                          color: Color(0xFF8B867C),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '配对密码',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: const Color(0xFF8B867C)),
+                        ),
+                        const Spacer(),
+                        Text(
+                          widget.password.isEmpty ? '…' : widget.password,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 2,
+                            color: Color(0xFF1A1918),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.copy,
+                          size: 16,
+                          color: Color(0xFF8B867C),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// IP 胶囊：先出壳，列表在 sheet 内加载；重检不关 sheet。
+class _LocalAddressSheetBody extends StatefulWidget {
+  const _LocalAddressSheetBody();
+
+  @override
+  State<_LocalAddressSheetBody> createState() => _LocalAddressSheetBodyState();
+}
+
+class _LocalAddressSheetBodyState extends State<_LocalAddressSheetBody> {
+  List<LocalIpv4Candidate>? _candidates;
+  bool _loading = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_reload());
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await serviceLocator.localBasics.refresh(stats: false, address: true);
+      final list = await serviceLocator.listLocalIpv4();
+      if (!mounted) return;
+      setState(() {
+        _candidates = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = serviceLocator.hostAddress;
+    final candidates = _candidates;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            '选择局域网地址',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            '二维码与附近发现将使用所选 IP。长按胶囊可复制。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_error != null)
+          ListTile(
+            leading: const Icon(Icons.warning_amber_outlined),
+            title: Text('检测失败：$_error'),
+          )
+        else if (candidates == null || candidates.isEmpty)
+          const ListTile(
+            leading: Icon(Icons.warning_amber_outlined),
+            title: Text('未发现可用 IPv4'),
+          )
+        else
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final c in candidates)
+                  ListTile(
+                    leading: Icon(
+                      c.address == selected
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                    ),
+                    title: Text(c.address),
+                    subtitle: Text(c.interfaceName),
+                    selected: c.address == selected,
+                    onTap: () async {
+                      await serviceLocator.selectLocalAddress(c.address);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ListTile(
+          leading: const Icon(Icons.refresh),
+          title: const Text('重新检测网卡'),
+          onTap: _loading ? null : () => unawaited(_reload()),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
@@ -849,7 +897,7 @@ class _ConnectedListCard extends StatelessWidget {
                   child: const Padding(
                     padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
                     child: Text(
-                      '暂无 · 去添加',
+                      '暂无',
                       style: TextStyle(
                         fontSize: 13,
                         color: Color(0xFF8B867C),
