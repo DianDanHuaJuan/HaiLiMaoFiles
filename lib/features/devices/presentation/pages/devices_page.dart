@@ -50,13 +50,23 @@ class DevicesPage extends StatelessWidget {
   }
 }
 
-class _SelfFilesEntry extends StatelessWidget {
+/// 本机入口卡：future 缓存到 State——避免 rebuild 时 FutureBuilder
+/// 重置等待（VM 测试环境指纹失败不落 _cached、identity 慢路径会反复触发）。
+class _SelfFilesEntry extends StatefulWidget {
   const _SelfFilesEntry();
+
+  @override
+  State<_SelfFilesEntry> createState() => _SelfFilesEntryState();
+}
+
+class _SelfFilesEntryState extends State<_SelfFilesEntry> {
+  late final Future<DeviceIdentity> _identity =
+      serviceLocator.deviceIdentityService.identity;
 
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<DeviceIdentity>(
-      future: serviceLocator.deviceIdentityService.identity,
+      future: _identity,
       builder: (context, snapshot) {
         final name = snapshot.data?.deviceName ?? '本机';
         final model = snapshot.data?.model ?? '';
