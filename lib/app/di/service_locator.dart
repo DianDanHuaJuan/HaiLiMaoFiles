@@ -125,6 +125,9 @@ class ServiceLocator {
   /// 概览 Tab 是否为当前页（IndexedStack 下页不销毁，用此冻结订阅）。
   final ValueNotifier<bool> overviewVisible = ValueNotifier(true);
 
+  /// 设备 Tab 是否为当前页。
+  final ValueNotifier<bool> devicesVisible = ValueNotifier(false);
+
   /// 已配对设备全局通知（概览/设备两页共用；阶段 2 被 PeerRegistry
   /// 在线流正式替代——阶段 1 最小可见性方案）。
   ///

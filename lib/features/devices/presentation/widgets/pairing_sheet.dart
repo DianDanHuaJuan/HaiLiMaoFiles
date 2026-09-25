@@ -65,7 +65,11 @@ Future<void> showPairingSheet(
 }
 
 class PairingSheetBody extends StatefulWidget {
-  const PairingSheetBody({super.key, this.prefillHost, this.prefillPort});
+  const PairingSheetBody({
+    super.key,
+    this.prefillHost,
+    this.prefillPort,
+  });
 
   final String? prefillHost;
   final int? prefillPort;
@@ -105,10 +109,10 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
           PairingFlowIdle() => _buildIdle(context),
           PairingFlowQrShow(:final payload) => _buildQrShow(context, payload),
           PairingFlowRunning(:final mode) => switch (mode) {
-            PairingMode.qrShow => _buildSpinner('生成二维码…'),
-            PairingMode.scan => _buildScan(context),
-            PairingMode.password => _buildPasswordForm(context),
-          },
+              PairingMode.qrShow => _buildSpinner('生成二维码…'),
+              PairingMode.scan => _buildScan(context),
+              PairingMode.password => _buildPasswordForm(context),
+            },
           PairingFlowFailed(:final message) => _buildFailed(context, message),
           PairingFlowSuccess(:final peerName) => _buildSuccess(peerName),
         },
@@ -163,7 +167,10 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
         children: [
           Text('我的二维码', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          Text('让对方在设备页「扫一扫」此码', style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            '让对方在设备页「扫一扫」此码',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(12),
@@ -311,10 +318,10 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
     if (password.isEmpty || host.isEmpty) return;
     final port = int.tryParse(_portController.text.trim()) ?? defaultHostPort;
     context.read<PairingFlowCubit>().submitPassword(
-      password: password,
-      host: host,
-      port: port,
-    );
+          password: password,
+          host: host,
+          port: port,
+        );
   }
 
   Widget _buildFailed(BuildContext context, String message) {

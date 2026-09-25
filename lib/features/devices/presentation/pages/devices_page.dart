@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,41 +10,232 @@ import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/network/peer_address.dart';
-import '../../../common/widgets/peer_entry_card.dart';
-import '../../../common/widgets/section_header.dart';
 import '../widgets/pairing_sheet.dart';
 
-/// 设备页列表级（Tab1 分支根 /devices，doc/04 §4.1）。
-class DevicesPage extends StatelessWidget {
+/// 设备页：统一列表（本机置顶 + 已配对/新发现），底栏「搜索设备」。
+class DevicesPage extends StatefulWidget {
   const DevicesPage({super.key});
 
   @override
+  State<DevicesPage> createState() => _DevicesPageState();
+}
+
+class _DevicesPageState extends State<DevicesPage> {
+  late final Future<DeviceIdentity> _identity =
+      serviceLocator.deviceIdentityService.identity;
+
+  List<Peer> _paired = const [];
+  List<OnlinePeer> _nearby = const [];
+  List<OnlinePeer> _onlinePaired = const [];
+  StreamSubscription<List<OnlinePeer>>? _nearbySub;
+  StreamSubscription<List<OnlinePeer>>? _onlineSub;
+  bool _listening = false;
+  bool _searching = false;
+  Timer? _searchTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    serviceLocator.devicesVisible.addListener(_onVisibility);
+    _onVisibility();
+  }
+
+  @override
+  void dispose() {
+    serviceLocator.devicesVisible.removeListener(_onVisibility);
+    _searchTimer?.cancel();
+    _stopListening();
+    super.dispose();
+  }
+
+  void _onVisibility() {
+    if (serviceLocator.devicesVisible.value) {
+      _startListening();
+    } else {
+      _stopListening();
+      _searchTimer?.cancel();
+      if (_searching && mounted) setState(() => _searching = false);
+    }
+  }
+
+  void _startListening() {
+    if (_listening) return;
+    _listening = true;
+    _paired = List.unmodifiable(serviceLocator.pairedPeers.value);
+    _nearby = List.unmodifiable(serviceLocator.peerRegistry().nearby);
+    _onlinePaired =
+        List.unmodifiable(serviceLocator.peerRegistry().onlinePaired);
+    serviceLocator.pairedPeers.addListener(_onPaired);
+    _nearbySub =
+        serviceLocator.peerRegistry().nearbyStream.listen(_onNearby);
+    _onlineSub = serviceLocator
+        .peerRegistry()
+        .onlinePairedStream
+        .listen(_onOnlinePaired);
+    if (mounted) setState(() {});
+  }
+
+  void _stopListening() {
+    if (!_listening) return;
+    _listening = false;
+    serviceLocator.pairedPeers.removeListener(_onPaired);
+    unawaited(_nearbySub?.cancel() ?? Future.value());
+    unawaited(_onlineSub?.cancel() ?? Future.value());
+    _nearbySub = null;
+    _onlineSub = null;
+  }
+
+  void _onPaired() {
+    if (!mounted || !_listening) return;
+    setState(() {
+      _paired = List.unmodifiable(serviceLocator.pairedPeers.value);
+    });
+  }
+
+  void _onNearby(List<OnlinePeer> list) {
+    if (!mounted || !_listening) return;
+    setState(() => _nearby = List.unmodifiable(list));
+  }
+
+  void _onOnlinePaired(List<OnlinePeer> list) {
+    if (!mounted || !_listening) return;
+    setState(() => _onlinePaired = List.unmodifiable(list));
+  }
+
+  Future<void> _searchDevices() async {
+    setState(() => _searching = true);
+    _searchTimer?.cancel();
+    try {
+      serviceLocator.discoveryService().announceNow();
+      await serviceLocator.probePairedPeersOnDevicesVisible();
+    } catch (_) {}
+    _searchTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _searching = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final onlineByFp = {
+      for (final o in _onlinePaired) o.fingerprint: o,
+    };
+    final others = <_DeviceRowData>[
+      for (final peer in _paired)
+        _DeviceRowData.paired(
+          peer: peer,
+          online: onlineByFp[peer.fingerprint],
+        ),
+      for (final n in _nearby) _DeviceRowData.discovered(n),
+    ];
+
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 112),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SectionHeader(
-              title: '设备',
-              subtitle: '本机文件与已配对伙伴',
-              large: true,
-              trailing: IconButton(
-                icon: const Icon(Icons.add_circle_outline),
-                tooltip: '配对',
-                onPressed: () => showPairingSheet(context),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 20, 14, 16),
+                children: [
+                  Text(
+                    '设备',
+                    style: Theme.of(context)
+                        .textTheme
+                        .headlineMedium
+                        ?.copyWith(fontSize: 28),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _searching
+                        ? '正在搜索同一局域网中的设备…'
+                        : '局域网中的设备',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: const Color(0xFF8B867C),
+                          fontSize: 13,
+                        ),
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    decoration: _surfaceCard,
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        FutureBuilder<DeviceIdentity>(
+                          future: _identity,
+                          builder: (context, snapshot) {
+                            final name =
+                                snapshot.data?.deviceName ?? '本机';
+                            final model = snapshot.data?.model.trim() ?? '';
+                            final brand = snapshot.data?.brand.trim() ?? '';
+                            final detail = [
+                              if (brand.isNotEmpty) brand,
+                              if (model.isNotEmpty) model,
+                            ].join(' · ');
+                            return _DeviceTile(
+                              title: name,
+                              subtitle: detail.isEmpty
+                                  ? '本机'
+                                  : '本机 · $detail',
+                              online: true,
+                              onTap: () =>
+                                  context.go(RoutePaths.devicesSelfFiles),
+                              trailing: const Icon(
+                                Icons.chevron_right,
+                                size: 20,
+                                color: Color(0xFFB0ADA6),
+                              ),
+                            );
+                          },
+                        ),
+                        for (var i = 0; i < others.length; i++) ...[
+                          const Divider(
+                            height: 1,
+                            indent: 52,
+                            color: Color(0xFFD7E6D7),
+                          ),
+                          _RemoteDeviceTile(data: others[i]),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            const _SelfFilesEntry(),
-            const SizedBox(height: 28),
-            const SectionHeader(title: '已配对'),
-            const SizedBox(height: 12),
-            const _PairedSection(),
-            const SizedBox(height: 28),
-            const SectionHeader(title: '附近设备'),
-            const SizedBox(height: 12),
-            const _NearbySection(),
+            // 对齐旧客户端：内容宽按钮靠底，非通栏
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 80),
+              child: Center(
+                child: ElevatedButton.icon(
+                  onPressed:
+                      _searching ? null : () => unawaited(_searchDevices()),
+                  icon: _searching
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF3D8A5A),
+                          ),
+                        )
+                      : const Icon(Icons.search, size: 20),
+                  label: Text(_searching ? '搜索中…' : '搜索设备'),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: const Color(0xFFDCEFDC),
+                    disabledBackgroundColor: const Color(0xFFE8F3E8),
+                    foregroundColor: const Color(0xFF3D8A5A),
+                    disabledForegroundColor: const Color(0xFF8BB89A),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -50,252 +243,112 @@ class DevicesPage extends StatelessWidget {
   }
 }
 
-/// 本机入口卡：future 缓存到 State——避免 rebuild 时 FutureBuilder
-/// 重置等待（VM 测试环境指纹失败不落 _cached、identity 慢路径会反复触发）。
-class _SelfFilesEntry extends StatefulWidget {
-  const _SelfFilesEntry();
-
-  @override
-  State<_SelfFilesEntry> createState() => _SelfFilesEntryState();
-}
-
-class _SelfFilesEntryState extends State<_SelfFilesEntry> {
-  late final Future<DeviceIdentity> _identity =
-      serviceLocator.deviceIdentityService.identity;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<DeviceIdentity>(
-      future: _identity,
-      builder: (context, snapshot) {
-        final name = snapshot.data?.deviceName ?? '本机';
-        final model = snapshot.data?.model ?? '';
-        return PeerEntryCard(
-          title: name,
-          primaryText: '我的文件',
-          secondaryText: model.isEmpty ? '浏览本机共享区' : '$model · 浏览本机共享区',
-          leadingIcon: Icons.folder_outlined,
-          isOnline: true,
-          statusLabel: '本机',
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFF6D6C6A)),
-          onTap: () => context.go(RoutePaths.devicesSelfFiles),
-        );
-      },
-    );
-  }
-}
-
-class _PairedSection extends StatelessWidget {
-  const _PairedSection();
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<List<Peer>>(
-      valueListenable: serviceLocator.pairedPeers,
-      builder: (context, peers, _) {
-        if (peers.isEmpty) {
-          return const _EmptyPairingActions();
-        }
-        return StreamBuilder<List<OnlinePeer>>(
-          stream: serviceLocator.peerRegistry().onlinePairedStream,
-          initialData: serviceLocator.peerRegistry().onlinePaired,
-          builder: (context, snapshot) {
-            final online = snapshot.data ?? const <OnlinePeer>[];
-            final onlineByFp = {
-              for (final o in online) o.fingerprint: o,
-            };
-            return Column(
-              children: [
-                for (final peer in peers) ...[
-                  _PairedPeerCard(
-                    peer: peer,
-                    online: onlineByFp[peer.fingerprint],
-                  ),
-                  const SizedBox(height: 10),
-                ],
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-/// 空态三入口：扫码 / 我的二维码 / 输密码（底层仍走 pairing sheet）。
-class _EmptyPairingActions extends StatelessWidget {
-  const _EmptyPairingActions();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          child: Ink(
-            padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: const Color(0xFFE6E2DC)),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.devices_other_outlined,
-                  size: 36,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '暂无已配对设备',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '用下面任一方式添加伙伴',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _PairEntryChip(
-                        icon: Icons.photo_camera_outlined,
-                        label: '扫一扫',
-                        onTap: () => showPairingSheet(
-                          context,
-                          preferredMode: PairingSheetMode.scan,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _PairEntryChip(
-                        icon: Icons.qr_code_2,
-                        label: '我的二维码',
-                        onTap: () => showPairingSheet(
-                          context,
-                          preferredMode: PairingSheetMode.qrShow,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _PairEntryChip(
-                        icon: Icons.password_outlined,
-                        label: '输密码',
-                        onTap: () => showPairingSheet(
-                          context,
-                          preferredMode: PairingSheetMode.password,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+/// 淡绿底设备卡（对齐旧 NAS 在线卡 F0F9F0）。
+BoxDecoration get _surfaceCard => BoxDecoration(
+      color: const Color(0xFFF0F9F0),
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.05),
+          blurRadius: 14,
+          offset: const Offset(0, 5),
         ),
       ],
     );
-  }
-}
 
-class _PairEntryChip extends StatelessWidget {
-  const _PairEntryChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
+class _DeviceRowData {
+  const _DeviceRowData._({
+    required this.title,
+    required this.subtitle,
+    required this.kind,
+    this.peer,
+    this.discovered,
+    this.online,
   });
 
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFEAF3EC),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-          child: Column(
-            children: [
-              Icon(icon, color: const Color(0xFF3D8A5A), size: 22),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: const Color(0xFF3D8A5A),
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-            ],
-          ),
-        ),
-      ),
+  factory _DeviceRowData.paired({
+    required Peer peer,
+    OnlinePeer? online,
+  }) {
+    final address = online?.address ?? peer.lastSeenAddress ?? '地址未知';
+    final bits = <String>[
+      '已配对',
+      if (peer.model.isNotEmpty) peer.model,
+      address,
+      if (online == null) '离线',
+    ];
+    return _DeviceRowData._(
+      title: peer.name,
+      subtitle: bits.join(' · '),
+      kind: _DeviceKind.paired,
+      peer: peer,
+      online: online,
     );
   }
+
+  factory _DeviceRowData.discovered(OnlinePeer device) {
+    final bits = <String>[
+      '新发现',
+      if (device.model.isNotEmpty) device.model,
+      device.address,
+    ];
+    return _DeviceRowData._(
+      title: device.name,
+      subtitle: bits.join(' · '),
+      kind: _DeviceKind.discovered,
+      discovered: device,
+      online: device,
+    );
+  }
+
+  final String title;
+  final String subtitle;
+  final _DeviceKind kind;
+  final Peer? peer;
+  final OnlinePeer? discovered;
+  final OnlinePeer? online;
 }
 
-class _PairedPeerCard extends StatelessWidget {
-  const _PairedPeerCard({required this.peer, this.online});
+enum _DeviceKind { paired, discovered }
 
-  final Peer peer;
-  final OnlinePeer? online;
+class _RemoteDeviceTile extends StatelessWidget {
+  const _RemoteDeviceTile({required this.data});
+
+  final _DeviceRowData data;
 
   @override
   Widget build(BuildContext context) {
-    final isOnline = online != null;
-    final addressText = online?.address ?? peer.lastSeenAddress ?? '地址未知';
-    final hasAddress = PeerAddress.tryParse(
-          online?.address ?? peer.lastSeenAddress,
-        ) !=
-        null;
-
-    return PeerEntryCard(
-      title: peer.name,
-      primaryText: addressText,
-      secondaryText: peer.model,
-      isOnline: isOnline,
-      statusLabel: isOnline ? '在线' : null,
-      trailing: PopupMenuButton<_PeerAction>(
-        onSelected: (action) async {
-          switch (action) {
-            case _PeerAction.open:
-              _openPeer(context, isOnline: isOnline, hasAddress: hasAddress);
-            case _PeerAction.revoke:
-              await _confirmRevoke(context);
-          }
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem(value: _PeerAction.open, child: Text('进入')),
-          PopupMenuItem(value: _PeerAction.revoke, child: Text('解除配对')),
-        ],
-      ),
-      onTap: () =>
-          _openPeer(context, isOnline: isOnline, hasAddress: hasAddress),
-      onLongPress: () => _confirmRevoke(context),
+    final isOnline = data.online != null;
+    return _DeviceTile(
+      title: data.title,
+      subtitle: data.subtitle,
+      online: isOnline,
+      onTap: () => _onTap(context),
+      onLongPress: data.kind == _DeviceKind.paired
+          ? () => unawaited(_confirmRevoke(context))
+          : null,
+      trailing: data.kind == _DeviceKind.discovered
+          ? const Icon(Icons.link, size: 18, color: Color(0xFF3D8A5A))
+          : const Icon(Icons.chevron_right, size: 20, color: Color(0xFFB0ADA6)),
     );
   }
 
-  void _openPeer(
-    BuildContext context, {
-    required bool isOnline,
-    required bool hasAddress,
-  }) {
-    if (!isOnline) {
+  void _onTap(BuildContext context) {
+    if (data.kind == _DeviceKind.discovered) {
+      final device = data.discovered!;
+      final parsed = PeerAddress.tryParse(device.address);
+      showPairingSheet(
+        context,
+        prefillHost: parsed?.host ?? '',
+        prefillPort: parsed?.port ?? defaultHostPort,
+        preferredMode: PairingSheetMode.password,
+      );
+      return;
+    }
+    final peer = data.peer!;
+    if (data.online == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            hasAddress ? '设备离线，无法进入' : '地址未知，等待对方上线后再试',
-          ),
-        ),
+        const SnackBar(content: Text('设备离线，无法进入')),
       );
       return;
     }
@@ -303,6 +356,7 @@ class _PairedPeerCard extends StatelessWidget {
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {
+    final peer = data.peer!;
     final ok = await AppDialog.confirm(
       context,
       title: '解除配对',
@@ -319,82 +373,81 @@ class _PairedPeerCard extends StatelessWidget {
   }
 }
 
-enum _PeerAction { open, revoke }
+class _DeviceTile extends StatelessWidget {
+  const _DeviceTile({
+    required this.title,
+    required this.subtitle,
+    required this.online,
+    required this.onTap,
+    this.onLongPress,
+    this.trailing,
+  });
 
-class _NearbySection extends StatelessWidget {
-  const _NearbySection();
+  final String title;
+  final String subtitle;
+  final bool online;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<OnlinePeer>>(
-      stream: serviceLocator.peerRegistry().nearbyStream,
-      initialData: serviceLocator.peerRegistry().nearby,
-      builder: (context, snapshot) {
-        final nearby = snapshot.data ?? const <OnlinePeer>[];
-        if (nearby.isEmpty) {
-          return Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              padding: const EdgeInsets.all(20),
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFFE6E2DC)),
+                shape: BoxShape.circle,
+                color: online
+                    ? const Color(0xFF3D8A5A)
+                    : const Color(0xFFD0CDC6),
               ),
-              child: Row(
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.wifi_tethering,
-                    color: Theme.of(context).colorScheme.primary,
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: online
+                          ? const Color(0xFF1A1918)
+                          : const Color(0xFF9E9E9E),
+                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '正在搜索附近设备…',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '同一局域网且已打开本 APP 的设备会出现在这里',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: online
+                          ? const Color(0xFF8B867C)
+                          : const Color(0xFFB0ADA6),
                     ),
                   ),
                 ],
               ),
             ),
-          );
-        }
-        return Column(
-          children: [
-            for (final device in nearby) ...[
-              PeerEntryCard(
-                title: device.name,
-                primaryText: device.address,
-                secondaryText: '${device.model} · 未配对',
-                leadingIcon: Icons.wifi_tethering,
-                isOnline: true,
-                statusLabel: '附近',
-                trailing: const Icon(Icons.link, color: Color(0xFF3D8A5A)),
-                onTap: () {
-                  final parsed = PeerAddress.tryParse(device.address);
-                  showPairingSheet(
-                    context,
-                    prefillHost: parsed?.host ?? '',
-                    prefillPort: parsed?.port ?? defaultHostPort,
-                    preferredMode: PairingSheetMode.password,
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              trailing!,
             ],
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 }

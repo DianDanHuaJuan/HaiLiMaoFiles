@@ -16,9 +16,9 @@ class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
   void _comingSoon(BuildContext context, [String? label]) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(label ?? '建设中')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(label ?? '建设中')),
+    );
   }
 
   @override
@@ -28,7 +28,11 @@ class SettingsPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 112),
           children: [
-            const SectionHeader(title: '设置', subtitle: '本机、传输与安全', large: true),
+            const SectionHeader(
+              title: '设置',
+              subtitle: '本机、传输与安全',
+              large: true,
+            ),
             const SizedBox(height: 24),
             const _GroupLabel('本机'),
             const SizedBox(height: 10),
@@ -147,7 +151,10 @@ class SettingsPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('共享位置', style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                '共享位置',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               const SizedBox(height: 8),
               Text(
                 '接收文件只写入当前共享根；不自动切换磁盘。更换位置（含 OTG/SAF）将在后续接入。',
@@ -169,7 +176,9 @@ class SettingsPage extends StatelessWidget {
                           Expanded(
                             child: Text(
                               display,
-                              style: Theme.of(context).textTheme.titleMedium
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
@@ -214,10 +223,10 @@ class _GroupLabel extends StatelessWidget {
     return Text(
       label,
       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        fontWeight: FontWeight.w700,
-        letterSpacing: 0.6,
-        color: const Color(0xFF8B867C),
-      ),
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+            color: const Color(0xFF8B867C),
+          ),
     );
   }
 }
