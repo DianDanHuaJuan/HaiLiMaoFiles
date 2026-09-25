@@ -52,6 +52,8 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
   Future<void> start() async {
     emit(state.copyWith(connecting: true, clearError: true));
     try {
+      await serviceLocator.ensureTransferStack();
+      await serviceLocator.ensureHostRunning();
       _offers = await serviceLocator.offerAcceptService();
       await _offers!.expireOffers();
       await serviceLocator.realtimeSession().connect(peerId);

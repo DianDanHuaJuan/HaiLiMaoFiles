@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/common/app_logger.dart';
 import '../core/common/key_value_store.dart';
-import 'app.dart';
 import 'di/service_locator.dart';
 
-/// Startup orchestration: bindings -> DI -> host -> runApp.
+/// 启动编排：仅 A 关键路径（bindings → prefs → 最小 DI）。
+/// B/C/D 由 [scheduleDeferredStartup] 在首帧后执行；见 doc/启动项梳理与改进方案.md。
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -18,43 +19,24 @@ Future<void> bootstrap() async {
   );
 
   AppLogger.log(
-    'bootstrap: starting host + discovery',
+    'bootstrap: critical path ready',
     scope: 'boot',
     details: {'hostPort': serviceLocator.hostPort},
   );
-
-  // 常驻宿主：后台启动，不阻塞首帧
-  unawaited(_startHostLogged());
-  unawaited(
-    serviceLocator.hostService().then((_) => serviceLocator.startDiscovery()),
-  );
-  serviceLocator.refreshPairedPeers();
-  // 阶段 2.6a：预创建默认共享根（Documents/铥棒共享 或应用文档回退）
-  unawaited(serviceLocator.storageRootStore().ensureCurrent());
-
-  runApp(const DiuBangApp());
 }
 
-Future<void> _startHostLogged() async {
-  try {
-    final host = await serviceLocator.hostService();
-    await host.start();
-    final address = await serviceLocator.resolvedAddress;
-    AppLogger.log(
-      'bootstrap: host started',
-      scope: 'boot',
-      details: {
-        'running': host.isRunning,
-        'boundPort': host.boundPort,
-        'address': address,
-      },
+/// 在 [runApp] 之后调用：等首帧结束再踢延后档，避免与首绘抢同一帧。
+void scheduleDeferredStartup() {
+  SchedulerBinding.instance.addPostFrameCallback((_) {
+    unawaited(
+      serviceLocator.runDeferredStartup().catchError((Object e, StackTrace st) {
+        AppLogger.log(
+          'deferred startup FAILED',
+          scope: 'boot',
+          error: e,
+          stackTrace: st,
+        );
+      }),
     );
-  } catch (error, st) {
-    AppLogger.log(
-      'bootstrap: host start FAILED',
-      scope: 'boot',
-      error: error,
-      stackTrace: st,
-    );
-  }
+  });
 }

@@ -7,7 +7,7 @@ import '../storage/local_system_stats.dart';
 
 /// 本机基本信息（局域网 IP + 内存/存储）轻量采集刷新。
 ///
-/// 见 `doc/基本信息采集刷新机制.md`：事件优先、可见才周期、失败保旧。
+/// 见 `doc/基本信息采集刷新机制.md`、`doc/概览渲染分区与可见性.md`。
 class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
   LocalBasics({
     required Future<String> Function() refreshAddress,
@@ -20,6 +20,7 @@ class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
         _onAddressChanged = onAddressChanged;
 
   static const period = Duration(seconds: 30);
+  static const _connectivityDebounce = Duration(milliseconds: 400);
 
   final Future<String> Function() _refreshAddress;
   final Future<LocalSystemStats> Function() _readStats;
@@ -28,77 +29,95 @@ class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
 
   LocalSystemStats stats = LocalSystemStats.empty;
 
-  int _attachCount = 0;
+  bool _active = false;
   bool _busy = false;
   bool _pending = false;
   bool _pendingStats = false;
   bool _pendingAddress = false;
   bool _started = false;
   Timer? _timer;
+  Timer? _connectivityDebounceTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   AppLifecycleState _lifecycle = AppLifecycleState.resumed;
 
-  bool get isAttached => _attachCount > 0;
+  bool get isActive => _active;
 
-  /// bootstrap 调用一次：生命周期 + Connectivity。
+  /// bootstrap：生命周期 + Connectivity（地址全局；stats 仅 active）。
   void start() {
     if (_started) return;
     _started = true;
     WidgetsBinding.instance.addObserver(this);
-    _connectivitySub =
-        Connectivity().onConnectivityChanged.listen((_) {
-      unawaited(refresh(stats: false, address: true));
+    _connectivitySub = Connectivity().onConnectivityChanged.listen((_) {
+      _connectivityDebounceTimer?.cancel();
+      _connectivityDebounceTimer = Timer(_connectivityDebounce, () {
+        unawaited(refresh(stats: false, address: true));
+      });
     });
   }
 
-  /// 概览等页进入时调用（引用计数）。
-  void attach() {
-    _attachCount++;
-    if (_attachCount == 1) {
-      unawaited(refresh());
-      _syncTimer();
+  /// 概览 Tab 是否当前可见（由 [HomeShellPage] 驱动）。
+  void setActive(bool active) {
+    if (_active == active) return;
+    _active = active;
+    if (active) {
+      // 地址立刻刷；stats 放到下一帧，减轻与首绘争抢
+      unawaited(refresh(stats: false, address: true));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_active) {
+          unawaited(refresh(stats: true, address: false));
+        }
+      });
     }
-  }
-
-  /// 页离开时调用。
-  void detach() {
-    if (_attachCount <= 0) return;
-    _attachCount--;
     _syncTimer();
   }
 
-  /// [stats] / [address] 可单独刷新；默认两块都刷。
+  /// [stats] 仅在 [isActive] 时真正采集；[address] 始终可采（供设置/发现）。
   Future<void> refresh({
     bool stats = true,
     bool address = true,
   }) async {
-    if (!stats && !address) return;
+    final wantStats = stats && _active;
+    final wantAddress = address;
+    if (!wantStats && !wantAddress) return;
+
     if (_busy) {
       _pending = true;
-      _pendingStats = _pendingStats || stats;
-      _pendingAddress = _pendingAddress || address;
+      _pendingStats = _pendingStats || wantStats;
+      _pendingAddress = _pendingAddress || wantAddress;
       return;
     }
     _busy = true;
+    var statsChanged = false;
+    var addressChanged = false;
     try {
-      if (address) {
+      if (wantAddress) {
         final before = _currentAddress();
         final after = await _refreshAddress();
-        if (after != before) {
+        addressChanged = after != before;
+        if (addressChanged) {
           _onAddressChanged?.call();
         }
       }
-      if (stats) {
+      if (wantStats) {
         final next = await _readStats();
         final hasData =
             next.memTotalBytes > 0 || next.storageTotalBytes > 0;
-        final hadData =
-            this.stats.memTotalBytes > 0 || this.stats.storageTotalBytes > 0;
+        final hadData = this.stats.memTotalBytes > 0 ||
+            this.stats.storageTotalBytes > 0;
         if (hasData || !hadData) {
-          this.stats = next;
+          if (next.memAvailBytes != this.stats.memAvailBytes ||
+              next.memTotalBytes != this.stats.memTotalBytes ||
+              next.storageAvailBytes != this.stats.storageAvailBytes ||
+              next.storageTotalBytes != this.stats.storageTotalBytes) {
+            this.stats = next;
+            statsChanged = true;
+          }
         }
       }
-      notifyListeners();
+      // 环区只听本 Listenable；IP 胶囊听 hostAddressListenable
+      if (_active && statsChanged) {
+        notifyListeners();
+      }
     } finally {
       _busy = false;
       if (_pending) {
@@ -115,18 +134,19 @@ class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycle = state;
-    if (state == AppLifecycleState.resumed && _attachCount > 0) {
-      unawaited(refresh());
+    if (state == AppLifecycleState.resumed && _active) {
+      unawaited(refresh(stats: true, address: true));
     }
     _syncTimer();
   }
 
   void _syncTimer() {
-    final active =
-        _attachCount > 0 && _lifecycle == AppLifecycleState.resumed;
-    if (active) {
+    final run =
+        _active && _lifecycle == AppLifecycleState.resumed;
+    if (run) {
       _timer ??= Timer.periodic(period, (_) {
-        unawaited(refresh());
+        // 周期只刷 stats；地址靠 Connectivity / 进页 / 下拉
+        unawaited(refresh(stats: true, address: false));
       });
     } else {
       _timer?.cancel();
@@ -141,6 +161,8 @@ class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
     }
     _timer?.cancel();
     _timer = null;
+    _connectivityDebounceTimer?.cancel();
+    _connectivityDebounceTimer = null;
     unawaited(_connectivitySub?.cancel() ?? Future.value());
     _connectivitySub = null;
     super.dispose();

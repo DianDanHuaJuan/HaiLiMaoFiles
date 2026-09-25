@@ -6,4 +6,5 @@ import 'app/bootstrap.dart';
 Future<void> main() async {
   await bootstrap();
   runApp(const DiuBangApp());
+  scheduleDeferredStartup();
 }

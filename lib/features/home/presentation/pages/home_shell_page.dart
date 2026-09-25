@@ -12,8 +12,16 @@ class HomeShellPage extends StatelessWidget {
 
   const HomeShellPage({super.key, required this.navigationShell});
 
+  void _applyOverviewVisibility(bool visible) {
+    if (serviceLocator.overviewVisible.value != visible) {
+      serviceLocator.overviewVisible.value = visible;
+    }
+    serviceLocator.localBasics.setActive(visible);
+  }
+
   @override
   Widget build(BuildContext context) {
+    _applyOverviewVisibility(navigationShell.currentIndex == 0);
     return Scaffold(
       extendBody: true,
       body: navigationShell,
@@ -24,6 +32,7 @@ class HomeShellPage extends StatelessWidget {
             index,
             initialLocation: index == navigationShell.currentIndex,
           );
+          _applyOverviewVisibility(index == 0);
           if (index == 1) {
             unawaited(serviceLocator.probePairedPeersOnDevicesVisible());
           }

@@ -32,14 +32,7 @@ class _OverviewPageState extends State<OverviewPage> {
   @override
   void initState() {
     super.initState();
-    serviceLocator.localBasics.attach();
     _reloadFutures();
-  }
-
-  @override
-  void dispose() {
-    serviceLocator.localBasics.detach();
-    super.dispose();
   }
 
   void _reloadFutures() {
@@ -120,8 +113,6 @@ class _LocalHeroCard extends StatefulWidget {
 }
 
 class _LocalHeroCardState extends State<_LocalHeroCard> {
-  bool _nasEnabled = false;
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -188,11 +179,7 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
             },
           ),
           const SizedBox(height: 16),
-          _ActionChip(
-            icon: Icons.dns_outlined,
-            label: _nasEnabled ? 'NAS 服务 · 开' : 'NAS 服务 · 关',
-            onTap: () => _showNasDetailSheet(context),
-          ),
+          const _NasServiceChip(),
           const SizedBox(height: 8),
           FutureBuilder<String>(
             future: widget.pairingPasswordFuture,
@@ -288,7 +275,35 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
     widget.onRenamed?.call();
   }
 
-  Future<void> _showNasDetailSheet(BuildContext context) {
+  Future<void> _showPairingSheet(BuildContext context, String password) {
+    return AppSheet.show<void>(
+      context: context,
+      heightFactor: 0.54,
+      builder: (_) => _OverviewPairingSheetBody(password: password),
+    );
+  }
+
+  Future<void> _showLocalAddressPicker(BuildContext context) {
+    return AppSheet.show<void>(
+      context: context,
+      heightFactor: 0.52,
+      builder: (_) => const _LocalAddressSheetBody(),
+    );
+  }
+}
+
+/// NAS 胶囊：状态局限本组件，不触发身份/环区重建。
+class _NasServiceChip extends StatefulWidget {
+  const _NasServiceChip();
+
+  @override
+  State<_NasServiceChip> createState() => _NasServiceChipState();
+}
+
+class _NasServiceChipState extends State<_NasServiceChip> {
+  bool _nasEnabled = false;
+
+  Future<void> _showNasDetailSheet() {
     return AppSheet.show<void>(
       context: context,
       heightFactor: 0.30,
@@ -308,7 +323,6 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                       horizontal: 14,
                       vertical: 10,
                     ),
-                    // 图标 / 文案 / 开关强制同一行；状态用副文案跟在标题后
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -364,19 +378,12 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
     );
   }
 
-  Future<void> _showPairingSheet(BuildContext context, String password) {
-    return AppSheet.show<void>(
-      context: context,
-      heightFactor: 0.54,
-      builder: (_) => _OverviewPairingSheetBody(password: password),
-    );
-  }
-
-  Future<void> _showLocalAddressPicker(BuildContext context) {
-    return AppSheet.show<void>(
-      context: context,
-      heightFactor: 0.52,
-      builder: (_) => const _LocalAddressSheetBody(),
+  @override
+  Widget build(BuildContext context) {
+    return _ActionChip(
+      icon: Icons.dns_outlined,
+      label: _nasEnabled ? 'NAS 服务 · 开' : 'NAS 服务 · 关',
+      onTap: _showNasDetailSheet,
     );
   }
 }
@@ -819,12 +826,89 @@ String _formatBytes(int bytes) {
       : '${gb.toStringAsFixed(1)}GB';
 }
 
-/// 下框：白底列表，无卡套卡。
-class _ConnectedListCard extends StatelessWidget {
+/// 下框：白底列表；仅概览可见时订阅，标题+列表同一套快照。
+class _ConnectedListCard extends StatefulWidget {
   const _ConnectedListCard();
 
   @override
+  State<_ConnectedListCard> createState() => _ConnectedListCardState();
+}
+
+class _ConnectedListCardState extends State<_ConnectedListCard> {
+  List<Peer> _peers = const [];
+  List<OnlinePeer> _online = const [];
+  StreamSubscription<List<OnlinePeer>>? _onlineSub;
+  bool _listening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    serviceLocator.overviewVisible.addListener(_onVisibility);
+    _onVisibility();
+  }
+
+  @override
+  void dispose() {
+    serviceLocator.overviewVisible.removeListener(_onVisibility);
+    _stopListening();
+    super.dispose();
+  }
+
+  void _onVisibility() {
+    final visible = serviceLocator.overviewVisible.value;
+    if (visible) {
+      _startListening();
+    } else {
+      _stopListening();
+    }
+  }
+
+  void _startListening() {
+    if (_listening) return;
+    _listening = true;
+    _peers = List.unmodifiable(serviceLocator.pairedPeers.value);
+    _online = List.unmodifiable(
+      serviceLocator.peerRegistry().onlinePaired,
+    );
+    serviceLocator.pairedPeers.addListener(_onPeers);
+    _onlineSub = serviceLocator
+        .peerRegistry()
+        .onlinePairedStream
+        .listen(_onOnline);
+    if (mounted) setState(() {});
+  }
+
+  void _stopListening() {
+    if (!_listening) return;
+    _listening = false;
+    serviceLocator.pairedPeers.removeListener(_onPeers);
+    unawaited(_onlineSub?.cancel() ?? Future.value());
+    _onlineSub = null;
+  }
+
+  void _onPeers() {
+    if (!mounted || !_listening) return;
+    setState(() {
+      _peers = List.unmodifiable(serviceLocator.pairedPeers.value);
+    });
+  }
+
+  void _onOnline(List<OnlinePeer> online) {
+    if (!mounted || !_listening) return;
+    setState(() {
+      _online = List.unmodifiable(online);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final peers = _peers;
+    final online = _online;
+    final onlineByFp = {for (final o in online) o.fingerprint: o};
+    final onlineCount = peers
+        .where((p) => onlineByFp.containsKey(p.fingerprint))
+        .length;
+
     return Container(
       decoration: _surfaceCard,
       clipBehavior: Clip.antiAlias,
@@ -833,90 +917,52 @@ class _ConnectedListCard extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
-            child: ValueListenableBuilder<List<Peer>>(
-              valueListenable: serviceLocator.pairedPeers,
-              builder: (context, peers, _) {
-                return StreamBuilder<List<OnlinePeer>>(
-                  stream: serviceLocator.peerRegistry().onlinePairedStream,
-                  initialData: serviceLocator.peerRegistry().onlinePaired,
-                  builder: (context, snapshot) {
-                    final online = snapshot.data ?? const <OnlinePeer>[];
-                    final onlineCount = peers
-                        .where(
-                          (p) =>
-                              online.any((o) => o.fingerprint == p.fingerprint),
-                        )
-                        .length;
-                    return Row(
-                      children: [
-                        Text(
-                          '已连接设备',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
+            child: Row(
+              children: [
+                Text(
+                  '已连接设备',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const Spacer(),
+                if (peers.isNotEmpty)
+                  Text(
+                    '在线 $onlineCount',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
+                          color: const Color(0xFF3D8A5A),
+                          fontWeight: FontWeight.w600,
                         ),
-                        const Spacer(),
-                        if (peers.isNotEmpty)
-                          Text(
-                            '在线 $onlineCount',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  fontSize: 12,
-                                  color: const Color(0xFF3D8A5A),
-                                  fontWeight: FontWeight.w600,
-                                ),
-                          ),
-                      ],
-                    );
-                  },
-                );
-              },
+                  ),
+              ],
             ),
           ),
-          ValueListenableBuilder<List<Peer>>(
-            valueListenable: serviceLocator.pairedPeers,
-            builder: (context, peers, _) {
-              if (peers.isEmpty) {
-                return InkWell(
-                  onTap: () => context.go(RoutePaths.devices),
-                  child: const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
-                    child: Text(
-                      '暂无',
-                      style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
-                    ),
-                  ),
-                );
-              }
-
-              return StreamBuilder<List<OnlinePeer>>(
-                stream: serviceLocator.peerRegistry().onlinePairedStream,
-                initialData: serviceLocator.peerRegistry().onlinePaired,
-                builder: (context, snapshot) {
-                  final online = snapshot.data ?? const <OnlinePeer>[];
-                  final onlineByFp = {for (final o in online) o.fingerprint: o};
-                  return Column(
-                    children: [
-                      for (var i = 0; i < peers.length; i++) ...[
-                        if (i > 0)
-                          const Divider(
-                            height: 1,
-                            indent: 56,
-                            color: Color(0xFFE7E3DA),
-                          ),
-                        _PeerListTile(
-                          peer: peers[i],
-                          online: onlineByFp[peers[i].fingerprint],
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              );
-            },
-          ),
+          if (peers.isEmpty)
+            InkWell(
+              onTap: () => context.go(RoutePaths.devices),
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
+                child: Text(
+                  '暂无',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
+                ),
+              ),
+            )
+          else
+            for (var i = 0; i < peers.length; i++) ...[
+              if (i > 0)
+                const Divider(
+                  height: 1,
+                  indent: 56,
+                  color: Color(0xFFE7E3DA),
+                ),
+              _PeerListTile(
+                peer: peers[i],
+                online: onlineByFp[peers[i].fingerprint],
+              ),
+            ],
         ],
       ),
     );

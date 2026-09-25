@@ -69,6 +69,10 @@ class ServiceLocator {
   Future<PairingClientService>? _pairingClientServiceFuture;
   Future<HttpHostService>? _hostServiceFuture;
   HttpHostService? _hostService;
+  Router? _hostRouter;
+  Future<void>? _transferStackFuture;
+  bool _transferStackMounted = false;
+  bool _deferredStartupStarted = false;
   DiscoveryService? _discoveryService;
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
@@ -103,14 +107,12 @@ class ServiceLocator {
   }) async {
     _keyValueStore = keyValueStore;
     _hostPort = hostPort;
-    // 地址探测为真实网络 IO——不阻塞 DI 装配
-    _addressFuture ??= refreshLocalAddress();
+    // 地址探测放到 runDeferredStartup（首帧后），不挡 DI
     _localBasics ??= LocalBasics(
       refreshAddress: refreshLocalAddress,
       readStats: () => LocalSystemStatsSource().read(),
       currentAddress: () => hostAddress,
       onAddressChanged: () {
-        // Discovery 可能尚未懒创建；已创建则重播
         _discoveryService?.announceNow();
       },
     );
@@ -119,6 +121,9 @@ class ServiceLocator {
 
   /// 本机基本信息（IP + 内存/存储）；见 doc/基本信息采集刷新机制.md。
   LocalBasics get localBasics => _localBasics!;
+
+  /// 概览 Tab 是否为当前页（IndexedStack 下页不销毁，用此冻结订阅）。
+  final ValueNotifier<bool> overviewVisible = ValueNotifier(true);
 
   /// 已配对设备全局通知（概览/设备两页共用；阶段 2 被 PeerRegistry
   /// 在线流正式替代——阶段 1 最小可见性方案）。
@@ -358,14 +363,11 @@ class ServiceLocator {
 
   int? get boundHostPort => _hostService?.boundPort;
 
-  /// 常驻宿主（bindSecure + 配对端点 + 阶段 2 互传/WS）。
+  /// 最小常驻宿主：配对 + ping + device-info（不含传文件栈）。
   Future<HttpHostService> hostService() {
     return _hostServiceFuture ??= () async {
       final router = Router();
       final pairing = await pairingHostService();
-      final tasks = await transferTaskStore();
-      final offers = await offerAcceptService();
-      final hub = realtimeHub();
 
       router.post(
         PairingEndpoint.path,
@@ -383,24 +385,8 @@ class ServiceLocator {
         DeviceInfoEndpoint.path,
         DeviceInfoEndpoint(identityService: deviceIdentityService).handler,
       );
-      router.get(
-        PendingEndpoint.path,
-        PendingEndpoint(taskStore: tasks).handler,
-      );
-      router.get(
-        PayloadEndpoint.path,
-        PayloadEndpoint(taskStore: tasks).handler,
-      );
-      router.post(
-        ReceiptEndpoint.path,
-        ReceiptEndpoint(offerAccept: offers).handler,
-      );
-      router.post(
-        ChatEndpoint.path,
-        ChatEndpoint(offerAccept: offers).handler,
-      );
-      router.get(RealtimeHub.path, hub.handler);
 
+      _hostRouter = router;
       final host = HttpHostService(
         port: hostPort,
         securityContext: deviceIdentityService.serverSecurityContext(),
@@ -419,6 +405,98 @@ class ServiceLocator {
       _hostService = host;
       return host;
     }();
+  }
+
+  /// 挂载传文件 / Chat / WS 路由（幂等）。聊天页、配对完成、已有 peers 时调用。
+  Future<void> ensureTransferStack() {
+    return _transferStackFuture ??= () async {
+      await hostService();
+      final router = _hostRouter;
+      if (router == null) {
+        throw StateError('host router missing');
+      }
+      if (_transferStackMounted) return;
+
+      final tasks = await transferTaskStore();
+      final offers = await offerAcceptService();
+      final hub = realtimeHub();
+
+      router.get(
+        PendingEndpoint.path,
+        PendingEndpoint(taskStore: tasks).handler,
+      );
+      router.get(
+        PayloadEndpoint.path,
+        PayloadEndpoint(taskStore: tasks).handler,
+      );
+      router.post(
+        ReceiptEndpoint.path,
+        ReceiptEndpoint(offerAccept: offers).handler,
+      );
+      router.post(
+        ChatEndpoint.path,
+        ChatEndpoint(offerAccept: offers).handler,
+      );
+      router.get(RealtimeHub.path, hub.handler);
+      _transferStackMounted = true;
+      AppLogger.log('transfer stack mounted', scope: 'boot');
+    }();
+  }
+
+  /// 首帧后延后档：地址 / peers / 最小宿主 / 发现；（有配对时）传文件栈。
+  Future<void> runDeferredStartup() async {
+    if (_deferredStartupStarted) return;
+    _deferredStartupStarted = true;
+    AppLogger.log('deferred startup begin', scope: 'boot');
+
+    await Future.wait<void>([
+      refreshLocalAddress().then((_) {
+        _addressFuture = Future.value(hostAddress);
+      }),
+      refreshPairedPeers(),
+      deviceIdentityService.identity.then((_) {}),
+    ]);
+
+    try {
+      final host = await hostService();
+      if (!host.isRunning) {
+        await host.start();
+      }
+      AppLogger.log(
+        'deferred: minimal host up',
+        scope: 'boot',
+        details: {
+          'running': host.isRunning,
+          'boundPort': host.boundPort,
+          'address': hostAddress,
+        },
+      );
+    } catch (error, st) {
+      AppLogger.log(
+        'deferred: host start FAILED',
+        scope: 'boot',
+        error: error,
+        stackTrace: st,
+      );
+    }
+
+    try {
+      await startDiscovery();
+    } catch (error, st) {
+      AppLogger.log(
+        'deferred: discovery FAILED',
+        scope: 'boot',
+        error: error,
+        stackTrace: st,
+      );
+    }
+
+    // 已有配对设备时提前挂传文件栈，避免停在概览时收不到文件
+    if (pairedPeers.value.isNotEmpty) {
+      unawaited(ensureTransferStack());
+    }
+
+    AppLogger.log('deferred startup done', scope: 'boot');
   }
 
   /// 发现服务（UDP 组播 announce；依赖身份/地址，懒启动）。
@@ -497,6 +575,7 @@ class ServiceLocator {
   Future<void> onPairingSettled(Peer peer) async {
     await refreshPairedPeers();
     await peerRegistry().reloadPaired();
+    unawaited(ensureTransferStack());
     discoveryService().announceNow();
 
     final address = peer.lastSeenAddress;
@@ -529,18 +608,20 @@ class ServiceLocator {
     await pairedPeerProbe().probeVisible(pairedPeers.value);
   }
 
-  /// 启动发现链路（bootstrap 调用；宿主启动后）：
-  /// 组播 announce + 监听 + 在线聚合 + 周期超时扫描 + 已配对地址回写。
+  /// 启动发现链路（延后档调用）：组播 announce + 在线聚合 + 超时扫描。
   Future<void> startDiscovery() async {
-    // 身份/地址就绪再广播（announce 带真实指纹）
     var identity = await deviceIdentityService.identity;
-    if (identity.fingerprint == 'unavailable') {
-      // 指纹曾失败未缓存：再等一轮
-      await Future<void>.delayed(const Duration(milliseconds: 500));
+    // 指纹未就绪：短重试若干次，避免固定空等 500ms
+    for (var i = 0;
+        i < 3 && identity.fingerprint == 'unavailable';
+        i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       identity = await deviceIdentityService.identity;
     }
-    await refreshLocalAddress();
-    _addressFuture = Future.value(hostAddress);
+    if (_addressFuture == null || hostAddress == '0.0.0.0') {
+      await refreshLocalAddress();
+      _addressFuture = Future.value(hostAddress);
+    }
 
     final registry = peerRegistry();
     final discovery = discoveryService();

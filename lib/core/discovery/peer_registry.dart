@@ -79,13 +79,19 @@ class PeerRegistry {
     final existing = _online[payload.fingerprint];
     final address = PeerAddress.format(payload.host, payload.port) ??
         '${payload.host}:${payload.port}';
-    _online[payload.fingerprint] = OnlinePeer(
+    final next = OnlinePeer(
       fingerprint: payload.fingerprint,
       name: payload.name,
       model: payload.model,
       address: address,
       lastSeenMillis: now,
     );
+    _online[payload.fingerprint] = next;
+    // 仅 lastSeen 刷新不推 UI；集合/地址/名称变化才 emit
+    final meaningful = existing == null ||
+        existing.address != next.address ||
+        existing.name != next.name ||
+        existing.model != next.model;
     if (existing == null) {
       AppLogger.log(
         'Discovery: peer online ${payload.name} '
@@ -93,7 +99,9 @@ class PeerRegistry {
         scope: 'discovery',
       );
     }
-    _emit();
+    if (meaningful) {
+      _emit();
+    }
   }
 
   /// 设备页按需 ping 成功：写入/刷新在线视图。
