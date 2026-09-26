@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../common/app_exception.dart';
@@ -22,9 +23,16 @@ class ShareWriteResult {
 
 /// 唯一接收写入口（doc/02 share_writer；决策 #14：只写当前根，不自动切盘）。
 class ShareWriter {
-  ShareWriter({required StorageRootStore rootStore}) : _roots = rootStore;
+  ShareWriter({
+    required StorageRootStore rootStore,
+    Future<int?> Function(String dirPath)? freeBytesReader,
+  })  : _roots = rootStore,
+        _freeBytesReader = freeBytesReader ?? _platformFreeBytes;
 
   final StorageRootStore _roots;
+  final Future<int?> Function(String dirPath) _freeBytesReader;
+
+  static const _statsChannel = MethodChannel('com.diubangwenjian/system_stats');
 
   /// 将 [bytes] 写入当前共享根；重名自动加后缀（`name (1).ext`）。
   Future<ShareWriteResult> writeBytes({
@@ -39,7 +47,6 @@ class ShareWriter {
       );
     }
     if (root.kind != StorageRootKind.path) {
-      // SAF 写通道阶段 4 接；本阶段仅 path 根可写。
       throw const AppException(
         code: 'storage_kind_unsupported',
         message: '当前共享位置类型暂不支持写入，请改回本机 Documents',
@@ -75,9 +82,12 @@ class ShareWriter {
   }
 
   /// 打开当前根下目标文件的写入 sink（大文件流式落盘）；调用方负责 close。
+  ///
+  /// [appendToPath] 非空且文件存在时追加写入（Range 续传），不再新建重名文件。
   Future<({IOSink sink, ShareWriteResult result})> openWriteSink({
     required String preferredFileName,
     int? expectedLength,
+    String? appendToPath,
   }) async {
     final root = await _roots.ensureCurrent();
     if (root.revoked || root.kind != StorageRootKind.path) {
@@ -88,6 +98,21 @@ class ShareWriter {
     }
     if (expectedLength != null) {
       await _ensureSpace(root.uriOrPath, expectedLength);
+    }
+
+    if (appendToPath != null && appendToPath.isNotEmpty) {
+      final existing = File(appendToPath);
+      if (await existing.exists()) {
+        final sink = existing.openWrite(mode: FileMode.append);
+        return (
+          sink: sink,
+          result: ShareWriteResult(
+            absolutePath: existing.path,
+            fileName: p.basename(existing.path),
+            rootId: root.id,
+          ),
+        );
+      }
     }
 
     final dir = Directory(root.uriOrPath);
@@ -107,8 +132,9 @@ class ShareWriter {
 
   Future<void> _ensureSpace(String dirPath, int needBytes) async {
     try {
-      final free = await _freeBytes(dirPath);
+      final free = await _freeBytesReader(dirPath);
       if (free != null &&
+          free >= 0 &&
           free < needBytes + StorageConstants.reserveBytes) {
         throw const AppException(
           code: 'storage_no_space',
@@ -122,14 +148,20 @@ class ShareWriter {
     }
   }
 
-  Future<int?> _freeBytes(String dirPath) async {
+  static Future<int?> _platformFreeBytes(String dirPath) async {
     try {
-      if (Platform.isWindows) {
-        // Windows 无便携 StatFs；跳过预检。
+      if (Platform.isAndroid) {
+        final raw = await _statsChannel.invokeMethod<dynamic>(
+          'getFreeBytes',
+          {'path': dirPath},
+        );
+        if (raw is int) return raw >= 0 ? raw : null;
+        if (raw is num) {
+          final v = raw.toInt();
+          return v >= 0 ? v : null;
+        }
         return null;
       }
-      // 粗检：对父路径执行 `df` 不可移植；Android 用 /proc 太重。
-      // 阶段 2：预检留给后续 StatFs 桥；此处返回 null。
       return null;
     } catch (_) {
       return null;
@@ -143,7 +175,6 @@ class ShareWriter {
         e.osError?.errorCode == 28;
   }
 
-  /// `photo.jpg` → `photo (1).jpg` → `photo (2).jpg` …
   Future<String> _uniqueName(Directory dir, String preferred) async {
     final base = p.basename(preferred).trim();
     final safe = base.isEmpty ? 'file' : base;

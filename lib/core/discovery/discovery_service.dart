@@ -25,6 +25,7 @@ class AnnouncePayload {
     required this.host,
     required this.port,
     this.wantReply = true,
+    this.pend = false,
   });
 
   final int version;
@@ -37,6 +38,9 @@ class AnnouncePayload {
   /// true=组播宣告，对端应单播回声；false=回声本身，不再触发回声。
   final bool wantReply;
 
+  /// 粗提示：本机 outbox 仍有 offered（角标真相源仍是 pending 端点）。
+  final bool pend;
+
   Map<String, Object?> toJson() => {
         'v': version,
         'fp': fingerprint,
@@ -45,6 +49,7 @@ class AnnouncePayload {
         'host': host,
         'port': port,
         'r': wantReply ? 1 : 0,
+        'pend': pend ? 1 : 0,
       };
 
   /// 解析失败返回 null（乱包/异版本静默丢弃）。
@@ -61,6 +66,7 @@ class AnnouncePayload {
         host: json['host'] as String,
         port: json['port'] as int,
         wantReply: (json['r'] as int?) != 0,
+        pend: (json['pend'] as int?) == 1 || json['pend'] == true,
       );
     } catch (_) {
       return null;
@@ -70,6 +76,7 @@ class AnnouncePayload {
   AnnouncePayload copyWith({
     String? host,
     bool? wantReply,
+    bool? pend,
   }) =>
       AnnouncePayload(
         version: version,
@@ -79,6 +86,7 @@ class AnnouncePayload {
         host: host ?? this.host,
         port: port,
         wantReply: wantReply ?? this.wantReply,
+        pend: pend ?? this.pend,
       );
 }
 

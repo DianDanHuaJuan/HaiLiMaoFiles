@@ -8,7 +8,7 @@ import com.diubangwenjian.WenJianApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-/// 本机内存 / 存储容量采集（概览环形图）。
+/// 本机内存 / 存储容量采集（概览环形图 + ShareWriter 空间预检）。
 object SystemStatsBridge {
 
     private const val CHANNEL = "com.diubangwenjian/system_stats"
@@ -18,9 +18,26 @@ object SystemStatsBridge {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getStats" -> result.success(readStats())
+                    "getFreeBytes" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("bad_args", "path required", null)
+                            return@setMethodCallHandler
+                        }
+                        result.success(freeBytes(path))
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun freeBytes(path: String): Long {
+        return try {
+            val stat = StatFs(path)
+            stat.availableBlocksLong * stat.blockSizeLong
+        } catch (_: Exception) {
+            -1L
+        }
     }
 
     private fun readStats(): Map<String, Long> {

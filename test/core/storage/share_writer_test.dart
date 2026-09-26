@@ -94,6 +94,23 @@ void main() {
     expect(result.absolutePath.startsWith(alt.path), isTrue);
   });
 
+  test('空间不足预检抛 storage_no_space', () async {
+    final tight = ShareWriter(
+      rootStore: store,
+      freeBytesReader: (_) async => 0,
+    );
+    await expectLater(
+      tight.writeBytes(preferredFileName: 'big.bin', bytes: [1, 2, 3]),
+      throwsA(
+        predicate(
+          (e) =>
+              e.toString().contains('storage_no_space') ||
+              e.toString().contains('存储空间不足'),
+        ),
+      ),
+    );
+  });
+
   test('resolveDefaultShareDirectory 回退应用文档目录', () async {
     final appDocs = await Directory.systemTemp.createTemp('wenjian_appdocs_');
     addTearDown(() async {

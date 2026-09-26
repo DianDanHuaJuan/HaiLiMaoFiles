@@ -73,8 +73,23 @@ class OfferCardWidget extends StatelessWidget {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: busy ? null : onAccept,
-                      child: Text(busy ? '接收中…' : '确认接收'),
+                      child: Text(
+                        busy
+                            ? '接收中…'
+                            : state == TransferTaskState.failed
+                                ? '重试接收'
+                                : '确认接收',
+                      ),
                     ),
+                  ),
+                ],
+                if (state == TransferTaskState.transferring &&
+                    task != null &&
+                    task!.sizeBytes > 0) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: (task!.bytesTransferred / task!.sizeBytes)
+                        .clamp(0.0, 1.0),
                   ),
                 ],
                 if (task?.localPath != null &&

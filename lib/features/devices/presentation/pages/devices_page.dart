@@ -27,8 +27,10 @@ class _DevicesPageState extends State<DevicesPage> {
   List<Peer> _paired = const [];
   List<OnlinePeer> _nearby = const [];
   List<OnlinePeer> _onlinePaired = const [];
+  Map<String, int> _pendingByPeer = const {};
   StreamSubscription<List<OnlinePeer>>? _nearbySub;
   StreamSubscription<List<OnlinePeer>>? _onlineSub;
+  StreamSubscription? _offerChangesSub;
   bool _listening = false;
   bool _searching = false;
   Timer? _searchTimer;
@@ -72,7 +74,33 @@ class _DevicesPageState extends State<DevicesPage> {
         .peerRegistry()
         .onlinePairedStream
         .listen(_onOnlinePaired);
+    unawaited(_loadTransferHints());
     if (mounted) setState(() {});
+  }
+
+  Future<void> _loadTransferHints() async {
+    try {
+      await serviceLocator.ensureTransferStack();
+      final offers = await serviceLocator.offerAcceptService();
+      await offers.expireOffers();
+      _offerChangesSub ??= offers.changes.listen((_) {
+        unawaited(_refreshPendingBadges());
+      });
+      await _refreshPendingBadges();
+    } catch (_) {}
+  }
+
+  Future<void> _refreshPendingBadges() async {
+    try {
+      final store = await serviceLocator.transferTaskStore();
+      final inbound = await store.listInboundOffered();
+      final map = <String, int>{};
+      for (final t in inbound) {
+        map[t.peerFingerprint] = (map[t.peerFingerprint] ?? 0) + 1;
+      }
+      if (!mounted || !_listening) return;
+      setState(() => _pendingByPeer = Map.unmodifiable(map));
+    } catch (_) {}
   }
 
   void _stopListening() {
@@ -81,8 +109,10 @@ class _DevicesPageState extends State<DevicesPage> {
     serviceLocator.pairedPeers.removeListener(_onPaired);
     unawaited(_nearbySub?.cancel() ?? Future.value());
     unawaited(_onlineSub?.cancel() ?? Future.value());
+    unawaited(_offerChangesSub?.cancel() ?? Future.value());
     _nearbySub = null;
     _onlineSub = null;
+    _offerChangesSub = null;
   }
 
   void _onPaired() {
@@ -124,6 +154,7 @@ class _DevicesPageState extends State<DevicesPage> {
         _DeviceRowData.paired(
           peer: peer,
           online: onlineByFp[peer.fingerprint],
+          pendingCount: _pendingByPeer[peer.fingerprint] ?? 0,
         ),
       for (final n in _nearby) _DeviceRowData.discovered(n),
     ];
@@ -264,11 +295,13 @@ class _DeviceRowData {
     this.peer,
     this.discovered,
     this.online,
+    this.pendingCount = 0,
   });
 
   factory _DeviceRowData.paired({
     required Peer peer,
     OnlinePeer? online,
+    int pendingCount = 0,
   }) {
     final address = online?.address ?? peer.lastSeenAddress ?? '地址未知';
     final bits = <String>[
@@ -276,6 +309,7 @@ class _DeviceRowData {
       if (peer.model.isNotEmpty) peer.model,
       address,
       if (online == null) '离线',
+      if (pendingCount > 0) '待收 $pendingCount',
     ];
     return _DeviceRowData._(
       title: peer.name,
@@ -283,6 +317,7 @@ class _DeviceRowData {
       kind: _DeviceKind.paired,
       peer: peer,
       online: online,
+      pendingCount: pendingCount,
     );
   }
 
@@ -307,6 +342,7 @@ class _DeviceRowData {
   final Peer? peer;
   final OnlinePeer? discovered;
   final OnlinePeer? online;
+  final int pendingCount;
 }
 
 enum _DeviceKind { paired, discovered }
@@ -329,7 +365,36 @@ class _RemoteDeviceTile extends StatelessWidget {
           : null,
       trailing: data.kind == _DeviceKind.discovered
           ? const Icon(Icons.link, size: 18, color: Color(0xFF3D8A5A))
-          : const Icon(Icons.chevron_right, size: 20, color: Color(0xFFB0ADA6)),
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (data.pendingCount > 0)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3D8A5A),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${data.pendingCount}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: Color(0xFFB0ADA6),
+                ),
+              ],
+            ),
     );
   }
 

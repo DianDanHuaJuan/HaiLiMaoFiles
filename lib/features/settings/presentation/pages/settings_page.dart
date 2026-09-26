@@ -71,7 +71,7 @@ class SettingsPage extends StatelessWidget {
               icon: Icons.swap_horiz_outlined,
               title: '传输列表',
               subtitle: '进行中与历史任务',
-              onTap: () => _comingSoon(context, '传输列表建设中（阶段 2）'),
+              onTap: () => _comingSoon(context, '传输列表建设中（阶段 4）'),
             ),
             const SizedBox(height: 24),
             const _GroupLabel('备份'),

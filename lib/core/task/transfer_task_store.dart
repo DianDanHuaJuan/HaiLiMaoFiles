@@ -103,6 +103,42 @@ class TransferTaskStore {
     return rows.map(TransferTask.fromMap).toList();
   }
 
+  /// 本机待接收（入站 p2p_download + offered）。
+  Future<List<TransferTask>> listInboundOffered({String? peerFingerprint}) async {
+    if (peerFingerprint == null) {
+      final rows = await _db().query(
+        table,
+        where: 'type = ? AND state = ?',
+        whereArgs: [
+          TransferTaskType.p2pDownload.name,
+          TransferTaskState.offered.name,
+        ],
+        orderBy: 'created_at_ms DESC',
+      );
+      return rows.map(TransferTask.fromMap).toList();
+    }
+    final rows = await _db().query(
+      table,
+      where: 'peer_fingerprint = ? AND type = ? AND state = ?',
+      whereArgs: [
+        peerFingerprint,
+        TransferTaskType.p2pDownload.name,
+        TransferTaskState.offered.name,
+      ],
+      orderBy: 'created_at_ms DESC',
+    );
+    return rows.map(TransferTask.fromMap).toList();
+  }
+
+  /// 本机 outbox 仍 offered 的数量（announce pend）。
+  Future<int> countOutboundOffered() async {
+    final rows = await _db().rawQuery(
+      'SELECT COUNT(*) AS c FROM $table WHERE type = ? AND state = ?',
+      [TransferTaskType.p2pOffer.name, TransferTaskState.offered.name],
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
   Future<void> updateState(
     String id,
     TransferTaskState state, {

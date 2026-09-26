@@ -26,6 +26,8 @@ class PendingEndpoint {
         final pending = await taskStore.listPendingForPeer(peer.fingerprint);
         return Response.ok(
           jsonEncode({
+            'count': pending.length,
+            'totalBytes': pending.fold<int>(0, (s, t) => s + t.sizeBytes),
             'items': pending
                 .map(
                   (t) => {

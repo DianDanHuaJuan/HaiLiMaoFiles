@@ -73,6 +73,9 @@ class ServiceLocator {
   Future<void>? _transferStackFuture;
   bool _transferStackMounted = false;
   bool _deferredStartupStarted = false;
+
+  /// announce 载荷 pend 粗提示缓存（真相源仍是 pending 端点）。
+  int _announcePendCount = 0;
   DiscoveryService? _discoveryService;
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
@@ -275,6 +278,7 @@ class ServiceLocator {
         shareWriter: shareWriter(),
         session: realtimeSession(),
         hubRegistry: realtimeRegistry(),
+        onOutboxChanged: refreshAnnouncePend,
       );
       _offerAcceptService = service;
       return service;
@@ -517,6 +521,7 @@ class ServiceLocator {
           model: identity?.model ?? 'unknown',
           host: hostAddress,
           port: _hostPort,
+          pend: _announcePendCount > 0,
         );
       },
     );
@@ -545,6 +550,18 @@ class ServiceLocator {
       );
     }
     return _peerApiClient!;
+  }
+
+  /// 刷新 announce pend 粗提示（出站 offered 数）。
+  Future<void> refreshAnnouncePend() async {
+    try {
+      if (!_transferStackMounted && _offerAcceptService == null) {
+        _announcePendCount = 0;
+        return;
+      }
+      final tasks = await transferTaskStore();
+      _announcePendCount = await tasks.countOutboundOffered();
+    } catch (_) {}
   }
 
   /// 设备页按需探活（短超时，避免离线机拖死整批）。

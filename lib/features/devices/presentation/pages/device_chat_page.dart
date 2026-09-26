@@ -114,8 +114,9 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                           task: task,
                           busy: state.busy,
                           onAccept: task == null ||
-                                  task.state != TransferTaskState.offered ||
-                                  msg.direction != ChatDirection.inbound
+                                  msg.direction != ChatDirection.inbound ||
+                                  (task.state != TransferTaskState.offered &&
+                                      task.state != TransferTaskState.failed)
                               ? null
                               : () => context
                                   .read<DeviceChatCubit>()

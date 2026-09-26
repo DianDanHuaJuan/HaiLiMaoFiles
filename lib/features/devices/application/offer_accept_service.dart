@@ -14,6 +14,7 @@ import '../../../core/storage/share_writer.dart';
 import '../../../core/task/sha256_stream_calculator.dart';
 import '../../../core/task/transfer_task.dart';
 import '../../../core/task/transfer_task_store.dart';
+import '../../../core/transfer/transfer_keep_alive.dart';
 import '../data/repositories/chat_repository.dart';
 import '../domain/entities/chat_message.dart';
 
@@ -30,13 +31,15 @@ class OfferAcceptService {
     required RealtimeSessionService session,
     required RealtimeConnectionRegistry hubRegistry,
     Sha256StreamCalculator sha256 = const Sha256StreamCalculator(),
+    Future<void> Function()? onOutboxChanged,
   })  : _tasks = taskStore,
         _chat = chatRepository,
         _api = peerApiClient,
         _writer = shareWriter,
         _session = session,
         _hub = hubRegistry,
-        _sha256 = sha256;
+        _sha256 = sha256,
+        _onOutboxChanged = onOutboxChanged;
 
   final TransferTaskStore _tasks;
   final ChatRepository _chat;
@@ -45,6 +48,7 @@ class OfferAcceptService {
   final RealtimeSessionService _session;
   final RealtimeConnectionRegistry _hub;
   final Sha256StreamCalculator _sha256;
+  final Future<void> Function()? _onOutboxChanged;
 
   final _changes = StreamController<void>.broadcast();
   Stream<void> get changes => _changes.stream;
@@ -115,6 +119,7 @@ class OfferAcceptService {
         if (ok) await _session.send(event);
       }
     }
+    await _onOutboxChanged?.call();
     _notify();
     return created;
   }
@@ -250,6 +255,7 @@ class OfferAcceptService {
           ok ? TransferTaskState.done : TransferTaskState.failed,
           errorMessage: event.payload['error'] as String?,
         );
+        await _onOutboxChanged?.call();
         _notify();
         return;
       case RealtimeEventType.ping:
@@ -293,14 +299,22 @@ class OfferAcceptService {
     _notify();
   }
 
-  /// 接收方确认：下载原件 → 落盘 → 回执。
+  /// 接收方确认：流式下载原件 → 落盘 → 校验 → 回执。
+  ///
+  /// 支持中断后续传：若已有 [TransferTask.localPath] 与 bytesTransferred，发 Range。
   Future<void> acceptOffer(String taskId) async {
     final task = await _tasks.findById(taskId);
     if (task == null) {
       throw const AppException(code: 'not_found', message: '报价不存在');
     }
+    final resumable = task.localPath != null &&
+        task.bytesTransferred > 0 &&
+        (task.state == TransferTaskState.failed ||
+            task.state == TransferTaskState.transferring ||
+            task.state == TransferTaskState.accepted);
     if (task.state != TransferTaskState.offered &&
-        task.state != TransferTaskState.accepted) {
+        task.state != TransferTaskState.accepted &&
+        !resumable) {
       throw const AppException(code: 'bad_state', message: '报价状态不可确认');
     }
     final ttl = task.ttlExpireAtMs;
@@ -312,31 +326,97 @@ class OfferAcceptService {
 
     await _tasks.updateState(taskId, TransferTaskState.transferring);
     _notify();
+    await TransferKeepAlive.start(
+      title: '文件传输中',
+      text: task.fileName,
+    );
+
+    // 通知发送方：已确认开始拉原件（WS accept；HTTP 回执仍以 receipt 为准）
+    final acceptEvt = RealtimeEvent.create(
+      type: RealtimeEventType.accept,
+      payload: {'taskId': taskId},
+    );
+    _hub.sendTo(task.peerFingerprint, acceptEvt);
+    unawaited(() async {
+      final ok = await _session.connect(task.peerFingerprint);
+      if (ok) await _session.send(acceptEvt);
+    }());
+
+    var rangeStart = 0;
+    String? destPath = task.localPath;
+    if (resumable && destPath != null) {
+      final partial = File(destPath);
+      if (await partial.exists()) {
+        rangeStart = await partial.length();
+      } else {
+        rangeStart = 0;
+        destPath = null;
+      }
+    }
 
     try {
-      final bytes = await _api.downloadBytes(
+      late final ShareWriteResult written;
+      if (destPath != null && rangeStart > 0) {
+        written = ShareWriteResult(
+          absolutePath: destPath,
+          fileName: p.basename(destPath),
+          rootId: '',
+        );
+      } else {
+        final opened = await _writer.openWriteSink(
+          preferredFileName: task.fileName,
+          expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+        );
+        await opened.sink.close();
+        written = opened.result;
+        destPath = written.absolutePath;
+        await _tasks.updateState(
+          taskId,
+          TransferTaskState.transferring,
+          localPath: destPath,
+          bytesTransferred: 0,
+        );
+      }
+
+      final dest = File(destPath);
+      var lastReported = rangeStart;
+      final downloaded = await _api.downloadToFile(
         task.peerFingerprint,
         '/api/v1/transfer/payload',
+        destFile: dest,
         query: {'id': taskId},
+        rangeStart: rangeStart,
+        onBytes: (n) {
+          if (n - lastReported >= 256 * 1024) {
+            lastReported = n;
+            unawaited(
+              _tasks.updateState(
+                taskId,
+                TransferTaskState.transferring,
+                bytesTransferred: n,
+                localPath: destPath,
+              ),
+            );
+            _notify();
+          }
+        },
       );
-      if (bytes == null) {
+      if (downloaded == null) {
         throw const AppException(code: 'download', message: '下载失败');
       }
+
       if (task.sha256Hex != null && task.sha256Hex!.isNotEmpty) {
-        final hash = await _sha256.hashBytes(bytes);
+        final hash = await _sha256.hashFile(dest);
         if (hash != task.sha256Hex) {
           throw const AppException(code: 'checksum', message: '校验失败');
         }
       }
-      final written = await _writer.writeBytes(
-        preferredFileName: task.fileName,
-        bytes: bytes,
-      );
+
       await _tasks.updateState(
         taskId,
         TransferTaskState.done,
-        bytesTransferred: bytes.length,
-        localPath: written.absolutePath,
+        bytesTransferred: downloaded,
+        localPath: dest.path,
       );
 
       final receipt = RealtimeEvent.create(
@@ -363,10 +443,17 @@ class OfferAcceptService {
         error: e,
         stackTrace: st,
       );
+      final partialLen = destPath == null
+          ? task.bytesTransferred
+          : await File(destPath).exists()
+              ? await File(destPath).length()
+              : task.bytesTransferred;
       await _tasks.updateState(
         taskId,
         TransferTaskState.failed,
         errorMessage: e.toString(),
+        bytesTransferred: partialLen,
+        localPath: destPath,
       );
       final receipt = RealtimeEvent.create(
         type: RealtimeEventType.receipt,
@@ -380,6 +467,8 @@ class OfferAcceptService {
       _hub.sendTo(task.peerFingerprint, receipt);
       _notify();
       rethrow;
+    } finally {
+      await TransferKeepAlive.stop();
     }
   }
 
@@ -398,6 +487,7 @@ class OfferAcceptService {
       ok ? TransferTaskState.done : TransferTaskState.failed,
       errorMessage: error,
     );
+    await _onOutboxChanged?.call();
     _notify();
   }
 
@@ -434,7 +524,10 @@ class OfferAcceptService {
         n++;
       }
     }
-    if (n > 0) _notify();
+    if (n > 0) {
+      await _onOutboxChanged?.call();
+      _notify();
+    }
     return n;
   }
 

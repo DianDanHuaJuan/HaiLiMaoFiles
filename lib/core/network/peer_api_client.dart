@@ -63,6 +63,8 @@ class PeerApiClient {
       _request(fingerprint, 'POST', path, data: body);
 
   /// 下载整文件（报价原件）；失败返回 null。
+  ///
+  /// 小文件/测试仍可用；大文件请用 [downloadToFile]。
   Future<List<int>?> downloadBytes(
     String fingerprint,
     String path, {
@@ -75,7 +77,6 @@ class PeerApiClient {
     if (parsed == null || selfFingerprint.isEmpty) return null;
 
     final dio = _dioFor(peer);
-    // 大文件：拉长接收超时
     dio.options.receiveTimeout = const Duration(minutes: 30);
     final headers = _signer
         .sign(fingerprint: selfFingerprint, secret: peer.secret)
@@ -99,6 +100,80 @@ class PeerApiClient {
         details: {
           'fp': fingerprint.substring(0, 8),
           'uri': uri.toString(),
+        },
+      );
+      return null;
+    }
+  }
+
+  /// 流式下载到本地文件；支持 [rangeStart] Range 续传。
+  ///
+  /// 成功返回写入总字节（含已续传部分起点之后的新字节 + rangeStart）。
+  /// [onBytes] 每块回调累计已写字节（含 rangeStart 偏移）。
+  Future<int?> downloadToFile(
+    String fingerprint,
+    String path, {
+    required File destFile,
+    Map<String, dynamic>? query,
+    int rangeStart = 0,
+    void Function(int cumulativeBytes)? onBytes,
+    void Function(List<int> chunk)? onChunk,
+  }) async {
+    final repository = await _peerRepository();
+    final peer = await repository.findByFingerprint(fingerprint);
+    if (peer == null) return null;
+    final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
+    if (parsed == null || selfFingerprint.isEmpty) return null;
+
+    final dio = _dioFor(peer);
+    dio.options.receiveTimeout = const Duration(minutes: 30);
+    final headers = _signer
+        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .toMap();
+    if (rangeStart > 0) {
+      headers['range'] = 'bytes=$rangeStart-';
+    }
+    final uri = parsed.toHttpsUri(path);
+    try {
+      final response = await dio.get<ResponseBody>(
+        uri.toString(),
+        queryParameters: query,
+        options: Options(
+          headers: headers,
+          responseType: ResponseType.stream,
+          validateStatus: (status) =>
+              status == 200 || status == 206,
+        ),
+      );
+      final body = response.data;
+      if (body == null) return null;
+
+      final sink = destFile.openWrite(
+        mode: rangeStart > 0 ? FileMode.append : FileMode.write,
+      );
+      var written = rangeStart;
+      try {
+        await for (final chunk in body.stream) {
+          sink.add(chunk);
+          onChunk?.call(chunk);
+          written += chunk.length;
+          onBytes?.call(written);
+        }
+        await sink.flush();
+        await sink.close();
+        return written;
+      } catch (e) {
+        await sink.close();
+        rethrow;
+      }
+    } on DioException catch (error) {
+      AppLogger.log(
+        'downloadToFile failed: ${_classifyDialFailure(error)}',
+        scope: 'dial',
+        details: {
+          'fp': fingerprint.substring(0, 8),
+          'uri': uri.toString(),
+          'rangeStart': rangeStart,
         },
       );
       return null;
