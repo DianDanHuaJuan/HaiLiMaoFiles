@@ -9,8 +9,8 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
-import '../../../../core/network/peer_address.dart';
-import '../widgets/pairing_sheet.dart';
+import '../pairing_scan_helper.dart';
+import 'device_pair_page.dart';
 
 /// 设备页：统一列表（本机置顶 + 已配对/新发现），底栏「搜索设备」。
 class DevicesPage extends StatefulWidget {
@@ -144,6 +144,10 @@ class _DevicesPageState extends State<DevicesPage> {
     });
   }
 
+  /// 右上角「+」：不经设备卡片，直接扫码接入。
+  Future<void> _openQuickScan(BuildContext context) =>
+      pairByScanningQr(context);
+
   @override
   Widget build(BuildContext context) {
     final onlineByFp = {
@@ -168,22 +172,51 @@ class _DevicesPageState extends State<DevicesPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 20, 14, 16),
                 children: [
-                  Text(
-                    '设备',
-                    style: Theme.of(context)
-                        .textTheme
-                        .headlineMedium
-                        ?.copyWith(fontSize: 28),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _searching
-                        ? '正在搜索同一局域网中的设备…'
-                        : '局域网中的设备',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: const Color(0xFF8B867C),
-                          fontSize: 13,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '设备',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineMedium
+                                  ?.copyWith(fontSize: 28),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _searching
+                                  ? '正在搜索同一局域网中的设备…'
+                                  : '局域网中的设备',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: const Color(0xFF8B867C),
+                                    fontSize: 13,
+                                  ),
+                            ),
+                          ],
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      Material(
+                        color: const Color(0xFF3D8A5A),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => unawaited(_openQuickScan(context)),
+                          child: const SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: Icon(Icons.add, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   Container(
@@ -400,13 +433,10 @@ class _RemoteDeviceTile extends StatelessWidget {
 
   void _onTap(BuildContext context) {
     if (data.kind == _DeviceKind.discovered) {
-      final device = data.discovered!;
-      final parsed = PeerAddress.tryParse(device.address);
-      showPairingSheet(
-        context,
-        prefillHost: parsed?.host ?? '',
-        prefillPort: parsed?.port ?? defaultHostPort,
-        preferredMode: PairingSheetMode.password,
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DevicePairPage(device: data.discovered!),
+        ),
       );
       return;
     }
