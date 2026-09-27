@@ -33,7 +33,6 @@ class _DevicesPageState extends State<DevicesPage> {
   StreamSubscription? _offerChangesSub;
   bool _listening = false;
   bool _searching = false;
-  Timer? _searchTimer;
 
   @override
   void initState() {
@@ -45,7 +44,6 @@ class _DevicesPageState extends State<DevicesPage> {
   @override
   void dispose() {
     serviceLocator.devicesVisible.removeListener(_onVisibility);
-    _searchTimer?.cancel();
     _stopListening();
     super.dispose();
   }
@@ -55,7 +53,6 @@ class _DevicesPageState extends State<DevicesPage> {
       _startListening();
     } else {
       _stopListening();
-      _searchTimer?.cancel();
       if (_searching && mounted) setState(() => _searching = false);
     }
   }
@@ -132,16 +129,17 @@ class _DevicesPageState extends State<DevicesPage> {
     setState(() => _onlinePaired = List.unmodifiable(list));
   }
 
-  Future<void> _searchDevices() async {
+  Future<void> _refreshDevices() async {
     setState(() => _searching = true);
-    _searchTimer?.cancel();
     try {
       serviceLocator.discoveryService().announceNow();
       await serviceLocator.probePairedPeersOnDevicesVisible();
-    } catch (_) {}
-    _searchTimer = Timer(const Duration(seconds: 8), () {
+      // 给组播回声一点时间再结束刷新指示
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _searching = false);
-    });
+    }
   }
 
   /// 右上角「+」：不经设备卡片，直接扫码接入。
@@ -165,142 +163,114 @@ class _DevicesPageState extends State<DevicesPage> {
 
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 20, 14, 16),
+        child: RefreshIndicator(
+          color: const Color(0xFF3D8A5A),
+          onRefresh: _refreshDevices,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '设备',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .headlineMedium
-                                  ?.copyWith(fontSize: 28),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _searching
-                                  ? '正在搜索同一局域网中的设备…'
-                                  : '局域网中的设备',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '设备',
+                          style: Theme.of(context)
+                              .textTheme
+                              .headlineMedium
+                              ?.copyWith(fontSize: 28),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _searching
+                              ? '正在刷新附近设备…'
+                              : '局域网中的设备 · 下拉刷新',
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: const Color(0xFF8B867C),
                                     fontSize: 13,
                                   ),
-                            ),
-                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: const Color(0xFF3D8A5A),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => unawaited(_openQuickScan(context)),
-                          child: const SizedBox(
-                            width: 44,
-                            height: 44,
-                            child: Icon(Icons.add, color: Colors.white),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    decoration: _surfaceCard,
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        FutureBuilder<DeviceIdentity>(
-                          future: _identity,
-                          builder: (context, snapshot) {
-                            final name =
-                                snapshot.data?.deviceName ?? '本机';
-                            final model = snapshot.data?.model.trim() ?? '';
-                            final brand = snapshot.data?.brand.trim() ?? '';
-                            final detail = [
-                              if (brand.isNotEmpty) brand,
-                              if (model.isNotEmpty) model,
-                            ].join(' · ');
-                            return _DeviceTile(
-                              title: name,
-                              subtitle: detail.isEmpty
-                                  ? '本机'
-                                  : '本机 · $detail',
-                              online: true,
-                              onTap: () =>
-                                  context.go(RoutePaths.devicesSelfFiles),
-                              trailing: const Icon(
-                                Icons.chevron_right,
-                                size: 20,
-                                color: Color(0xFFB0ADA6),
-                              ),
-                            );
-                          },
-                        ),
-                        for (var i = 0; i < others.length; i++) ...[
-                          const Divider(
-                            height: 1,
-                            indent: 52,
-                            color: Color(0xFFD7E6D7),
-                          ),
-                          _RemoteDeviceTile(data: others[i]),
-                        ],
                       ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: '扫码添加',
+                    onPressed: () => unawaited(_openQuickScan(context)),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    icon: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFF1A1918),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.add,
+                        size: 18,
+                        color: Color(0xFF1A1918),
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-            // 对齐旧客户端：内容宽按钮靠底，非通栏
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 80),
-              child: Center(
-                child: ElevatedButton.icon(
-                  onPressed:
-                      _searching ? null : () => unawaited(_searchDevices()),
-                  icon: _searching
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Color(0xFF3D8A5A),
+              const SizedBox(height: 16),
+              Container(
+                decoration: _surfaceCard,
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    FutureBuilder<DeviceIdentity>(
+                      future: _identity,
+                      builder: (context, snapshot) {
+                        final name = snapshot.data?.deviceName ?? '本机';
+                        final model = snapshot.data?.model.trim() ?? '';
+                        final brand = snapshot.data?.brand.trim() ?? '';
+                        final detail = [
+                          if (brand.isNotEmpty) brand,
+                          if (model.isNotEmpty) model,
+                        ].join(' · ');
+                        return _DeviceTile(
+                          title: name,
+                          subtitle: detail.isEmpty
+                              ? '本机'
+                              : '本机 · $detail',
+                          online: true,
+                          onTap: () =>
+                              context.go(RoutePaths.devicesSelfFiles),
+                          trailing: const Icon(
+                            Icons.chevron_right,
+                            size: 20,
+                            color: Color(0xFFB0ADA6),
                           ),
-                        )
-                      : const Icon(Icons.search, size: 20),
-                  label: Text(_searching ? '搜索中…' : '搜索设备'),
-                  style: ElevatedButton.styleFrom(
-                    elevation: 0,
-                    backgroundColor: const Color(0xFFDCEFDC),
-                    disabledBackgroundColor: const Color(0xFFE8F3E8),
-                    foregroundColor: const Color(0xFF3D8A5A),
-                    disabledForegroundColor: const Color(0xFF8BB89A),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 12,
+                        );
+                      },
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                  ),
+                    for (var i = 0; i < others.length; i++) ...[
+                      const Divider(
+                        height: 1,
+                        indent: 52,
+                        color: Color(0xFFD7E6D7),
+                      ),
+                      _RemoteDeviceTile(data: others[i]),
+                    ],
+                  ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -55,16 +55,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('配对本机'), findsNothing);
 
-    // 切到设备 Tab：统一列表（本机置顶）+ 底栏「搜索设备」
+    // 切到设备 Tab：统一列表（本机置顶）+ 下拉刷新
     await tester.tap(find.text('设备'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
 
     expect(find.text('未知设备'), findsWidgets);
-    expect(find.text('局域网中的设备'), findsOneWidget);
-    expect(find.text('搜索设备'), findsOneWidget);
-    expect(find.text('暂无其他设备 · 点下方搜索'), findsNothing);
+    expect(find.textContaining('下拉刷新'), findsOneWidget);
+    expect(find.text('搜索设备'), findsNothing);
     expect(find.text('已配对'), findsNothing);
     expect(find.text('附近设备'), findsNothing);
 

@@ -10,7 +10,7 @@ import '../cubits/pairing_flow_cubit.dart';
 import 'pairing_qr_scanner_page.dart';
 
 /// 连接/配对页（对齐旧客户端 ServerConnectForm）：
-/// 展示对端基础信息 + 同页扫码入口 + 可直接键入的配对密码。
+/// 设备信息 + 扫描主按钮 + 密钥配对描边按钮（密码在居中小弹窗输入）。
 class DevicePairPage extends StatelessWidget {
   const DevicePairPage({super.key, required this.device});
 
@@ -41,23 +41,15 @@ class _DevicePairView extends StatefulWidget {
 }
 
 class _DevicePairViewState extends State<_DevicePairView> {
-  late final TextEditingController _passwordController;
   late final String _host;
   late final int _port;
 
   @override
   void initState() {
     super.initState();
-    _passwordController = TextEditingController();
     final parsed = PeerAddress.tryParse(widget.device.address);
     _host = parsed?.host ?? '';
     _port = parsed?.port ?? defaultHostPort;
-  }
-
-  @override
-  void dispose() {
-    _passwordController.dispose();
-    super.dispose();
   }
 
   Future<void> _openScanner() async {
@@ -85,34 +77,32 @@ class _DevicePairViewState extends State<_DevicePairView> {
     await cubit.handleScanned(raw);
   }
 
-  void _submitPassword() {
-    final password = _passwordController.text.trim();
-    if (password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入配对密码')),
-      );
-      return;
-    }
+  Future<void> _showPasswordDialog() async {
     if (_host.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('设备地址无效，请重新搜索')),
       );
       return;
     }
-    context.read<PairingFlowCubit>().startPassword();
-    context.read<PairingFlowCubit>().submitPassword(
-          password: password,
-          host: _host,
-          port: _port,
-        );
+
+    final password = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const _PasswordPairDialog(),
+    );
+    if (!mounted || password == null || password.isEmpty) return;
+
+    final cubit = context.read<PairingFlowCubit>();
+    cubit.startPassword();
+    await cubit.submitPassword(
+      password: password,
+      host: _host,
+      port: _port,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final primary = const Color(0xFF3D8A5A);
-    final fp = widget.device.fingerprint;
-    final fpShort =
-        fp.length >= 8 ? '${fp.substring(0, 8)}…' : fp;
+    final primary = Theme.of(context).colorScheme.primary;
 
     return BlocConsumer<PairingFlowCubit, PairingFlowState>(
       listener: (context, state) {
@@ -138,7 +128,7 @@ class _DevicePairViewState extends State<_DevicePairView> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
                 Text(
-                  '扫码最快完成配对；也可直接输入对方配对密码。',
+                  '请扫描对方连接二维码完成配对；或使用配对密码。',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: const Color(0xFF8B867C),
                       ),
@@ -146,9 +136,7 @@ class _DevicePairViewState extends State<_DevicePairView> {
                 const SizedBox(height: 16),
                 _DeviceInfoCard(
                   name: widget.device.name,
-                  model: widget.device.model,
                   address: widget.device.address,
-                  fingerprintShort: fpShort,
                 ),
                 if (failed != null) ...[
                   const SizedBox(height: 14),
@@ -177,25 +165,25 @@ class _DevicePairViewState extends State<_DevicePairView> {
                       vertical: 12,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEAF3EC),
+                      color: const Color(0xFFF0F0EE),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
                         SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Color(0xFF3D8A5A),
+                            color: primary,
                           ),
                         ),
-                        SizedBox(width: 10),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             '正在配对…',
                             style: TextStyle(
-                              color: Color(0xFF3D8A5A),
+                              color: primary,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -205,72 +193,46 @@ class _DevicePairViewState extends State<_DevicePairView> {
                   ),
                 ],
                 const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: FilledButton.icon(
-                    onPressed: busy ? null : _openScanner,
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
-                    label: Text(busy ? '正在连接…' : '扫描连接二维码'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
+                // 对齐旧客户端：主按钮扫码 + 次按钮密钥
+                ElevatedButton.icon(
+                  onPressed: busy ? null : _openScanner,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.qr_code_scanner_rounded),
+                  label: Text(busy ? '正在连接…' : '扫描连接二维码'),
                 ),
-                const SizedBox(height: 28),
-                Row(
-                  children: [
-                    const Expanded(child: Divider(color: Color(0xFFD7E6D7))),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        '或输入配对密码',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: const Color(0xFF8B867C),
-                            ),
-                      ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: busy ? null : _showPasswordDialog,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: primary,
+                    disabledBackgroundColor: Colors.white,
+                    disabledForegroundColor: primary.withValues(alpha: 0.45),
+                    minimumSize: const Size.fromHeight(56),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 16,
                     ),
-                    const Expanded(child: Divider(color: Color(0xFFD7E6D7))),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _passwordController,
-                  enabled: !busy,
-                  obscureText: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submitPassword(),
-                  decoration: InputDecoration(
-                    labelText: '配对密码',
-                    hintText: '对方概览页展示的密码',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
+                    side: BorderSide(color: primary),
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 52,
-                  child: OutlinedButton(
-                    onPressed: busy ? null : _submitPassword,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: primary,
-                      side: BorderSide(color: primary),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
                     ),
-                    child: const Text('用密码配对'),
                   ),
+                  icon: const Icon(Icons.lock_outline_rounded),
+                  label: const Text('配对密码接入'),
                 ),
               ],
             ),
@@ -281,18 +243,111 @@ class _DevicePairViewState extends State<_DevicePairView> {
   }
 }
 
+/// 居中小弹窗输入配对密码（对齐旧客户端管理员账密登录窗口）。
+class _PasswordPairDialog extends StatefulWidget {
+  const _PasswordPairDialog();
+
+  @override
+  State<_PasswordPairDialog> createState() => _PasswordPairDialogState();
+}
+
+class _PasswordPairDialogState extends State<_PasswordPairDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _passwordController;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _passwordController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate() || _submitting) return;
+    setState(() => _submitting = true);
+    Navigator.of(context).pop(_passwordController.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+
+    return AlertDialog(
+      title: const Text('配对密码接入'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _passwordController,
+              autofocus: true,
+              obscureText: true,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(
+                labelText: '配对密码',
+                hintText: '对方概览页展示的密码',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
+              ),
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return '请输入配对密码';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: _submitting ? null : _submit,
+              child: _submitting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('配对'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              onPressed:
+                  _submitting ? null : () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: primary,
+                minimumSize: const Size.fromHeight(48),
+                side: BorderSide(color: primary),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DeviceInfoCard extends StatelessWidget {
   const _DeviceInfoCard({
     required this.name,
-    required this.model,
     required this.address,
-    required this.fingerprintShort,
   });
 
   final String name;
-  final String model;
   final String address;
-  final String fingerprintShort;
 
   @override
   Widget build(BuildContext context) {
@@ -316,12 +371,12 @@ class _DeviceInfoCard extends StatelessWidget {
             width: 48,
             height: 48,
             decoration: BoxDecoration(
-              color: const Color(0xFFEAF3EC),
+              color: const Color(0xFFF5F4F1),
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Icon(
               Icons.devices_rounded,
-              color: Color(0xFF3D8A5A),
+              color: Color(0xFF1A1918),
             ),
           ),
           const SizedBox(width: 14),
@@ -339,11 +394,7 @@ class _DeviceInfoCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  [
-                    if (model.trim().isNotEmpty) model.trim(),
-                    address,
-                    fingerprintShort,
-                  ].join(' · '),
+                  address.isEmpty ? '地址未知' : address,
                   style: const TextStyle(
                     fontSize: 12,
                     color: Color(0xFF8B867C),
