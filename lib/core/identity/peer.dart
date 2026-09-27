@@ -7,9 +7,10 @@ class Peer {
     required this.pairedAt,
     required this.secret,
     this.lastSeenAddress,
+    this.stableIdHash,
   });
 
-  /// 对端证书 SHA-256 指纹（Device ID，主键）。
+  /// 对端证书 SHA-256 指纹（Device ID，主键；重装会变）。
   final String fingerprint;
 
   /// 配对时经加密 enroll 通道交换的 Bearer 共享密钥（hex，32 字节）。
@@ -22,19 +23,32 @@ class Peer {
   /// 设备型号（配对时带入）。
   final String model;
 
-  /// 配对时间（Unix 毫秒）。
+  /// 配对时间（Unix 毫秒）；同物理设备合并时保留首次配对时间。
   final int pairedAt;
 
   /// 最近一次已知地址（host:port，announce/enroll 更新）。
   final String? lastSeenAddress;
 
-  Peer copyWith({String? name, String? lastSeenAddress}) => Peer(
+  /// 对端稳定物理线索哈希（重装认旧用；空=未知，不做合并）。
+  final String? stableIdHash;
+
+  Peer copyWith({
+    String? name,
+    String? lastSeenAddress,
+    String? secret,
+    int? pairedAt,
+    String? stableIdHash,
+    bool clearStableIdHash = false,
+  }) =>
+      Peer(
         fingerprint: fingerprint,
         name: name ?? this.name,
         model: model,
-        pairedAt: pairedAt,
-        secret: secret,
+        pairedAt: pairedAt ?? this.pairedAt,
+        secret: secret ?? this.secret,
         lastSeenAddress: lastSeenAddress ?? this.lastSeenAddress,
+        stableIdHash:
+            clearStableIdHash ? null : (stableIdHash ?? this.stableIdHash),
       );
 
   Map<String, Object?> toMap() => {
@@ -44,6 +58,7 @@ class Peer {
         'paired_at': pairedAt,
         'last_seen_address': lastSeenAddress,
         'secret': secret,
+        'stable_id_hash': stableIdHash,
       };
 
   static Peer fromMap(Map<String, Object?> map) => Peer(
@@ -53,5 +68,6 @@ class Peer {
         pairedAt: map['paired_at']! as int,
         secret: map['secret'] as String? ?? '',
         lastSeenAddress: map['last_seen_address'] as String?,
+        stableIdHash: map['stable_id_hash'] as String?,
       );
 }

@@ -10,6 +10,7 @@ import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../pairing_scan_helper.dart';
+import '../peer_landing.dart';
 import 'device_pair_page.dart';
 
 /// 设备页：统一列表（本机置顶 + 已配对/新发现），底栏「搜索设备」。
@@ -417,7 +418,7 @@ class _RemoteDeviceTile extends StatelessWidget {
       );
       return;
     }
-    context.go(RoutePaths.deviceChatFor(peer.fingerprint));
+    openPairedPeer(context, peer.fingerprint);
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {

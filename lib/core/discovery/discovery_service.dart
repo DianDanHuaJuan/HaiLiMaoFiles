@@ -26,6 +26,7 @@ class AnnouncePayload {
     required this.port,
     this.wantReply = true,
     this.pend = false,
+    this.nas = false,
   });
 
   final int version;
@@ -41,6 +42,9 @@ class AnnouncePayload {
   /// 粗提示：本机 outbox 仍有 offered（角标真相源仍是 pending 端点）。
   final bool pend;
 
+  /// 本机 NAS 服务是否开启（对端据此落地文件预览页）。
+  final bool nas;
+
   Map<String, Object?> toJson() => {
         'v': version,
         'fp': fingerprint,
@@ -50,6 +54,7 @@ class AnnouncePayload {
         'port': port,
         'r': wantReply ? 1 : 0,
         'pend': pend ? 1 : 0,
+        'nas': nas ? 1 : 0,
       };
 
   /// 解析失败返回 null（乱包/异版本静默丢弃）。
@@ -67,6 +72,7 @@ class AnnouncePayload {
         port: json['port'] as int,
         wantReply: (json['r'] as int?) != 0,
         pend: (json['pend'] as int?) == 1 || json['pend'] == true,
+        nas: (json['nas'] as int?) == 1 || json['nas'] == true,
       );
     } catch (_) {
       return null;
@@ -77,6 +83,7 @@ class AnnouncePayload {
     String? host,
     bool? wantReply,
     bool? pend,
+    bool? nas,
   }) =>
       AnnouncePayload(
         version: version,
@@ -87,6 +94,7 @@ class AnnouncePayload {
         port: port,
         wantReply: wantReply ?? this.wantReply,
         pend: pend ?? this.pend,
+        nas: nas ?? this.nas,
       );
 }
 

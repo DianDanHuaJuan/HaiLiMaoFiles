@@ -45,11 +45,15 @@ class PairingFlowFailed extends PairingFlowState {
   final String message;
 }
 
-/// 成功：双向写 peer 表完成（toast+关弹层由 UI 层消费）。
+/// 成功：双向写 peer 表完成（toast+落地跳转由 UI 层消费）。
 class PairingFlowSuccess extends PairingFlowState {
-  const PairingFlowSuccess(this.peerName);
+  const PairingFlowSuccess({
+    required this.peerName,
+    required this.peerFingerprint,
+  });
 
   final String peerName;
+  final String peerFingerprint;
 }
 
 class PairingFlowCubit extends Cubit<PairingFlowState> {
@@ -176,6 +180,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         deviceName: identity.deviceName,
         model: identity.model,
         listenPort: serviceLocator.hostPort,
+        stableIdHash: await _selfStableIdHash(),
       );
       AppLogger.log(
         'password sealed ready, posting…',
@@ -219,7 +224,10 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         },
       );
       await onPaired?.call(result.peer);
-      emit(PairingFlowSuccess(result.peer.name));
+      emit(PairingFlowSuccess(
+        peerName: result.peer.name,
+        peerFingerprint: result.peer.fingerprint,
+      ));
     } on PairingTransportException catch (error) {
       AppLogger.log(
         'password enroll transport failed',
@@ -277,6 +285,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         deviceName: identity.deviceName,
         model: identity.model,
         listenPort: serviceLocator.hostPort,
+        stableIdHash: await _selfStableIdHash(),
       );
       AppLogger.log(
         'QR sealed ready, posting with TLS pin…',
@@ -328,7 +337,10 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         },
       );
       await onPaired?.call(result.peer);
-      emit(PairingFlowSuccess(result.peer.name));
+      emit(PairingFlowSuccess(
+        peerName: result.peer.name,
+        peerFingerprint: result.peer.fingerprint,
+      ));
     } on PairingTransportException catch (error) {
       AppLogger.log(
         'QR enroll transport failed',
@@ -344,6 +356,14 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         stackTrace: st,
       );
       emit(PairingFlowFailed('配对失败：$error'));
+    }
+  }
+
+  Future<String?> _selfStableIdHash() async {
+    try {
+      return await serviceLocator.stableDeviceIdService.stableIdHash();
+    } catch (_) {
+      return null;
     }
   }
 

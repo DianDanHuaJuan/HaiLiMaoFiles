@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/discovery/peer_registry.dart';
@@ -7,6 +8,7 @@ import '../../../../core/network/peer_address.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
 import '../cubits/pairing_flow_cubit.dart';
+import '../peer_landing.dart';
 import 'pairing_qr_scanner_page.dart';
 
 /// 连接/配对页（对齐旧客户端 ServerConnectForm）：
@@ -105,23 +107,67 @@ class _DevicePairViewState extends State<_DevicePairView> {
     final primary = Theme.of(context).colorScheme.primary;
 
     return BlocConsumer<PairingFlowCubit, PairingFlowState>(
-      listener: (context, state) {
+      listener: (context, state) async {
         if (state is PairingFlowSuccess) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          final messenger = ScaffoldMessenger.of(context);
+          final router = GoRouter.of(context);
+          final path = await peerLandingPath(state.peerFingerprint);
+          messenger.showSnackBar(
             SnackBar(content: Text('配对成功：${state.peerName}')),
           );
-          Navigator.of(context).pop(true);
+          if (!context.mounted) return;
+          // 先关掉配对页（MaterialPageRoute），再进 chat/files
+          Navigator.of(context).pop();
+          router.go(path);
         }
       },
       builder: (context, state) {
         final busy = state is PairingFlowRunning;
         final failed = state is PairingFlowFailed ? state.message : null;
 
+        // 字号/色值对齐概览：主色 #3D8A5A、辅文 #8B867C、脚手架 #F5F4F1
+        const overviewPrimary = Color(0xFF3D8A5A);
+        const overviewMuted = Color(0xFF8B867C);
+        final buttonStyle = ElevatedButton.styleFrom(
+          backgroundColor: overviewPrimary,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: overviewPrimary.withValues(alpha: 0.45),
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.9),
+          minimumSize: const Size.fromHeight(48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        );
+        final outlinedStyle = OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: overviewPrimary,
+          disabledBackgroundColor: Colors.white,
+          disabledForegroundColor: overviewPrimary.withValues(alpha: 0.45),
+          minimumSize: const Size.fromHeight(48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          side: const BorderSide(color: overviewPrimary),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
+          ),
+        );
+
         return Scaffold(
-          backgroundColor: const Color(0xFFF7F5F0),
+          backgroundColor: const Color(0xFFF5F4F1),
           appBar: AppBar(
             title: const Text('连接设备'),
-            backgroundColor: const Color(0xFFF7F5F0),
+            backgroundColor: const Color(0xFFF5F4F1),
           ),
           body: SafeArea(
             child: ListView(
@@ -130,7 +176,8 @@ class _DevicePairViewState extends State<_DevicePairView> {
                 Text(
                   '请扫描对方连接二维码完成配对；或使用配对密码。',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: const Color(0xFF8B867C),
+                        fontSize: 13,
+                        color: overviewMuted,
                       ),
                 ),
                 const SizedBox(height: 16),
@@ -144,7 +191,7 @@ class _DevicePairViewState extends State<_DevicePairView> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF1F0),
+                      color: const Color(0xFFF8E8E6),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -165,7 +212,7 @@ class _DevicePairViewState extends State<_DevicePairView> {
                       vertical: 12,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF0F0EE),
+                      color: const Color(0xFFE8F3EB),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -184,7 +231,8 @@ class _DevicePairViewState extends State<_DevicePairView> {
                             '正在配对…',
                             style: TextStyle(
                               color: primary,
-                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -193,45 +241,27 @@ class _DevicePairViewState extends State<_DevicePairView> {
                   ),
                 ],
                 const SizedBox(height: 22),
-                // 对齐旧客户端：主按钮扫码 + 次按钮密钥
+                // 对齐旧客户端：主按钮扫码 + 次按钮密钥（尺寸/字色贴近概览）
                 ElevatedButton.icon(
                   onPressed: busy ? null : _openScanner,
+                  style: buttonStyle,
                   icon: busy
                       ? const SizedBox(
-                          width: 20,
-                          height: 20,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
+                            strokeWidth: 2,
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.qr_code_scanner_rounded),
+                      : const Icon(Icons.qr_code_scanner_rounded, size: 18),
                   label: Text(busy ? '正在连接…' : '扫描连接二维码'),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: busy ? null : _showPasswordDialog,
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: primary,
-                    disabledBackgroundColor: Colors.white,
-                    disabledForegroundColor: primary.withValues(alpha: 0.45),
-                    minimumSize: const Size.fromHeight(56),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 16,
-                    ),
-                    side: BorderSide(color: primary),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  icon: const Icon(Icons.lock_outline_rounded),
+                  style: outlinedStyle,
+                  icon: const Icon(Icons.lock_outline_rounded, size: 18),
                   label: const Text('配对密码接入'),
                 ),
               ],
@@ -307,12 +337,26 @@ class _PasswordPairDialogState extends State<_PasswordPairDialog> {
             const SizedBox(height: 20),
             ElevatedButton(
               onPressed: _submitting ? null : _submit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               child: _submitting
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 18,
+                      height: 18,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
+                        strokeWidth: 2,
                         color: Colors.white,
                       ),
                     )
@@ -326,9 +370,14 @@ class _PasswordPairDialogState extends State<_PasswordPairDialog> {
                 backgroundColor: Colors.white,
                 foregroundColor: primary,
                 minimumSize: const Size.fromHeight(48),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 side: BorderSide(color: primary),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               child: const Text('取消'),
@@ -355,28 +404,23 @@ class _DeviceInfoCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        // 概览软绿底，区别于页面奶油脚手架
+        color: const Color(0xFFE8F3EB),
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
       ),
       child: Row(
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 44,
+            height: 44,
             decoration: BoxDecoration(
-              color: const Color(0xFFF5F4F1),
+              color: Colors.white,
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Icon(
               Icons.devices_rounded,
-              color: Color(0xFF1A1918),
+              size: 22,
+              color: Color(0xFF3D8A5A),
             ),
           ),
           const SizedBox(width: 14),
@@ -387,8 +431,9 @@ class _DeviceInfoCard extends StatelessWidget {
                 Text(
                   name.isEmpty ? '未知设备' : name,
                   style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                     color: Color(0xFF1A1918),
                   ),
                 ),
@@ -396,7 +441,8 @@ class _DeviceInfoCard extends StatelessWidget {
                 Text(
                   address.isEmpty ? '地址未知' : address,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                     color: Color(0xFF8B867C),
                   ),
                 ),

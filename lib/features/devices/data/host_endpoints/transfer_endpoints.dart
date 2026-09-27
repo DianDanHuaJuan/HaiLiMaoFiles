@@ -50,18 +50,27 @@ class PendingEndpoint {
 class DeviceInfoEndpoint {
   static const path = '/api/v1/info';
 
-  DeviceInfoEndpoint({required this.identityService});
+  DeviceInfoEndpoint({
+    required this.identityService,
+    this.nasEnabled,
+  });
 
   final DeviceIdentityService identityService;
 
+  /// 本机 NAS 是否开启（注入，避免端点反向依赖 ServiceLocator）。
+  final bool Function()? nasEnabled;
+
   Handler get handler => (Request request) async {
         final identity = await identityService.identity;
+        final caps = <String>[
+          if (nasEnabled?.call() == true) 'nas',
+        ];
         return Response.ok(
           jsonEncode({
             'fingerprint': identity.fingerprint,
             'name': identity.deviceName,
             'model': identity.model,
-            'caps': <String>[],
+            'caps': caps,
           }),
           headers: {'content-type': 'application/json'},
         );

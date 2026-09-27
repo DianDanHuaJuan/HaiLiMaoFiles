@@ -16,6 +16,7 @@ import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
+import '../../../devices/presentation/peer_landing.dart';
 
 /// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 白底已连接列表。
 class OverviewPage extends StatefulWidget {
@@ -301,7 +302,18 @@ class _NasServiceChip extends StatefulWidget {
 }
 
 class _NasServiceChipState extends State<_NasServiceChip> {
-  bool _nasEnabled = false;
+  late bool _nasEnabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _nasEnabled = serviceLocator.isNasServiceEnabled;
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    setState(() => _nasEnabled = value);
+    await serviceLocator.setNasServiceEnabled(value);
+  }
 
   Future<void> _showNasDetailSheet() {
     return AppSheet.show<void>(
@@ -312,7 +324,7 @@ class _NasServiceChipState extends State<_NasServiceChip> {
           builder: (context, setSheetState) {
             return AppSheetBody(
               title: 'NAS 服务',
-              subtitle: '开启后对外提供文件共享能力（阶段 3 接入真实逻辑）',
+              subtitle: '开启后对端配对/进入时落地文件预览页',
               child: Align(
                 alignment: Alignment.topCenter,
                 child: Material(
@@ -361,9 +373,9 @@ class _NasServiceChipState extends State<_NasServiceChip> {
                         const SizedBox(width: 8),
                         Switch.adaptive(
                           value: _nasEnabled,
-                          onChanged: (value) {
+                          onChanged: (value) async {
                             setSheetState(() => _nasEnabled = value);
-                            setState(() => _nasEnabled = value);
+                            await _setEnabled(value);
                           },
                         ),
                       ],
@@ -988,7 +1000,7 @@ class _PeerListTile extends StatelessWidget {
           ).showSnackBar(const SnackBar(content: Text('设备离线，无法进入')));
           return;
         }
-        context.go(RoutePaths.deviceChatFor(peer.fingerprint));
+        openPairedPeer(context, peer.fingerprint);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

@@ -23,6 +23,7 @@ class EnrollRequest {
     required this.deviceName,
     required this.model,
     this.listenPort,
+    this.stableIdHash,
   });
 
   /// 被扫方签发的一次性票据（扫码路径）；密码路径为空串。
@@ -37,21 +38,30 @@ class EnrollRequest {
   /// 发起方常驻宿主监听端口（被扫方写 lastSeenAddress 用）。
   final int? listenPort;
 
+  /// 发起方稳定物理线索哈希（重装认旧；可选）。
+  final String? stableIdHash;
+
   Map<String, Object?> toJson() => {
         'ticket': ticket,
         'fp': fingerprint,
         'name': deviceName,
         'model': model,
         'listenPort': listenPort,
+        if (stableIdHash != null && stableIdHash!.isNotEmpty)
+          'sid': stableIdHash,
       };
 
-  static EnrollRequest fromJson(Map<String, dynamic> json) => EnrollRequest(
-        ticket: json['ticket'] as String? ?? '',
-        fingerprint: json['fp'] as String,
-        deviceName: json['name'] as String,
-        model: json['model'] as String,
-        listenPort: (json['listenPort'] as num?)?.toInt(),
-      );
+  static EnrollRequest fromJson(Map<String, dynamic> json) {
+    final sid = json['sid'] as String?;
+    return EnrollRequest(
+      ticket: json['ticket'] as String? ?? '',
+      fingerprint: json['fp'] as String,
+      deviceName: json['name'] as String,
+      model: json['model'] as String,
+      listenPort: (json['listenPort'] as num?)?.toInt(),
+      stableIdHash: (sid != null && sid.isNotEmpty) ? sid : null,
+    );
+  }
 }
 
 /// enroll 应答体（服务方回写自己的身份 + 共享 secret）。
@@ -61,6 +71,7 @@ class EnrollResponse {
     required this.deviceName,
     required this.model,
     required this.secret,
+    this.stableIdHash,
   });
 
   final String fingerprint;
@@ -70,19 +81,28 @@ class EnrollResponse {
   /// 配对时签发的 Bearer 共享密钥（hex 64 字符），仅在加密应答通道内回传。
   final String secret;
 
+  /// 服务方稳定物理线索哈希（重装认旧；可选）。
+  final String? stableIdHash;
+
   Map<String, Object?> toJson() => {
         'fp': fingerprint,
         'name': deviceName,
         'model': model,
         'secret': secret,
+        if (stableIdHash != null && stableIdHash!.isNotEmpty)
+          'sid': stableIdHash,
       };
 
-  static EnrollResponse fromJson(Map<String, dynamic> json) => EnrollResponse(
-        fingerprint: json['fp'] as String,
-        deviceName: json['name'] as String,
-        model: json['model'] as String,
-        secret: json['secret'] as String? ?? '',
-      );
+  static EnrollResponse fromJson(Map<String, dynamic> json) {
+    final sid = json['sid'] as String?;
+    return EnrollResponse(
+      fingerprint: json['fp'] as String,
+      deviceName: json['name'] as String,
+      model: json['model'] as String,
+      secret: json['secret'] as String? ?? '',
+      stableIdHash: (sid != null && sid.isNotEmpty) ? sid : null,
+    );
+  }
 }
 
 /// 配对结果（client 侧落表用）。
@@ -112,8 +132,13 @@ class QrEnrollPackage {
 }
 
 /// 本机身份回调（避免 PairingHostService 依赖 DeviceIdentityService 具体类）。
-typedef LocalIdentityProvider =
-    Future<({String fingerprint, String name, String model})> Function();
+typedef LocalIdentityProvider = Future<
+    ({
+      String fingerprint,
+      String name,
+      String model,
+      String stableIdHash,
+    })> Function();
 
 /// 被配对侧（服务方）：生成二维码 + 处理 enroll + 写 peer 表。
 ///
@@ -165,6 +190,7 @@ class PairingHostService {
       fingerprint: self.fingerprint,
       ticket: ticket,
       serverPublicKey: base64Url.encode(publicKey),
+      stableIdHash: self.stableIdHash,
     );
   }
 
@@ -327,6 +353,7 @@ class PairingHostService {
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: secret,
       lastSeenAddress: dialAddress,
+      stableIdHash: request.stableIdHash,
     );
     await peerRepository.upsert(peer);
     // 收尾不阻塞 enroll HTTP 应答（避免 PBKDF2+探活拖垮客户端超时）
@@ -339,6 +366,7 @@ class PairingHostService {
       deviceName: self.name,
       model: self.model,
       secret: secret,
+      stableIdHash: self.stableIdHash,
     );
   }
 
@@ -364,6 +392,7 @@ class PairingClientService {
     required String deviceName,
     required String model,
     required int listenPort,
+    String? stableIdHash,
   }) async {
     final key = await _crypto.deriveKeyFromPassword(password);
     return _crypto.seal(
@@ -374,6 +403,7 @@ class PairingClientService {
         deviceName: deviceName,
         model: model,
         listenPort: listenPort,
+        stableIdHash: stableIdHash,
       ).toJson(),
     );
   }
@@ -385,6 +415,7 @@ class PairingClientService {
     required String deviceName,
     required String model,
     required int listenPort,
+    String? stableIdHash,
   }) async {
     final clientKeyPair = await _crypto.generateEphemeralKeyPair();
     final clientPublic = await _crypto.publicKeyBytes(clientKeyPair);
@@ -402,6 +433,7 @@ class PairingClientService {
         deviceName: deviceName,
         model: model,
         listenPort: listenPort,
+        stableIdHash: stableIdHash,
       ).toJson(),
     );
     return QrEnrollPackage(
@@ -432,6 +464,7 @@ class PairingClientService {
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,
       lastSeenAddress: PeerAddress.format(payload.host, payload.port),
+      stableIdHash: response.stableIdHash ?? payload.stableIdHash,
     );
     await peerRepository.upsert(peer);
     return PairingResult(
@@ -460,6 +493,7 @@ class PairingClientService {
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,
       lastSeenAddress: PeerAddress.format(host, port),
+      stableIdHash: response.stableIdHash,
     );
     await peerRepository.upsert(peer);
     return PairingResult(peer: peer, host: host, port: port);

@@ -30,6 +30,7 @@ void main() {
             fingerprint: serverTls.fingerprintSha256,
             name: '被配对',
             model: 'M',
+            stableIdHash: 'sid-host',
           ),
       localAddress: () => '127.0.0.1',
       port: 0,

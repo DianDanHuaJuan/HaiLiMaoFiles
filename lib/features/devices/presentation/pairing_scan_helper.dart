@@ -4,8 +4,9 @@ import '../../../app/di/service_locator.dart';
 import '../data/datasources/pairing_remote_data_source.dart';
 import 'cubits/pairing_flow_cubit.dart';
 import 'pages/pairing_qr_scanner_page.dart';
+import 'peer_landing.dart';
 
-/// 右上角「+」：全屏扫码 → 直接 enroll。
+/// 右上角「+」：全屏扫码 → 直接 enroll → 落地 chat/files。
 Future<void> pairByScanningQr(BuildContext context) async {
   final raw = await Navigator.of(context).push<String>(
     MaterialPageRoute(builder: (_) => const PairingQrScannerPage()),
@@ -57,6 +58,7 @@ Future<void> pairByScanningQr(BuildContext context) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('配对成功：${result.peerName}')),
     );
+    await openPairedPeer(context, result.peerFingerprint);
   } else if (result is PairingFlowFailed) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(result.message)),

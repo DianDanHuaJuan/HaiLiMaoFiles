@@ -7,6 +7,7 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../cubits/pairing_flow_cubit.dart';
+import '../peer_landing.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
 
 /// 附近设备点入时优先打开的入口。
@@ -43,15 +44,17 @@ Future<void> showPairingSheet(
       child: BlocListener<PairingFlowCubit, PairingFlowState>(
         listener: (ctx, state) {
           if (state is PairingFlowSuccess) {
-            Future.delayed(const Duration(milliseconds: 900), () {
+            final peerName = state.peerName;
+            final peerFp = state.peerFingerprint;
+            Future.delayed(const Duration(milliseconds: 900), () async {
               if (sheetContext.mounted) {
                 Navigator.of(sheetContext).maybePop();
               }
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('配对成功：${state.peerName}')),
-                );
-              }
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('配对成功：$peerName')),
+              );
+              await openPairedPeer(context, peerFp);
             });
           }
         },

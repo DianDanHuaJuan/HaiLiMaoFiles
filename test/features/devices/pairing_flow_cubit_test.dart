@@ -28,6 +28,7 @@ void main() {
             fingerprint: '11' * 32,
             name: '被扫机',
             model: 'M2',
+            stableIdHash: 'sid-host',
           ),
       localAddress: () => '192.168.1.10',
       port: 5244,
@@ -74,6 +75,7 @@ void main() {
 
       expect(cubit.state, isA<PairingFlowSuccess>());
       expect((cubit.state as PairingFlowSuccess).peerName, '被扫机');
+      expect((cubit.state as PairingFlowSuccess).peerFingerprint, isNotEmpty);
     });
 
     test('密码错误/网络拒绝：→ failed，retry 回 idle', () async {
@@ -116,6 +118,7 @@ void main() {
 
       expect(cubit.state, isA<PairingFlowSuccess>());
       expect((cubit.state as PairingFlowSuccess).peerName, '被扫机');
+      expect((cubit.state as PairingFlowSuccess).peerFingerprint, isNotEmpty);
     });
 
     test('扫码无效格式：忽略不转移（继续取景）', () async {

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../../app/router/route_paths.dart';
 
 /// files 子页（/devices/self/files 与 /devices/:peerId/files，doc/04 §4.5）。
 ///
@@ -20,7 +23,12 @@ class _DeviceFilesPageState extends State<DeviceFilesPage> {
   Widget build(BuildContext context) {
     final title = widget.isSelf ? '我的文件' : '对方文件';
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => context.go(RoutePaths.devices),
+        ),
+        title: Text(title),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
         children: [

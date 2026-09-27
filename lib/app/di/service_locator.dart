@@ -19,6 +19,7 @@ import '../../core/identity/identity_key_store.dart';
 import '../../core/identity/migrations.dart' as identity;
 import '../../core/identity/peer.dart';
 import '../../core/identity/peer_repository.dart';
+import '../../core/identity/stable_device_id.dart';
 import '../../core/identity/tls_certificate_manager.dart';
 import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
@@ -59,6 +60,7 @@ class ServiceLocator {
 
   KeyValueStore? _keyValueStore;
   DeviceIdentityService? _deviceIdentityService;
+  StableDeviceIdService? _stableDeviceIdService;
 
   // 懒初始化缓存 Future 而非结果：bootstrap 的 fire-and-forget 宿主链路
   // 与 UI 触发的同服务并发调用共享同一 Future——否则竞态下会构造两个
@@ -100,6 +102,7 @@ class ServiceLocator {
   Future<String>? _addressFuture;
 
   static const _kPreferredIpv4 = 'network.preferred_ipv4';
+  static const _kNasServiceEnabled = 'nas.service_enabled';
 
   /// 本机局域网 IP（概览多网卡选择 / 换网刷新后通知 UI）。
   final ValueNotifier<String> hostAddressListenable = ValueNotifier('0.0.0.0');
@@ -197,13 +200,14 @@ class ServiceLocator {
     hostAddressListenable.value = address;
   }
 
-  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4。
+  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + identity stable_id v5。
   Future<Database> sqlite() {
     return _sqliteFuture ??= () async {
       final appDb = AppDatabase(migrations: [
         ...identity.identityMigrations,
         ...taskMigrations,
         ...chatMigrations,
+        identity.identityStableIdMigration,
       ]);
       return appDb.database;
     }();
@@ -298,7 +302,22 @@ class ServiceLocator {
   Future<PeerRepository> peerRepository() {
     return _peerRepositoryFuture ??= () async {
       final sqlite = await this.sqlite();
-      return PeerRepository(db: () => sqlite);
+      return PeerRepository(
+        db: () => sqlite,
+        onFingerprintSuperseded: (from, to) {
+          peerRegistry().markUnreachable(from);
+          peerApiClient().invalidate(from);
+          _probeApiClient?.invalidate(from);
+          AppLogger.log(
+            'fingerprint superseded',
+            scope: 'identity',
+            details: {
+              'from': from.substring(0, 8),
+              'to': to.substring(0, 8),
+            },
+          );
+        },
+      );
     }();
   }
 
@@ -313,19 +332,27 @@ class ServiceLocator {
     return _deviceIdentityService!;
   }
 
+  /// 物理设备稳定线索（重装认旧；不参与授权）。
+  StableDeviceIdService get stableDeviceIdService {
+    return _stableDeviceIdService ??= StableDeviceIdService();
+  }
+
   /// 被配对侧服务（生成二维码/密码 + enroll 处理）。
   Future<PairingHostService> pairingHostService() {
     return _pairingHostServiceFuture ??= () async {
       final identityService = deviceIdentityService;
+      final stableIds = stableDeviceIdService;
       return PairingHostService(
         peerRepository: await peerRepository(),
         keyValueStore: keyValueStore,
         identity: () async {
           final i = await identityService.identity;
+          final sid = await stableIds.stableIdHash();
           return (
             fingerprint: i.fingerprint,
             name: i.deviceName,
             model: i.model,
+            stableIdHash: sid,
           );
         },
         localAddress: () => hostAddress,
@@ -390,7 +417,10 @@ class ServiceLocator {
       );
       router.get(
         DeviceInfoEndpoint.path,
-        DeviceInfoEndpoint(identityService: deviceIdentityService).handler,
+        DeviceInfoEndpoint(
+          identityService: deviceIdentityService,
+          nasEnabled: () => isNasServiceEnabled,
+        ).handler,
       );
 
       _hostRouter = router;
@@ -522,12 +552,22 @@ class ServiceLocator {
           host: hostAddress,
           port: _hostPort,
           pend: _announcePendCount > 0,
+          nas: isNasServiceEnabled,
         );
       },
     );
   }
 
-  /// 在线状态聚合（announce ∩ peers 表；设备页/interact 页消费）。
+  /// 本机 NAS 服务开关（持久化；announce / info caps 对外宣告）。
+  bool get isNasServiceEnabled =>
+      _keyValueStore?.getBool(_kNasServiceEnabled) ?? false;
+
+  Future<void> setNasServiceEnabled(bool enabled) async {
+    await _keyValueStore?.setBool(_kNasServiceEnabled, enabled);
+    discoveryService().announceNow();
+  }
+
+  /// 在线状态聚合（announce ∩ peers 表；设备页消费）。
   PeerRegistry peerRegistry() {
     return _peerRegistry ??= PeerRegistry(
       pairedPeers: () => pairedPeers.value,

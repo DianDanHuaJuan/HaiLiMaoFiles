@@ -23,6 +23,7 @@ void main() {
     for (final migration in identity.identityMigrations) {
       await migration.up(database);
     }
+    await identity.identityStableIdMigration.up(database);
     return database;
   }
 
@@ -102,6 +103,72 @@ void main() {
     await repository.revoke(fp);
     expect(await repository.findByFingerprint(fp), isNull);
     expect(await repository.getAll(), isEmpty);
+  });
+
+  test('stable_id 合并：同 sid 新指纹替换旧行并保留首次配对时间', () async {
+    final oldFp = 'aa' * 32;
+    final newFp = 'bb' * 32;
+    const sid = 'same-physical-hash';
+    var supersededFrom = '';
+    var supersededTo = '';
+    final merging = PeerRepository(
+      db: () => db as dynamic,
+      onFingerprintSuperseded: (from, to) {
+        supersededFrom = from;
+        supersededTo = to;
+      },
+    );
+
+    await merging.upsert(Peer(
+      fingerprint: oldFp,
+      name: '旧名',
+      model: 'M',
+      pairedAt: 1000,
+      secret: '11' * 32,
+      stableIdHash: sid,
+    ));
+    await (db as dynamic).execute('''
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY,
+        peer_fingerprint TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL
+      )
+    ''');
+    await (db as dynamic).insert('chat_messages', {
+      'id': 'm1',
+      'peer_fingerprint': oldFp,
+      'direction': 'in',
+      'kind': 'text',
+      'body': 'hi',
+      'created_at_ms': 1,
+    });
+
+    await merging.upsert(Peer(
+      fingerprint: newFp,
+      name: '新名',
+      model: 'M',
+      pairedAt: 9000,
+      secret: '22' * 32,
+      stableIdHash: sid,
+      lastSeenAddress: '10.0.0.2:5244',
+    ));
+
+    expect(await merging.findByFingerprint(oldFp), isNull);
+    final merged = await merging.findByFingerprint(newFp);
+    expect(merged, isNotNull);
+    expect(merged!.name, '新名');
+    expect(merged.pairedAt, 1000); // 保留首次
+    expect(merged.stableIdHash, sid);
+    expect(await merging.getAll(), hasLength(1));
+    expect(supersededFrom, oldFp);
+    expect(supersededTo, newFp);
+
+    final chats = await (db as dynamic).query('chat_messages');
+    expect(chats, hasLength(1));
+    expect(chats.first['peer_fingerprint'], newFp);
   });
 
   group('迁移 v2（secret 列）', () {

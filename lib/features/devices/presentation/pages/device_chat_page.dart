@@ -51,7 +51,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(
-          onPressed: () => context.go(RoutePaths.deviceInteractFor(widget.peerId)),
+          onPressed: () => context.go(RoutePaths.devices),
         ),
         title: FutureBuilder<Peer?>(
           future: serviceLocator

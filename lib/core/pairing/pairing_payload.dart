@@ -14,6 +14,7 @@ class PairingPayload {
     required this.fingerprint,
     required this.ticket,
     required this.serverPublicKey,
+    this.stableIdHash,
   });
 
   static const supportedVersion = 4;
@@ -42,6 +43,9 @@ class PairingPayload {
   /// 被扫方 X25519 临时公钥（base64url），扫码方用来协商会话密钥。
   final String serverPublicKey;
 
+  /// 被扫方稳定物理线索哈希（可选；旧二维码可缺省）。
+  final String? stableIdHash;
+
   Map<String, Object?> toJson() => {
         'v': version,
         'host': host,
@@ -51,6 +55,8 @@ class PairingPayload {
         'fp': fingerprint,
         'ticket': ticket,
         'pk': serverPublicKey,
+        if (stableIdHash != null && stableIdHash!.isNotEmpty)
+          'sid': stableIdHash,
       };
 
   /// 编码为二维码字符串。
@@ -64,6 +70,7 @@ class PairingPayload {
       final json = jsonDecode(utf8.decode(
         base64Url.decode(raw.substring('NASPAIR4:'.length)),
       )) as Map<String, dynamic>;
+      final sid = json['sid'] as String?;
       final payload = PairingPayload(
         version: json['v'] as int,
         host: json['host'] as String,
@@ -73,6 +80,7 @@ class PairingPayload {
         fingerprint: json['fp'] as String,
         ticket: json['ticket'] as String,
         serverPublicKey: json['pk'] as String? ?? '',
+        stableIdHash: (sid != null && sid.isNotEmpty) ? sid : null,
       );
       if (payload.version != supportedVersion) return null;
       if (payload.serverPublicKey.isEmpty) return null;

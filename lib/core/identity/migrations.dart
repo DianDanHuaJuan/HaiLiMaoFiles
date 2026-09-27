@@ -7,7 +7,8 @@ import 'peer_repository.dart';
 ///
 /// v1：peers 表（阶段 1）。
 /// v2：peers.secret 列（局域网轻量认证：配对时交换的 Bearer 共享密钥，
-///     旧记录空串 = 需重新配对，零兼容原则）。后续 identity 新表在此追加递增版本。
+///     旧记录空串 = 需重新配对，零兼容原则）。
+/// v5：见 [identityStableIdMigration]（须排在 task v3 / chat v4 之后注册）。
 const identityMigrations = <SchemaMigration>[
   SchemaMigration(
     version: 1,
@@ -21,6 +22,13 @@ const identityMigrations = <SchemaMigration>[
   ),
 ];
 
+/// peers.stable_id_hash（重装认旧）；schema v5，注册顺序在 chat v4 之后。
+const identityStableIdMigration = SchemaMigration(
+  version: 5,
+  feature: 'identity',
+  up: _addPeerStableIdHash,
+);
+
 Future<void> _createPeers(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.createTable(db);
@@ -29,4 +37,9 @@ Future<void> _createPeers(Database db) async {
 Future<void> _addPeerSecret(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.addSecretColumn(db);
+}
+
+Future<void> _addPeerStableIdHash(Database db) async {
+  final repository = PeerRepository(db: () => db);
+  await repository.addStableIdHashColumn(db);
 }

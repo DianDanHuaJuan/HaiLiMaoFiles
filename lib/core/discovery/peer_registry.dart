@@ -13,6 +13,7 @@ class OnlinePeer {
     required this.model,
     required this.address,
     required this.lastSeenMillis,
+    this.nasService = false,
   });
 
   final String fingerprint;
@@ -24,13 +25,21 @@ class OnlinePeer {
 
   final int lastSeenMillis;
 
-  OnlinePeer copyWithSeen({required int millis, String? address}) =>
+  /// 对端是否开启 NAS 服务（announce / info caps）。
+  final bool nasService;
+
+  OnlinePeer copyWithSeen({
+    required int millis,
+    String? address,
+    bool? nasService,
+  }) =>
       OnlinePeer(
         fingerprint: fingerprint,
         name: name,
         model: model,
         address: address ?? this.address,
         lastSeenMillis: millis,
+        nasService: nasService ?? this.nasService,
       );
 }
 
@@ -85,13 +94,15 @@ class PeerRegistry {
       model: payload.model,
       address: address,
       lastSeenMillis: now,
+      nasService: payload.nas,
     );
     _online[payload.fingerprint] = next;
-    // 仅 lastSeen 刷新不推 UI；集合/地址/名称变化才 emit
+    // 仅 lastSeen 刷新不推 UI；集合/地址/名称/NAS 变化才 emit
     final meaningful = existing == null ||
         existing.address != next.address ||
         existing.name != next.name ||
-        existing.model != next.model;
+        existing.model != next.model ||
+        existing.nasService != next.nasService;
     if (existing == null) {
       AppLogger.log(
         'Discovery: peer online ${payload.name} '
@@ -110,13 +121,27 @@ class PeerRegistry {
     required String name,
     required String model,
     required String address,
+    bool? nasService,
   }) {
+    final existing = _online[fingerprint];
     _online[fingerprint] = OnlinePeer(
       fingerprint: fingerprint,
       name: name,
       model: model,
       address: address,
       lastSeenMillis: _now(),
+      nasService: nasService ?? existing?.nasService ?? false,
+    );
+    _emit();
+  }
+
+  /// 由 /api/v1/info caps 回写 NAS 能力（不改地址）。
+  void markNasService(String fingerprint, bool enabled) {
+    final existing = _online[fingerprint];
+    if (existing == null || existing.nasService == enabled) return;
+    _online[fingerprint] = existing.copyWithSeen(
+      millis: existing.lastSeenMillis,
+      nasService: enabled,
     );
     _emit();
   }
