@@ -41,7 +41,7 @@ class _DeviceFilesPageState extends State<DeviceFilesPage> {
           const SizedBox(height: 6),
           Text(
             widget.isSelf
-                ? '浏览本机 Documents/铥棒共享'
+                ? '浏览本机 Download/diubangfiles'
                 : '浏览对方共享目录（只读预览 + 下载）',
             style: Theme.of(context).textTheme.bodySmall,
           ),

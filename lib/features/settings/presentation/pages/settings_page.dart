@@ -157,7 +157,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '接收文件只写入当前共享根；不自动切换磁盘。更换位置（含 OTG/SAF）将在后续接入。',
+                '接收文件只写入当前共享根；不自动切换磁盘。默认 Download/diubangfiles；更换位置（含 OTG/SAF）将在后续接入。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 16),

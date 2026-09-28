@@ -130,18 +130,20 @@ class StorageRootStore {
     }
   }
 
-  /// 解析默认写目录：优先公共 `Documents/铥棒共享`，否则应用文档目录同名文件夹。
+  /// 解析默认写目录：优先公共 `Download/diubangfiles`，否则应用文档目录同名文件夹。
   Future<StorageRoot> _createDefaultRoot() async {
     final dir = await resolveDefaultShareDirectory();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final isPublicDocs = dir.path.replaceAll('\\', '/').contains('/Documents/');
+    final normalized = dir.path.replaceAll('\\', '/');
+    final isPublicDownload = normalized.contains('/Download/') ||
+        normalized.contains('/Downloads/');
     return StorageRoot(
       id: 'default_$now',
       kind: StorageRootKind.path,
       uriOrPath: dir.path,
-      displayName: isPublicDocs
+      displayName: isPublicDownload
           ? StorageConstants.displayPathLabel
-          : '应用文档/${StorageConstants.folderName}',
+          : 'app/${StorageConstants.folderName}',
       addedAtMs: now,
     );
   }
@@ -149,10 +151,10 @@ class StorageRootStore {
 
 /// 解析默认可写共享目录（供测试注入旁路）。
 Future<Directory> resolveDefaultShareDirectory({
-  Future<Directory?> Function()? tryPublicDocuments,
+  Future<Directory?> Function()? tryPublicDownload,
   Future<Directory> Function()? appDocuments,
 }) async {
-  final publicProbe = tryPublicDocuments ?? _tryPublicDocumentsDir;
+  final publicProbe = tryPublicDownload ?? _tryPublicDownloadDir;
   final appDocsFn = appDocuments ?? getApplicationDocumentsDirectory;
 
   final public = await publicProbe();
@@ -165,7 +167,7 @@ Future<Directory> resolveDefaultShareDirectory({
       return public;
     } catch (e) {
       AppLogger.log(
-        'public Documents not writable, fallback app docs: $e',
+        'public Download not writable, fallback app docs: $e',
         scope: 'storage',
       );
     }
@@ -177,15 +179,15 @@ Future<Directory> resolveDefaultShareDirectory({
   return dir;
 }
 
-Future<Directory?> _tryPublicDocumentsDir() async {
+Future<Directory?> _tryPublicDownloadDir() async {
   if (!Platform.isAndroid) {
-    // 桌面/测试：用应用文档模拟，避免依赖系统公共 Documents。
+    // 桌面/测试：用应用文档模拟，避免依赖系统公共 Download。
     return null;
   }
   try {
-    // 常见主存储公共 Documents；不可写则上层回退。
+    // 公共 Download（与 LocalSend / 官方非媒体落盘建议一致）；不可写则上层回退。
     final candidate = Directory(
-      p.join('/storage/emulated/0', 'Documents', StorageConstants.folderName),
+      p.join('/storage/emulated/0', 'Download', StorageConstants.folderName),
     );
     return candidate;
   } catch (_) {

@@ -118,7 +118,7 @@ void main() {
     });
 
     final dir = await resolveDefaultShareDirectory(
-      tryPublicDocuments: () async => null,
+      tryPublicDownload: () async => null,
       appDocuments: () async => appDocs,
     );
     expect(dir.path, p.join(appDocs.path, StorageConstants.folderName));

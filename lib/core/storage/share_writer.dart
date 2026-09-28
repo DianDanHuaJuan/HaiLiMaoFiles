@@ -49,7 +49,7 @@ class ShareWriter {
     if (root.kind != StorageRootKind.path) {
       throw const AppException(
         code: 'storage_kind_unsupported',
-        message: '当前共享位置类型暂不支持写入，请改回本机 Documents',
+        message: '当前共享位置类型暂不支持写入，请改回本机 Download',
       );
     }
 
