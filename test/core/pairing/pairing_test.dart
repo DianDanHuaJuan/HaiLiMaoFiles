@@ -157,7 +157,7 @@ void main() {
               stableIdHash: 'sid-host',
             ),
         localAddress: () => '192.168.1.10',
-        port: 5244,
+        port: () => 5244,
       );
 
       final client = PairingClientService(peerRepository: clientRepo);
@@ -211,7 +211,7 @@ void main() {
               stableIdHash: 'sid-host',
             ),
         localAddress: () => '192.168.1.10',
-        port: 5244,
+        port: () => 5244,
       );
 
       // 手工构造无 listenPort 的密封包
@@ -255,7 +255,7 @@ void main() {
               stableIdHash: 'sid-host',
             ),
         localAddress: () => '192.168.1.10',
-        port: 5244,
+        port: () => 5244,
       );
       final client = PairingClientService(peerRepository: clientRepo);
 
@@ -293,7 +293,7 @@ void main() {
               stableIdHash: 'sid-host',
             ),
         localAddress: () => '192.168.1.10',
-        port: 5244,
+        port: () => 5244,
       );
       final client = PairingClientService(peerRepository: clientRepo);
 
@@ -350,7 +350,7 @@ void main() {
               stableIdHash: 'sid-host',
             ),
         localAddress: () => '192.168.1.10',
-        port: 5244,
+        port: () => 5244,
       );
       final client =
           PairingClientService(peerRepository: _FakePeerRepository(store, 'client'));

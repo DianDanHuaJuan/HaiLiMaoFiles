@@ -33,7 +33,7 @@ void main() {
             stableIdHash: 'sid-host',
           ),
       localAddress: () => '127.0.0.1',
-      port: 0,
+      port: () => 0,
     );
 
     final router = Router()

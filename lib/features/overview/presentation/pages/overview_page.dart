@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -17,6 +18,7 @@ import '../../../../core/identity/peer.dart';
 import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../devices/presentation/peer_landing.dart';
+import '../../../nas/presentation/cubits/nas_control_cubit.dart';
 
 /// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 白底已连接列表。
 class OverviewPage extends StatefulWidget {
@@ -294,97 +296,89 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
 }
 
 /// NAS 胶囊：状态局限本组件，不触发身份/环区重建。
-class _NasServiceChip extends StatefulWidget {
+class _NasServiceChip extends StatelessWidget {
   const _NasServiceChip();
 
-  @override
-  State<_NasServiceChip> createState() => _NasServiceChipState();
-}
-
-class _NasServiceChipState extends State<_NasServiceChip> {
-  late bool _nasEnabled;
-
-  @override
-  void initState() {
-    super.initState();
-    _nasEnabled = serviceLocator.isNasServiceEnabled;
+  Future<void> _setEnabled(
+    BuildContext context,
+    NasControlCubit cubit,
+    bool value,
+  ) async {
+    if (value && cubit.state.needsFirstConfirm) {
+      final ok = await AppDialog.confirm(
+        context,
+        title: '开启 NAS 文件共享？',
+        message:
+            '开启后，已配对设备可浏览并下载本机共享目录（默认 Download/diubangfiles）。'
+            '聊天互传不受影响；可随时关闭。',
+        okLabel: '开启',
+      );
+      if (!ok) return;
+      await cubit.ackFirstConfirm();
+    }
+    await cubit.setEnabled(value);
   }
 
-  Future<void> _setEnabled(bool value) async {
-    setState(() => _nasEnabled = value);
-    await serviceLocator.setNasServiceEnabled(value);
-  }
-
-  Future<void> _showNasDetailSheet() {
+  Future<void> _showNasDetailSheet(BuildContext context) {
+    final cubit = serviceLocator.nasControlCubit();
     return AppSheet.show<void>(
       context: context,
-      heightFactor: 0.30,
+      heightFactor: 0.55,
       builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return AppSheetBody(
-              title: 'NAS 服务',
-              subtitle: '开启后对端配对/进入时落地文件预览页',
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: Material(
-                  color: const Color(0xFFF5F4F1),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.dns_outlined,
-                          size: 22,
-                          color: Color(0xFF3D8A5A),
+        return BlocProvider.value(
+          value: cubit,
+          child: BlocBuilder<NasControlCubit, NasControlState>(
+            builder: (context, state) {
+              return AppSheetBody(
+                title: 'NAS 服务',
+                subtitle: '开关 · 端口 · 配对密码（即时生效）',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Material(
+                      color: const Color(0xFFF5F4F1),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                const TextSpan(
-                                  text: '启用 NAS',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF1A1918),
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: _nasEnabled ? '  · 已开启' : '  · 已关闭',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: Color(0xFF8B867C),
-                                  ),
-                                ),
-                              ],
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.dns_outlined,
+                              size: 22,
+                              color: Color(0xFF3D8A5A),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                state.enabled ? '启用 NAS · 已开启' : '启用 NAS · 已关闭',
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1A1918),
+                                ),
+                              ),
+                            ),
+                            Switch.adaptive(
+                              value: state.enabled,
+                              onChanged: (value) =>
+                                  _setEnabled(context, cubit, value),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Switch.adaptive(
-                          value: _nasEnabled,
-                          onChanged: (value) async {
-                            setSheetState(() => _nasEnabled = value);
-                            await _setEnabled(value);
-                          },
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    const _NasPortRow(),
+                    const SizedBox(height: 12),
+                    const _NasPasswordRow(),
+                  ],
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -392,10 +386,178 @@ class _NasServiceChipState extends State<_NasServiceChip> {
 
   @override
   Widget build(BuildContext context) {
-    return _ActionChip(
-      icon: Icons.dns_outlined,
-      label: _nasEnabled ? 'NAS 服务 · 开' : 'NAS 服务 · 关',
-      onTap: _showNasDetailSheet,
+    return BlocProvider.value(
+      value: serviceLocator.nasControlCubit(),
+      child: BlocBuilder<NasControlCubit, NasControlState>(
+        builder: (context, state) {
+          return _ActionChip(
+            icon: Icons.dns_outlined,
+            label: state.enabled ? 'NAS 服务 · 开' : 'NAS 服务 · 关',
+            onTap: () => _showNasDetailSheet(context),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _NasPortRow extends StatefulWidget {
+  const _NasPortRow();
+
+  @override
+  State<_NasPortRow> createState() => _NasPortRowState();
+}
+
+class _NasPortRowState extends State<_NasPortRow> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller =
+        TextEditingController(text: '${serviceLocator.hostPort}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _apply() async {
+    final port = int.tryParse(_controller.text.trim());
+    if (port == null || port < 1024 || port > 65535) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('端口需在 1024–65535')),
+      );
+      return;
+    }
+    try {
+      await serviceLocator.setHostPort(port);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('端口已改为 $port')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('改端口失败: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF5F4F1),
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            const Icon(Icons.lan_outlined, size: 22, color: Color(0xFF3D8A5A)),
+            const SizedBox(width: 12),
+            const Text('端口', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+              ),
+            ),
+            TextButton(onPressed: _apply, child: const Text('应用')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NasPasswordRow extends StatefulWidget {
+  const _NasPasswordRow();
+
+  @override
+  State<_NasPasswordRow> createState() => _NasPasswordRowState();
+}
+
+class _NasPasswordRowState extends State<_NasPasswordRow> {
+  String _password = '····';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final host = await serviceLocator.pairingHostService();
+    final pwd = await host.pairingPassword();
+    if (mounted) setState(() => _password = pwd);
+  }
+
+  Future<void> _regenerate() async {
+    final ok = await AppDialog.confirm(
+      context,
+      title: '重新生成配对密码？',
+      message: '旧密码立即失效，需用新密码完成未完成的配对。',
+      okLabel: '重新生成',
+    );
+    if (!ok) return;
+    final host = await serviceLocator.pairingHostService();
+    final pwd = await host.regeneratePairingPassword();
+    if (mounted) setState(() => _password = pwd);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFFF5F4F1),
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        child: Row(
+          children: [
+            const Icon(Icons.password_outlined,
+                size: 22, color: Color(0xFF3D8A5A)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('配对密码',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(
+                    _password,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: '复制',
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _password));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已复制配对密码')),
+                );
+              },
+              icon: const Icon(Icons.copy_outlined, size: 20),
+            ),
+            TextButton(onPressed: _regenerate, child: const Text('重生')),
+          ],
+        ),
+      ),
     );
   }
 }

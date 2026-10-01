@@ -70,8 +70,6 @@ void main() {
     // 点击本机行 → /devices/self/files
     await tester.tap(find.text('未知设备').last);
     await tester.pumpAndSettle();
-    expect(find.text('我的空间'), findsOneWidget);
-    expect(find.text('文件浏览建设中'), findsOneWidget);
-    expect(find.text('阶段 4 接入四分类与缩略图'), findsOneWidget);
+    expect(find.text('本机文件'), findsOneWidget);
   });
 }

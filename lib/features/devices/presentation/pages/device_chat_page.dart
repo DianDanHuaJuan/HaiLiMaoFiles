@@ -145,7 +145,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                     IconButton(
                       tooltip: '发送文件',
                       onPressed: () =>
-                          context.read<DeviceChatCubit>().pickAndSendFiles(),
+                          context.read<DeviceChatCubit>().pickAndSendFiles(context),
                       icon: const Icon(Icons.attach_file),
                     ),
                     Expanded(

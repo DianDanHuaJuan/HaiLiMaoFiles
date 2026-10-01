@@ -1,0 +1,296 @@
+import 'dart:convert';
+
+import 'package:path/path.dart' as p;
+import 'package:shelf/shelf.dart';
+
+import '../../../../../core/auth/peer_fingerprint_middleware.dart';
+import '../../../../../core/identity/peer.dart';
+import '../../../../../core/storage/media_library_service.dart';
+import '../../../../../core/storage/share_reader.dart';
+import '../../share_path_resolver.dart';
+import '../services/thumbnail_service.dart';
+
+/// GET /api/v1/thumbnail?rootId=&name=&max=256
+class ThumbnailHandler {
+  static const path = '/api/v1/thumbnail';
+
+  ThumbnailHandler({
+    required this.resolver,
+    required this.thumbnails,
+    required this.mediaLibrary,
+  });
+
+  final SharePathResolver resolver;
+  final ThumbnailService thumbnails;
+  final MediaLibraryService mediaLibrary;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        var rootId = request.url.queryParameters['rootId'] ?? '';
+        final name = request.url.queryParameters['name'] ?? '';
+        final max =
+            int.tryParse(request.url.queryParameters['max'] ?? '') ?? 256;
+        if (rootId.isEmpty || name.isEmpty) {
+          return Response.badRequest(body: 'rootId and name required');
+        }
+        if (rootId == 'fs') {
+          rootId = (await resolver.currentRoot()).id;
+        }
+        if (rootId == MediaLibraryService.rootId) {
+          final asset = await mediaLibrary.findByRelativePath(name);
+          if (asset == null) return Response.notFound('file not found');
+          final bytes = await mediaLibrary.thumbnailFor(
+            asset,
+            maxPx: max.clamp(32, 512),
+          );
+          if (bytes == null) return Response.notFound('no thumbnail');
+          return Response.ok(
+            bytes,
+            headers: {
+              'content-type': 'image/jpeg',
+              'content-length': '${bytes.length}',
+              'cache-control': 'private, max-age=3600',
+            },
+          );
+        }
+        final file =
+            await resolver.resolveFile(rootId: rootId, relativePath: name);
+        if (file == null || !await file.exists()) {
+          return Response.notFound('file not found');
+        }
+        final bytes =
+            await thumbnails.thumbnailFor(file, maxPx: max.clamp(32, 512));
+        if (bytes == null) return Response.notFound('no thumbnail');
+        return Response.ok(
+          bytes,
+          headers: {
+            'content-type': 'image/jpeg',
+            'content-length': '${bytes.length}',
+            'cache-control': 'private, max-age=3600',
+          },
+        );
+      };
+}
+
+/// POST /api/v1/thumbnails/batch
+class BatchThumbnailHandler {
+  static const path = '/api/v1/thumbnails/batch';
+
+  BatchThumbnailHandler({
+    required this.resolver,
+    required this.thumbnails,
+    required this.mediaLibrary,
+  });
+
+  final SharePathResolver resolver;
+  final ThumbnailService thumbnails;
+  final MediaLibraryService mediaLibrary;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        Map<String, dynamic> body;
+        try {
+          body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+        } catch (_) {
+          return Response.badRequest(body: 'invalid json');
+        }
+        final max = (body['max'] as num?)?.toInt() ?? 128;
+        final items = body['items'] as List<dynamic>? ?? const [];
+        final out = <Map<String, dynamic>>[];
+        const limit = 4;
+        for (var i = 0; i < items.length; i += limit) {
+          final slice = items.skip(i).take(limit).toList();
+          final chunk = await Future.wait(slice.map((rawItem) async {
+            final m = Map<String, dynamic>.from(rawItem as Map);
+            var rootId = m['rootId'] as String? ?? '';
+            final name = m['name'] as String? ?? '';
+            if (rootId.isEmpty || name.isEmpty) {
+              return {'rootId': rootId, 'name': name, 'ok': false};
+            }
+            if (rootId == 'fs') {
+              rootId = (await resolver.currentRoot()).id;
+            }
+            if (rootId == MediaLibraryService.rootId) {
+              final asset = await mediaLibrary.findByRelativePath(name);
+              if (asset == null) {
+                return {'rootId': rootId, 'name': name, 'ok': false};
+              }
+              final bytes = await mediaLibrary.thumbnailFor(
+                asset,
+                maxPx: max.clamp(32, 512),
+              );
+              if (bytes == null) {
+                return {'rootId': rootId, 'name': name, 'ok': false};
+              }
+              return {
+                'rootId': rootId,
+                'name': name,
+                'ok': true,
+                'jpegBase64': base64Encode(bytes),
+              };
+            }
+            final file =
+                await resolver.resolveFile(rootId: rootId, relativePath: name);
+            if (file == null || !await file.exists()) {
+              return {'rootId': rootId, 'name': name, 'ok': false};
+            }
+            final bytes = await thumbnails.thumbnailFor(
+              file,
+              maxPx: max.clamp(32, 512),
+            );
+            if (bytes == null) {
+              return {'rootId': rootId, 'name': name, 'ok': false};
+            }
+            return {
+              'rootId': rootId,
+              'name': name,
+              'ok': true,
+              'jpegBase64': base64Encode(bytes),
+            };
+          }));
+          out.addAll(chunk);
+        }
+        return Response.ok(
+          jsonEncode({'items': out}),
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      };
+}
+
+/// POST /api/v1/files/batch-delete
+class BatchDeleteHandler {
+  static const path = '/api/v1/files/batch-delete';
+
+  BatchDeleteHandler({required this.shareReader});
+
+  final ShareReader shareReader;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        Map<String, dynamic> body;
+        try {
+          body =
+              jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+        } catch (_) {
+          return Response.badRequest(body: 'invalid json');
+        }
+        final items = body['items'] as List<dynamic>? ?? const [];
+        var deleted = 0;
+        final errors = <String>[];
+        for (final rawItem in items) {
+          final m = Map<String, dynamic>.from(rawItem as Map);
+          final rootId = m['rootId'] as String? ?? '';
+          final rel = ((m['relativePath'] as String?) ??
+                  (m['name'] as String?) ??
+                  '')
+              .replaceAll('\\', '/');
+          if (rootId.isEmpty || rel.isEmpty) {
+            errors.add('$rootId/$rel: bad args');
+            continue;
+          }
+          try {
+            final ok = await shareReader.deleteEntry(
+              rootId: rootId,
+              relativePath: rel,
+            );
+            if (ok) {
+              deleted++;
+            } else {
+              errors.add('$rootId/$rel: missing or denied');
+            }
+          } catch (e) {
+            errors.add('$rootId/$rel: $e');
+          }
+        }
+        return Response.ok(
+          jsonEncode({'deleted': deleted, 'errors': errors}),
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      };
+}
+
+/// GET /api/v1/device/profile
+class DeviceProfileHandler {
+  static const path = '/api/v1/device/profile';
+
+  DeviceProfileHandler({
+    required this.identityFingerprint,
+    required this.deviceName,
+    required this.model,
+    required this.nasEnabled,
+    required this.shareDisplayName,
+  });
+
+  final Future<String> Function() identityFingerprint;
+  final Future<String> Function() deviceName;
+  final Future<String> Function() model;
+  final bool Function() nasEnabled;
+  final Future<String> Function() shareDisplayName;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        return Response.ok(
+          jsonEncode({
+            'fingerprint': await identityFingerprint(),
+            'name': await deviceName(),
+            'model': await model(),
+            'nas': nasEnabled(),
+            'shareRoot': await shareDisplayName(),
+          }),
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      };
+}
+
+/// PUT /api/v1/files/upload?name= —— 写入当前共享根（REST 上传）。
+class FileUploadHandler {
+  static const path = '/api/v1/files/upload';
+
+  FileUploadHandler({
+    required this.resolver,
+    required this.writeBytes,
+  });
+
+  final SharePathResolver resolver;
+  final Future<({String fileName, String rootId})> Function({
+    required String preferredFileName,
+    required List<int> bytes,
+  }) writeBytes;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        final name = request.url.queryParameters['name'] ?? '';
+        if (name.isEmpty || SharePathResolver.isUnsafeName(name) || name.contains('/')) {
+          return Response.badRequest(body: 'name required');
+        }
+        final bytes = await request.read().fold<List<int>>(
+          <int>[],
+          (prev, chunk) => prev..addAll(chunk),
+        );
+        try {
+          final result = await writeBytes(
+            preferredFileName: p.basename(name),
+            bytes: bytes,
+          );
+          return Response.ok(
+            jsonEncode({
+              'ok': true,
+              'name': result.fileName,
+              'rootId': result.rootId,
+            }),
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        } catch (e) {
+          return Response(
+            507,
+            body: '$e',
+            headers: {'content-type': 'text/plain; charset=utf-8'},
+          );
+        }
+      };
+}

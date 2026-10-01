@@ -165,7 +165,9 @@ class PairingHostService {
 
   /// 本机局域网地址（每次展码读取，支持换网 / 用户改选网卡）。
   final String Function() localAddress;
-  final int port;
+
+  /// 监听端口（每次展码读取，支持概览改端口即时生效）。
+  final int Function() port;
 
   /// enroll 落表后钩子（刷新 UI / 暂态在线 / 探活）。
   final Future<void> Function(Peer peer)? onPeerWritten;
@@ -184,7 +186,7 @@ class PairingHostService {
     return PairingPayload(
       version: PairingPayload.supportedVersion,
       host: localAddress(),
-      port: port,
+      port: port(),
       deviceName: self.name,
       model: self.model,
       fingerprint: self.fingerprint,
@@ -196,6 +198,9 @@ class PairingHostService {
 
   /// 当前配对密码（概览展示）。
   Future<String> pairingPassword() => _passwordService.password();
+
+  /// 重新生成配对密码（概览 / NAS 下拉即时生效）。
+  Future<String> regeneratePairingPassword() => _passwordService.regenerate();
 
   /// 密码校验（pair_password_endpoint 用，含限速）。
   Future<bool> verifyPassword(String candidate) =>

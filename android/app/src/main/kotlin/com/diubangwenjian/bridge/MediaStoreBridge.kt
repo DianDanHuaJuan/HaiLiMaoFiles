@@ -1,0 +1,188 @@
+package com.diubangwenjian.bridge
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.util.Size
+import com.diubangwenjian.WenJianApplication
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
+
+/// MediaStore 图库桥：扁平列举图/视频 + 按 contentUri 读字节/缩略图。
+object MediaStoreBridge {
+    private const val CHANNEL = "com.diubangwenjian/mediastore"
+
+    fun register(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "queryImages" -> {
+                        result.success(
+                            queryMediaFiles(
+                                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                "image",
+                            ),
+                        )
+                    }
+                    "queryVideos" -> {
+                        result.success(
+                            queryMediaFiles(
+                                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                                "video",
+                            ),
+                        )
+                    }
+                    "readMediaFile" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        val rangeStart = call.argument<Number>("rangeStart")?.toLong()
+                        val rangeEnd = call.argument<Number>("rangeEnd")?.toLong()
+                        result.success(readMediaFile(uri, rangeStart, rangeEnd))
+                    }
+                    "loadThumbnailFromUri" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        val maxPx = call.argument<Int>("maxPx") ?: 256
+                        try {
+                            result.success(loadThumbnailFromUri(uri, maxPx))
+                        } catch (e: Exception) {
+                            result.error("thumb_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun appContext(): Context =
+        WenJianApplication.appContext
+            ?: throw IllegalStateException("app context missing")
+
+    private fun queryMediaFiles(contentUri: Uri, type: String): List<Map<String, Any?>> {
+        val results = mutableListOf<Map<String, Any?>>()
+        val excludePrefix = "/storage/emulated/0/Download/diubangfiles/"
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATA,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
+        )
+        val selection = "${MediaStore.MediaColumns.DATA} NOT LIKE ?"
+        val selectionArgs = arrayOf("$excludePrefix%")
+        var cursor: android.database.Cursor? = null
+        try {
+            cursor = appContext().contentResolver.query(
+                contentUri,
+                projection,
+                selection,
+                selectionArgs,
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
+            )
+            cursor?.let {
+                val idColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val dataColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATA)
+                val sizeColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                val mimeColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+                val dateColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+                val bucketColumn =
+                    it.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                while (it.moveToNext()) {
+                    val id = it.getLong(idColumn)
+                    val data = it.getString(dataColumn) ?: ""
+                    val contentUriString =
+                        Uri.withAppendedPath(contentUri, id.toString()).toString()
+                    results.add(
+                        mapOf(
+                            "id" to id.toString(),
+                            "contentUri" to contentUriString,
+                            "displayName" to (it.getString(nameColumn) ?: ""),
+                            "absolutePath" to data,
+                            "size" to it.getLong(sizeColumn),
+                            "mimeType" to (it.getString(mimeColumn) ?: ""),
+                            "dateModified" to it.getLong(dateColumn) * 1000,
+                            "mediaType" to type,
+                            "bucketDisplayName" to (it.getString(bucketColumn) ?: ""),
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            cursor?.close()
+        }
+        return results
+    }
+
+    private fun readMediaFile(
+        uriString: String,
+        rangeStart: Long?,
+        rangeEnd: Long?,
+    ): Map<String, Any?> {
+        return try {
+            val uri = Uri.parse(uriString)
+            val pfd: ParcelFileDescriptor? =
+                appContext().contentResolver.openFileDescriptor(uri, "r")
+            pfd?.use {
+                val totalSize = it.statSize
+                val bytes: ByteArray =
+                    if (rangeStart != null && rangeEnd != null) {
+                        FileInputStream(it.fileDescriptor).use { input ->
+                            input.channel.position(rangeStart)
+                            val expected =
+                                (rangeEnd - rangeStart + 1).coerceAtLeast(0).toInt()
+                            val buf = ByteArray(expected)
+                            var offset = 0
+                            while (offset < expected) {
+                                val n = input.read(buf, offset, expected - offset)
+                                if (n <= 0) break
+                                offset += n
+                            }
+                            if (offset < buf.size) buf.copyOf(offset) else buf
+                        }
+                    } else {
+                        FileInputStream(it.fileDescriptor).use { input ->
+                            input.readBytes()
+                        }
+                    }
+                mapOf("bytes" to bytes.toList(), "totalSize" to totalSize)
+            } ?: mapOf("bytes" to emptyList<Byte>(), "totalSize" to 0)
+        } catch (_: Exception) {
+            mapOf("bytes" to emptyList<Byte>(), "totalSize" to 0)
+        }
+    }
+
+    private fun loadThumbnailFromUri(uriString: String, maxPx: Int): ByteArray? {
+        val uri = Uri.parse(uriString)
+        val bitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appContext().contentResolver.loadThumbnail(uri, Size(maxPx, maxPx), null)
+        } else {
+            val mime = appContext().contentResolver.getType(uri)?.lowercase().orEmpty()
+            if (mime.startsWith("video/")) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(appContext(), uri)
+                    retriever.frameAtTime
+                } finally {
+                    retriever.release()
+                }
+            } else {
+                appContext().contentResolver.openInputStream(uri)?.use { stream ->
+                    android.graphics.BitmapFactory.decodeStream(stream)
+                }
+            }
+        }
+        if (bitmap == null) return null
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+}

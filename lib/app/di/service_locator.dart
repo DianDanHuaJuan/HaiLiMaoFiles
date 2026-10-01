@@ -7,6 +7,9 @@ import '../../core/auth/peer_fingerprint_middleware.dart';
 import '../../core/common/app_logger.dart';
 import '../../core/common/key_value_store.dart';
 import '../../core/database/app_database.dart';
+import '../../core/device/device_file_service.dart';
+import '../../core/device/local_pick_facade.dart';
+import '../../core/device/permission_service.dart';
 import '../../core/device/local_basics.dart';
 import '../../core/discovery/discovery_service.dart';
 import '../../core/storage/local_system_stats.dart';
@@ -14,6 +17,7 @@ import '../../core/discovery/paired_peer_probe.dart';
 import '../../core/discovery/peer_registry.dart';
 import '../../core/discovery/platform_multicast_lock.dart';
 import '../../core/host/http_host_service.dart';
+import '../../core/host/nas_route_guard.dart';
 import '../../core/identity/device_identity_service.dart';
 import '../../core/identity/identity_key_store.dart';
 import '../../core/identity/migrations.dart' as identity;
@@ -28,16 +32,32 @@ import '../../core/pairing/pairing_services.dart';
 import '../../core/realtime/realtime_connection_registry.dart';
 import '../../core/realtime/realtime_hub.dart';
 import '../../core/realtime/realtime_session_service.dart';
+import '../../core/storage/media_library_service.dart';
 import '../../core/storage/share_reader.dart';
 import '../../core/storage/share_writer.dart';
 import '../../core/storage/storage_root_store.dart';
 import '../../core/task/transfer_task_store.dart';
+import '../../core/transfer/nas_transfer_service.dart';
 import '../../features/devices/application/offer_accept_service.dart';
 import '../../features/devices/data/datasources/chat_local_data_source.dart';
 import '../../features/devices/data/host_endpoints/pairing_endpoint.dart';
 import '../../features/devices/data/host_endpoints/ping_endpoint.dart';
 import '../../features/devices/data/host_endpoints/transfer_endpoints.dart';
 import '../../features/devices/data/repositories/chat_repository.dart';
+import '../../features/nas/application/nas_service_switch.dart';
+import '../../features/nas/application/start_nas_service_use_case.dart';
+import '../../features/nas/application/stop_nas_service_use_case.dart';
+import '../../features/nas/data/api/handlers/dashboard_handlers.dart';
+import '../../features/nas/data/api/handlers/file_list_handler.dart';
+import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
+import '../../features/nas/data/api/services/dashboard_payload_builder.dart';
+import '../../features/nas/data/api/services/thumbnail_service.dart';
+import '../../features/nas/data/api/services/video_hls_session_service.dart';
+import '../../features/nas/data/backup/backup_catalog_service.dart';
+import '../../features/nas/data/share_path_resolver.dart';
+import '../../features/nas/data/webdav/handlers/propfind_handler.dart';
+import '../../features/nas/presentation/cubits/nas_control_cubit.dart';
+import '../../core/storage/storage_constants.dart';
 
 /// Central dependency registry (core services register first).
 /// 阶段 1：数据库 + TLS 身份 + peer 表 + 配对（扫码/密码）+ 最小宿主。
@@ -86,6 +106,14 @@ class ServiceLocator {
   StorageRootStore? _storageRootStore;
   ShareWriter? _shareWriter;
   ShareReader? _shareReader;
+  MediaLibraryService? _mediaLibraryService;
+  NasServiceSwitch? _nasServiceSwitch;
+  NasControlCubit? _nasControlCubit;
+  SharePathResolver? _sharePathResolver;
+  ThumbnailService? _thumbnailService;
+  DashboardPayloadBuilder? _dashboardBuilder;
+  BackupCatalogService? _backupCatalog;
+  bool _nasStackMounted = false;
   Future<TransferTaskStore>? _transferTaskStoreFuture;
   Future<ChatRepository>? _chatRepositoryFuture;
   RealtimeConnectionRegistry? _realtimeRegistry;
@@ -94,6 +122,10 @@ class ServiceLocator {
   Future<OfferAcceptService>? _offerAcceptFuture;
   OfferAcceptService? _offerAcceptService;
   LocalBasics? _localBasics;
+  PermissionService? _permissionService;
+  DeviceFileService? _deviceFileService;
+  LocalPickFacade? _localPickFacade;
+  NasTransferService? _nasTransferService;
   Timer? _sweepTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
 
@@ -102,7 +134,6 @@ class ServiceLocator {
   Future<String>? _addressFuture;
 
   static const _kPreferredIpv4 = 'network.preferred_ipv4';
-  static const _kNasServiceEnabled = 'nas.service_enabled';
 
   /// 本机局域网 IP（概览多网卡选择 / 换网刷新后通知 UI）。
   final ValueNotifier<String> hostAddressListenable = ValueNotifier('0.0.0.0');
@@ -112,7 +143,7 @@ class ServiceLocator {
     required int hostPort,
   }) async {
     _keyValueStore = keyValueStore;
-    _hostPort = hostPort;
+    _hostPort = keyValueStore.getInt(_kHostPort) ?? hostPort;
     // 地址探测放到 runDeferredStartup（首帧后），不挡 DI
     _localBasics ??= LocalBasics(
       refreshAddress: refreshLocalAddress,
@@ -152,6 +183,54 @@ class ServiceLocator {
   KeyValueStore get keyValueStore => _keyValueStore!;
 
   int get hostPort => _hostPort;
+
+  static const _kHostPort = 'host.listen_port';
+
+  /// 修改监听端口并重启宿主（即时生效；announce 同步新端口）。
+  Future<void> setHostPort(int port) async {
+    if (port < 1024 || port > 65535) {
+      throw ArgumentError('port out of range');
+    }
+    if (port == _hostPort) return;
+    await _keyValueStore?.setInt(_kHostPort, port);
+    _hostPort = port;
+
+    final old = _hostService;
+    _hostService = null;
+    _hostServiceFuture = null;
+    // 路由表可复用；仅重建监听
+    final router = _hostRouter;
+    if (old != null) {
+      await old.stop();
+    }
+    if (router != null) {
+      final host = HttpHostService(
+        port: _hostPort,
+        securityContext: deviceIdentityService.serverSecurityContext(),
+        publicRoutes: router,
+        middlewares: [
+          peerFingerprintMiddleware(
+            peerLookup: (fingerprint) async =>
+                (await peerRepository()).findByFingerprint(fingerprint),
+            exemptPaths: {
+              PairingEndpoint.path,
+              PairPasswordEndpoint.path,
+            },
+          ),
+          nasRouteGuard(isEnabled: () => isNasServiceEnabled),
+        ],
+      );
+      _hostService = host;
+      _hostServiceFuture = Future.value(host);
+      await host.start();
+    }
+    discoveryService().announceNow();
+    AppLogger.log(
+      'host port changed',
+      scope: 'host',
+      details: {'port': _hostPort},
+    );
+  }
 
   /// 同步缓存地址（探测未完成时为回退值；概览展示按需用 [resolvedAddress]）。
   String get hostAddress => _hostAddress ?? hostAddressListenable.value;
@@ -226,12 +305,36 @@ class ServiceLocator {
     return _shareReader ??= ShareReader(rootStore: storageRootStore());
   }
 
+  MediaLibraryService mediaLibraryService() =>
+      _mediaLibraryService ??= MediaLibraryService();
+
+  PermissionService permissionService() =>
+      _permissionService ??= PermissionService();
+
+  DeviceFileService deviceFileService() =>
+      _deviceFileService ??= DeviceFileService();
+
+  /// 本地选文件门面（相册 + 任意文件 path）。
+  LocalPickFacade localPickFacade() => _localPickFacade ??= LocalPickFacade(
+        deviceFiles: deviceFileService(),
+        permissions: permissionService(),
+      );
+
   /// 传输任务表。
   Future<TransferTaskStore> transferTaskStore() {
     return _transferTaskStoreFuture ??= () async {
       final sqlite = await this.sqlite();
       return TransferTaskStore(db: () => sqlite);
     }();
+  }
+
+  /// NAS 上传/下载编排。
+  NasTransferService nasTransferService() {
+    return _nasTransferService ??= NasTransferService(
+      tasks: transferTaskStore,
+      api: peerApiClient(),
+      writer: shareWriter(),
+    );
   }
 
   Future<ChatRepository> chatRepository() {
@@ -356,7 +459,7 @@ class ServiceLocator {
           );
         },
         localAddress: () => hostAddress,
-        port: hostPort,
+        port: () => hostPort,
         onPeerWritten: (peer) => onPairingSettled(peer),
       );
     }();
@@ -424,6 +527,7 @@ class ServiceLocator {
       );
 
       _hostRouter = router;
+      _mountNasStack(router);
       final host = HttpHostService(
         port: hostPort,
         securityContext: deviceIdentityService.serverSecurityContext(),
@@ -437,12 +541,143 @@ class ServiceLocator {
               PairPasswordEndpoint.path,
             },
           ),
+          nasRouteGuard(isEnabled: () => isNasServiceEnabled),
         ],
       );
       _hostService = host;
       return host;
     }();
   }
+
+  /// NAS 路由集静态挂载（开关关时由 [nasRouteGuard] 返回 503，不卸载）。
+  void _mountNasStack(Router router) {
+    if (_nasStackMounted) return;
+    final reader = shareReader();
+    final writer = shareWriter();
+    final resolver = sharePathResolver();
+    final mediaLib = mediaLibraryService();
+    final thumbs = thumbnailService();
+    final dash = dashboardPayloadBuilder();
+    final hls = VideoHlsSessionService(
+      resolver: resolver.resolveFile,
+      ffmpeg: FfmpegLocator(),
+    );
+
+    router.get(
+      FileListHandler.path,
+      FileListHandler(
+        shareReader: reader,
+        resolver: resolver,
+        mediaLibrary: mediaLib,
+      ).handler,
+    );
+    router.get(
+      FileContentHandler.path,
+      FileContentHandler(resolver: resolver, mediaLibrary: mediaLib).handler,
+    );
+    router.put(
+      FileUploadHandler.path,
+      FileUploadHandler(
+        resolver: resolver,
+        writeBytes: ({required preferredFileName, required bytes}) async {
+          final r = await writer.writeBytes(
+            preferredFileName: preferredFileName,
+            bytes: bytes,
+          );
+          return (fileName: r.fileName, rootId: r.rootId);
+        },
+      ).handler,
+    );
+    router.get(
+      ThumbnailHandler.path,
+      ThumbnailHandler(
+        resolver: resolver,
+        thumbnails: thumbs,
+        mediaLibrary: mediaLib,
+      ).handler,
+    );
+    router.post(
+      BatchThumbnailHandler.path,
+      BatchThumbnailHandler(
+        resolver: resolver,
+        thumbnails: thumbs,
+        mediaLibrary: mediaLib,
+      ).handler,
+    );
+    router.post(
+      BatchDeleteHandler.path,
+      BatchDeleteHandler(shareReader: reader).handler,
+    );
+    router.get(
+      DeviceProfileHandler.path,
+      DeviceProfileHandler(
+        identityFingerprint: () async =>
+            (await deviceIdentityService.identity).fingerprint,
+        deviceName: () async =>
+            (await deviceIdentityService.identity).deviceName,
+        model: () async => (await deviceIdentityService.identity).model,
+        nasEnabled: () => isNasServiceEnabled,
+        shareDisplayName: () async =>
+            (await storageRootStore().ensureCurrent()).displayName,
+      ).handler,
+    );
+    router.get(
+      DashboardHandler.path,
+      DashboardHandler(builder: dash).handler,
+    );
+    router.post(
+      BackupPreflightHandler.path,
+      BackupPreflightHandler(
+        freeBytesForCurrentRoot: () async {
+          final stats = await LocalSystemStatsSource().read();
+          return stats.storageAvailBytes > 0 ? stats.storageAvailBytes : null;
+        },
+        reserveBytes: StorageConstants.reserveBytes,
+      ).handler,
+    );
+    router.get(
+      PreviewHlsHandler.path,
+      PreviewHlsHandler(sessionService: hls).handler,
+    );
+
+    router.add('PROPFIND', davRootPath, PropfindHandler(shareReader: reader).handler);
+    router.get(davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
+    router.add('HEAD', davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
+    router.put(davRootPath, DavPutHandler(shareWriter: writer).handler, prefix: true);
+    router.add(
+      'DELETE',
+      davRootPath,
+      DavDeleteHandler(resolver: resolver).handler,
+      prefix: true,
+    );
+    router.add(
+      'MKCOL',
+      davRootPath,
+      DavMkcolHandler(resolver: resolver).handler,
+      prefix: true,
+    );
+
+    _nasStackMounted = true;
+    AppLogger.log('nas stack mounted (guarded)', scope: 'boot');
+  }
+
+  SharePathResolver sharePathResolver() =>
+      _sharePathResolver ??= SharePathResolver(rootStore: storageRootStore());
+
+  ThumbnailService thumbnailService() =>
+      _thumbnailService ??= ThumbnailService();
+
+  DashboardPayloadBuilder dashboardPayloadBuilder() =>
+      _dashboardBuilder ??= DashboardPayloadBuilder(
+        readStats: () => LocalSystemStatsSource().read(),
+        rootStore: storageRootStore(),
+      );
+
+  BackupCatalogService backupCatalogService() =>
+      _backupCatalog ??= BackupCatalogService(
+        rootStore: storageRootStore(),
+        shareWriter: shareWriter(),
+      );
 
   /// 挂载传文件 / Chat / WS 路由（幂等）。聊天页、配对完成、已有 peers 时调用。
   Future<void> ensureTransferStack() {
@@ -559,12 +794,28 @@ class ServiceLocator {
   }
 
   /// 本机 NAS 服务开关（持久化；announce / info caps 对外宣告）。
-  bool get isNasServiceEnabled =>
-      _keyValueStore?.getBool(_kNasServiceEnabled) ?? false;
+  NasServiceSwitch nasServiceSwitch() {
+    return _nasServiceSwitch ??= NasServiceSwitch(
+      store: keyValueStore,
+      onChanged: (_) {
+        discoveryService().announceNow();
+      },
+    );
+  }
+
+  bool get isNasServiceEnabled => nasServiceSwitch().isEnabled;
 
   Future<void> setNasServiceEnabled(bool enabled) async {
-    await _keyValueStore?.setBool(_kNasServiceEnabled, enabled);
-    discoveryService().announceNow();
+    await nasServiceSwitch().setEnabled(enabled);
+  }
+
+  NasControlCubit nasControlCubit() {
+    final sw = nasServiceSwitch();
+    return _nasControlCubit ??= NasControlCubit(
+      serviceSwitch: sw,
+      start: StartNasServiceUseCase(serviceSwitch: sw),
+      stop: StopNasServiceUseCase(serviceSwitch: sw),
+    );
   }
 
   /// 在线状态聚合（announce ∩ peers 表；设备页消费）。

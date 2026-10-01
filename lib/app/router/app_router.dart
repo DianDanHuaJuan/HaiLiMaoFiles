@@ -1,11 +1,16 @@
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../features/devices/presentation/pages/device_chat_page.dart';
-import '../../../features/devices/presentation/pages/device_files_page.dart';
-import '../../../features/devices/presentation/pages/devices_page.dart';
-import '../../../features/home/presentation/pages/home_shell_page.dart';
-import '../../../features/overview/presentation/pages/overview_page.dart';
-import '../../../features/settings/presentation/pages/settings_page.dart';
+import '../../features/devices/presentation/pages/device_chat_page.dart';
+import '../../features/devices/presentation/pages/device_files_page.dart';
+import '../../features/devices/presentation/pages/devices_page.dart';
+import '../../features/home/presentation/pages/home_shell_page.dart';
+import '../../features/overview/presentation/pages/overview_page.dart';
+import '../../features/preview/presentation/pages/image_preview_page.dart';
+import '../../features/preview/presentation/pages/video_preview_page.dart';
+import '../../features/preview/presentation/preview_args.dart';
+import '../../features/settings/presentation/pages/settings_page.dart';
+import '../../features/transfer/presentation/pages/transfers_page.dart';
 import 'route_paths.dart';
 
 /// 三导航路由表（doc/04 §7.2，决策 #16）：
@@ -59,8 +64,10 @@ GoRouter buildAppRouter() {
                       ),
                       GoRoute(
                         path: 'files',
-                        builder: (context, state) =>
-                            const DeviceFilesPage(isSelf: false),
+                        builder: (context, state) => DeviceFilesPage(
+                          isSelf: false,
+                          peerId: state.pathParameters['peerId']!,
+                        ),
                       ),
                     ],
                   ),
@@ -77,6 +84,34 @@ GoRouter buildAppRouter() {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: RoutePaths.transfers,
+        builder: (context, state) => const TransfersPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.previewGallery,
+        builder: (context, state) {
+          final args = state.extra;
+          if (args is! PreviewArgs) {
+            return const Scaffold(
+              body: Center(child: Text('缺少预览参数')),
+            );
+          }
+          return ImagePreviewPage(args: args);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.previewVideo,
+        builder: (context, state) {
+          final args = state.extra;
+          if (args is! PreviewArgs) {
+            return const Scaffold(
+              body: Center(child: Text('缺少预览参数')),
+            );
+          }
+          return VideoPreviewPage(args: args);
+        },
       ),
     ],
   );

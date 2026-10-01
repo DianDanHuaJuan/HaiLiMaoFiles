@@ -1,0 +1,103 @@
+/// 统一文件条目（本机 / 远程）。
+class FileEntry {
+  const FileEntry({
+    required this.name,
+    required this.relativePath,
+    required this.rootId,
+    required this.rootDisplayName,
+    required this.isDirectory,
+    required this.sizeBytes,
+    required this.modifiedAtMs,
+    this.absolutePath,
+  });
+
+  final String name;
+  final String relativePath;
+  final String rootId;
+  final String rootDisplayName;
+  final bool isDirectory;
+  final int sizeBytes;
+  final int modifiedAtMs;
+
+  /// 仅本机 path 根有值。
+  final String? absolutePath;
+
+  String get extension {
+    final i = name.lastIndexOf('.');
+    if (i < 0 || isDirectory) return '';
+    return name.substring(i + 1).toLowerCase();
+  }
+
+  bool get isImage =>
+      !isDirectory &&
+      const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'}
+          .contains(extension);
+
+  bool get isVideo =>
+      !isDirectory &&
+      const {'mp4', 'mkv', 'avi', 'mov', 'webm', '3gp'}.contains(extension);
+
+  String get sizeLabel {
+    if (isDirectory) return '';
+    final n = sizeBytes;
+    if (n < 1024) return '$n B';
+    if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(1)} KB';
+    return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
+
+enum FileCategoryFilter { all, photo, video, document, other }
+
+extension FileCategoryFilterX on FileCategoryFilter {
+  String get label => switch (this) {
+        FileCategoryFilter.all => '全部',
+        FileCategoryFilter.photo => '照片',
+        FileCategoryFilter.video => '视频',
+        FileCategoryFilter.document => '文档',
+        FileCategoryFilter.other => '其他',
+      };
+
+  bool matches(FileEntry e) {
+    if (this == FileCategoryFilter.all) return true;
+    // 目录始终可见，便于在筛选态下继续下钻。
+    if (e.isDirectory) return true;
+    return switch (this) {
+      FileCategoryFilter.all => true,
+      FileCategoryFilter.photo => e.isImage,
+      FileCategoryFilter.video => e.isVideo,
+      FileCategoryFilter.document => const {
+          'pdf',
+          'doc',
+          'docx',
+          'xls',
+          'xlsx',
+          'ppt',
+          'pptx',
+          'txt',
+        }.contains(e.extension),
+      FileCategoryFilter.other =>
+        !e.isImage &&
+            !e.isVideo &&
+            !const {
+              'pdf',
+              'doc',
+              'docx',
+              'xls',
+              'xlsx',
+              'ppt',
+              'pptx',
+              'txt',
+            }.contains(e.extension),
+    };
+  }
+}
+
+enum ShareSourceFilter { all, current, history }
+
+extension ShareSourceFilterX on ShareSourceFilter {
+  String get label => switch (this) {
+        ShareSourceFilter.all => '全部',
+        ShareSourceFilter.current => '本机',
+        ShareSourceFilter.history => '外置/历史',
+      };
+}

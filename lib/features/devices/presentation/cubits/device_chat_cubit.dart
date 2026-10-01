@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/di/service_locator.dart';
@@ -99,27 +99,27 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
     }
   }
 
-  Future<void> pickAndSendFiles() async {
+  Future<void> pickAndSendFiles(BuildContext context) async {
     final offers = _offers;
     if (offers == null) return;
-    final result = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      withData: false,
-    );
-    if (result == null || result.files.isEmpty) return;
-    final files = <File>[];
-    for (final f in result.files) {
-      final path = f.path;
-      if (path != null && path.isNotEmpty) {
-        files.add(File(path));
-      }
-    }
+    final picked = await serviceLocator.localPickFacade().pickWithChooser(context);
+    if (picked == null || picked.isEmpty) return;
+    final files = <File>[
+      for (final item in picked.items) File(item.localPath),
+    ];
     if (files.isEmpty) return;
 
     emit(state.copyWith(busy: true, clearError: true));
     try {
       await offers.sendFiles(peerFingerprint: peerId, files: files);
       await _reload();
+      if (picked.unavailableCount > 0) {
+        emit(
+          state.copyWith(
+            error: '有 ${picked.unavailableCount} 个文件无法访问，已跳过',
+          ),
+        );
+      }
     } catch (e) {
       emit(state.copyWith(error: e.toString()));
     } finally {

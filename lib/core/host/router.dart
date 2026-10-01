@@ -1,17 +1,25 @@
 import 'package:shelf/shelf.dart';
 
-/// 极简路由表（阶段 1 最小版；阶段 2 换 shelf_router 完整挂载）。
+/// 极简路由表：精确匹配 + 可选前缀匹配；支持任意 HTTP 方法（含 PROPFIND）。
 class Router {
   final List<_Route> _routes = [];
 
-  void get(String path, Handler handler) =>
-      _routes.add(_Route('GET', path, handler));
+  void get(String path, Handler handler, {bool prefix = false}) =>
+      add('GET', path, handler, prefix: prefix);
 
-  void post(String path, Handler handler) =>
-      _routes.add(_Route('POST', path, handler));
+  void post(String path, Handler handler, {bool prefix = false}) =>
+      add('POST', path, handler, prefix: prefix);
 
-  void put(String path, Handler handler) =>
-      _routes.add(_Route('PUT', path, handler));
+  void put(String path, Handler handler, {bool prefix = false}) =>
+      add('PUT', path, handler, prefix: prefix);
+
+  void add(
+    String method,
+    String path,
+    Handler handler, {
+    bool prefix = false,
+  }) =>
+      _routes.add(_Route(method, path, handler, prefix: prefix));
 
   Handler get handler => (Request request) async {
         for (final route in _routes) {
@@ -25,13 +33,17 @@ class _Route {
   final String method;
   final String path;
   final Handler handler;
+  final bool prefix;
 
-  _Route(this.method, this.path, this.handler);
+  _Route(this.method, this.path, this.handler, {this.prefix = false});
 
   bool matches(Request request) {
-    if (request.method != method) return false;
+    if (request.method.toUpperCase() != method.toUpperCase()) return false;
     final incoming = _normalize('/${request.url.path}');
     final expected = _normalize(path.startsWith('/') ? path : '/$path');
+    if (prefix) {
+      return incoming == expected || incoming.startsWith('$expected/');
+    }
     return incoming == expected;
   }
 

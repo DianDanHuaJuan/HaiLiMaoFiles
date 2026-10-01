@@ -62,6 +62,58 @@ class PeerApiClient {
   }) =>
       _request(fingerprint, 'POST', path, data: body);
 
+  /// PUT 受信端点（NAS 上传等）。
+  Future<PeerApiResponse?> put(
+    String fingerprint,
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+  }) =>
+      _request(fingerprint, 'PUT', path, data: body, queryParameters: query);
+
+  /// PUT 原始字节（文件上传）。
+  Future<PeerApiResponse?> putBytes(
+    String fingerprint,
+    String path, {
+    required List<int> bytes,
+    Map<String, dynamic>? query,
+    String contentType = 'application/octet-stream',
+  }) async {
+    final repository = await _peerRepository();
+    final peer = await repository.findByFingerprint(fingerprint);
+    if (peer == null) return null;
+    final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
+    if (parsed == null || selfFingerprint.isEmpty) return null;
+    final dio = _dioFor(peer);
+    dio.options.receiveTimeout = const Duration(minutes: 30);
+    final headers = _signer
+        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .toMap();
+    headers['content-type'] = contentType;
+    final uri = parsed.toHttpsUri(path);
+    try {
+      final response = await dio.put<dynamic>(
+        uri.toString(),
+        data: bytes,
+        queryParameters: query,
+        options: Options(
+          headers: headers,
+          contentType: contentType,
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 300,
+        ),
+      );
+      return PeerApiResponse(statusCode: response.statusCode ?? 200, data: response.data);
+    } on DioException catch (error) {
+      AppLogger.log(
+        'putBytes failed: ${_classifyDialFailure(error)}',
+        scope: 'dial',
+        details: {'status': error.response?.statusCode},
+      );
+      return null;
+    }
+  }
+
   /// 下载整文件（报价原件）；失败返回 null。
   ///
   /// 小文件/测试仍可用；大文件请用 [downloadToFile]。

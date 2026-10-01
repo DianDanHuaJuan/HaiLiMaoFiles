@@ -31,7 +31,7 @@ void main() {
             stableIdHash: 'sid-host',
           ),
       localAddress: () => '192.168.1.10',
-      port: 5244,
+      port: () => 5244,
     );
     client = PairingClientService(peerRepository: _FakeRepo());
 

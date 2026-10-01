@@ -3,12 +3,14 @@ package com.diubangwenjian
 import android.app.Application
 import android.content.Context
 import com.diubangwenjian.bridge.IdentityKeyStoreBridge
+import com.diubangwenjian.bridge.MediaStoreBridge
 import com.diubangwenjian.bridge.MulticastLockBridge
 import com.diubangwenjian.bridge.SystemStatsBridge
+import com.diubangwenjian.bridge.ThumbnailBridge
 import com.diubangwenjian.bridge.TransferKeepAliveBridge
 import io.flutter.embedding.engine.FlutterEngine
 
-// App process entry; NAS foreground lifecycle in phase 3,
+// App process entry; NAS foreground lifecycle later,
 // backup receivers in phase 4. Transfer keep-alive is phase 2.
 class WenJianApplication : Application() {
 
@@ -22,6 +24,8 @@ class WenJianApplication : Application() {
         MulticastLockBridge.register(flutterEngine)
         SystemStatsBridge.register(flutterEngine)
         TransferKeepAliveBridge.register(flutterEngine)
+        ThumbnailBridge.register(flutterEngine)
+        MediaStoreBridge.register(flutterEngine)
     }
 
     companion object {

@@ -164,6 +164,16 @@ class TransferTaskStore {
   Future<void> delete(String id) async {
     await _db().delete(table, where: 'id = ?', whereArgs: [id]);
   }
+
+  /// 最近任务（传输列表页）。
+  Future<List<TransferTask>> listRecent({int limit = 100}) async {
+    final rows = await _db().query(
+      table,
+      orderBy: 'created_at_ms DESC',
+      limit: limit,
+    );
+    return rows.map(TransferTask.fromMap).toList();
+  }
 }
 
 /// task 表族迁移（v3：transfer_tasks）。
