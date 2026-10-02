@@ -51,8 +51,15 @@ class PeerApiClient {
     String fingerprint,
     String path, {
     Map<String, dynamic>? query,
+    Duration? receiveTimeout,
   }) =>
-      _request(fingerprint, 'GET', path, queryParameters: query);
+      _request(
+        fingerprint,
+        'GET',
+        path,
+        queryParameters: query,
+        receiveTimeout: receiveTimeout,
+      );
 
   /// POST 受信端点（阶段 2 互传写操作）。
   Future<PeerApiResponse?> post(
@@ -112,6 +119,35 @@ class PeerApiClient {
       );
       return null;
     }
+  }
+
+  /// 解析受信 GET 的绝对 URL + 鉴权头（供 media_kit 在线流式播放）。
+  ///
+  /// 注意：media_kit/mpv 不走 Dio 证书钉扎；调用方需自行配置 TLS
+  ///（局域网可 `tls-verify=no`，鉴权仍靠 Bearer）。
+  Future<({String url, Map<String, String> headers})?> authenticatedGetTarget(
+    String fingerprint,
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final repository = await _peerRepository();
+    final peer = await repository.findByFingerprint(fingerprint);
+    if (peer == null) return null;
+    final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
+    if (parsed == null || selfFingerprint.isEmpty) return null;
+    final headers = _signer
+        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .toMap();
+    var uri = parsed.toHttpsUri(path);
+    if (query != null && query.isNotEmpty) {
+      uri = uri.replace(
+        queryParameters: {
+          for (final e in query.entries)
+            if (e.value != null) e.key: '${e.value}',
+        },
+      );
+    }
+    return (url: uri.toString(), headers: headers);
   }
 
   /// 下载整文件（报价原件）；失败返回 null。
@@ -238,6 +274,7 @@ class PeerApiClient {
     String path, {
     Object? data,
     Map<String, dynamic>? queryParameters,
+    Duration? receiveTimeout,
   }) async {
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
@@ -267,6 +304,10 @@ class PeerApiClient {
     }
 
     final dio = _dioFor(peer);
+    final savedReceive = dio.options.receiveTimeout;
+    if (receiveTimeout != null) {
+      dio.options.receiveTimeout = receiveTimeout;
+    }
     final headers = _signer
         .sign(
           fingerprint: selfFingerprint,
@@ -285,10 +326,15 @@ class PeerApiClient {
         options: Options(
           method: method,
           headers: headers,
-          validateStatus: (status) => status == 200,
+          // 放行业务层常见状态，由调用方区分 503/401，避免一律当成「不可达」。
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 600,
         ),
       );
-      return PeerApiResponse(statusCode: 200, data: response.data);
+      return PeerApiResponse(
+        statusCode: response.statusCode ?? 0,
+        data: response.data,
+      );
     } on DioException catch (error) {
       final reason = _classifyDialFailure(error);
       AppLogger.log(
@@ -302,6 +348,10 @@ class PeerApiClient {
         },
       );
       return null;
+    } finally {
+      if (receiveTimeout != null) {
+        dio.options.receiveTimeout = savedReceive;
+      }
     }
   }
 

@@ -28,85 +28,108 @@ class FileListHandler {
   final MediaLibraryService mediaLibrary;
 
   Handler get handler => (Request request) async {
-        final peer = request.context[peerKey] as Peer?;
-        if (peer == null) {
-          return Response.unauthorized('peer required');
-        }
+        try {
+          final peer = request.context[peerKey] as Peer?;
+          if (peer == null) {
+            return Response.unauthorized('peer required');
+          }
 
-        var rootId = request.url.queryParameters['rootId'] ?? '';
-        final relPath = (request.url.queryParameters['path'] ?? '')
-            .replaceAll('\\', '/');
-        if (relPath.isNotEmpty &&
-            rootId != MediaLibraryService.rootId &&
-            rootId.isNotEmpty &&
-            rootId != 'library' &&
-            SharePathResolver.isUnsafeName(relPath)) {
-          return Response.forbidden('invalid path');
-        }
+          var rootId = request.url.queryParameters['rootId'] ?? '';
+          final relPath = (request.url.queryParameters['path'] ?? '')
+              .replaceAll('\\', '/');
+          if (relPath.isNotEmpty &&
+              rootId != MediaLibraryService.rootId &&
+              rootId.isNotEmpty &&
+              rootId != 'library' &&
+              SharePathResolver.isUnsafeName(relPath)) {
+            return Response.forbidden('invalid path');
+          }
 
-        // 默认对外媒体墙；文件树请显式 rootId=fs。
-        if (rootId.isEmpty || rootId == MediaLibraryService.rootId) {
-          return _libraryResponse(relPath);
-        }
+          // 默认对外媒体墙；文件树请显式 rootId=fs。
+          if (rootId.isEmpty || rootId == MediaLibraryService.rootId) {
+            return _libraryResponse(relPath);
+          }
 
-        if (rootId == 'fs') {
-          final current = await resolver.currentRoot();
-          rootId = current.id;
-        }
+          if (rootId == 'fs') {
+            final current = await resolver.currentRoot();
+            rootId = current.id;
+          }
 
-        final entries = await shareReader.listDirectory(
-          rootId: rootId,
-          relativePath: relPath,
-        );
-        return Response.ok(
-          jsonEncode({
-            'rootId': rootId,
-            'path': relPath,
-            'count': entries.length,
-            'items': [
-              for (final e in entries)
-                {
-                  'name': e.fileName,
-                  'relativePath': e.relativePath,
-                  'isDirectory': e.isDirectory,
-                  'sizeBytes': e.sizeBytes,
-                  'modifiedAtMs': e.modifiedAtMs,
-                  'rootId': e.rootId,
-                  'rootDisplayName': e.rootDisplayName,
-                },
-            ],
-          }),
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
+          final entries = await shareReader.listDirectory(
+            rootId: rootId,
+            relativePath: relPath,
+          );
+          return Response.ok(
+            jsonEncode({
+              'rootId': rootId,
+              'path': relPath,
+              'count': entries.length,
+              'items': [
+                for (final e in entries)
+                  {
+                    'name': e.fileName,
+                    'relativePath': e.relativePath,
+                    'isDirectory': e.isDirectory,
+                    'sizeBytes': e.sizeBytes,
+                    'modifiedAtMs': e.modifiedAtMs,
+                    'rootId': e.rootId,
+                    'rootDisplayName': e.rootDisplayName,
+                  },
+              ],
+            }),
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        } catch (e) {
+          return Response.internalServerError(
+            body: 'file list failed: $e',
+            headers: {'content-type': 'text/plain; charset=utf-8'},
+          );
+        }
       };
 
   Future<Response> _libraryResponse(String pathFilter) async {
-    final assets = await mediaLibrary.listFiltered(path: pathFilter);
-    return Response.ok(
-      jsonEncode({
-        'rootId': MediaLibraryService.rootId,
-        'path': pathFilter,
-        'count': assets.length,
-        'items': [
-          for (final a in assets)
-            {
-              'name': a.displayName.isEmpty ? a.id : a.displayName,
-              'relativePath': a.relativePath,
-              'isDirectory': false,
-              'sizeBytes': a.sizeBytes,
-              'modifiedAtMs': a.modifiedAtMs,
-              'rootId': MediaLibraryService.rootId,
-              'rootDisplayName': MediaLibraryService.rootDisplayName,
-              'contentUri': a.contentUri,
-            },
-        ],
-      }),
-      headers: {'content-type': 'application/json; charset=utf-8'},
-    );
+    try {
+      final assets = await mediaLibrary
+          .listFiltered(path: pathFilter)
+          .timeout(const Duration(seconds: 45));
+      return Response.ok(
+        jsonEncode({
+          'rootId': MediaLibraryService.rootId,
+          'path': pathFilter,
+          'count': assets.length,
+          'items': [
+            for (final a in assets)
+              {
+                'name': a.displayName.isEmpty ? a.id : a.displayName,
+                'relativePath': a.relativePath,
+                'isDirectory': false,
+                'sizeBytes': a.sizeBytes,
+                'modifiedAtMs': a.modifiedAtMs,
+                'rootId': MediaLibraryService.rootId,
+                'rootDisplayName': MediaLibraryService.rootDisplayName,
+                'contentUri': a.contentUri,
+              },
+          ],
+        }),
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    } catch (e) {
+      // 相册查询失败时仍返回 200 空列表，避免对端误判「NAS 未开」。
+      return Response.ok(
+        jsonEncode({
+          'rootId': MediaLibraryService.rootId,
+          'path': pathFilter,
+          'count': 0,
+          'items': <Map<String, dynamic>>[],
+          'warning': '$e',
+        }),
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
   }
 }
 
-/// GET /api/v1/files/content?rootId=&path=  （兼容 name=）
+/// GET /api/v1/files/content?rootId=&path=  （兼容 name=；支持 Range）
 class FileContentHandler {
   static const path = '/api/v1/files/content';
 
@@ -132,7 +155,7 @@ class FileContentHandler {
           return Response.badRequest(body: 'rootId and path required');
         }
         if (rootId == MediaLibraryService.rootId) {
-          return _libraryContent(rel);
+          return _libraryContent(request, rel);
         }
         if (SharePathResolver.isUnsafeName(rel)) {
           return Response.forbidden('invalid path');
@@ -149,17 +172,16 @@ class FileContentHandler {
 
         final length = await file.length();
         final name = p.basename(file.path);
-        return Response.ok(
-          file.openRead(),
-          headers: {
-            'content-type': 'application/octet-stream',
-            'content-length': '$length',
-            'content-disposition': 'attachment; filename="$name"',
-          },
+        return fileRangeResponse(
+          request: request,
+          file: file,
+          length: length,
+          fileName: name,
+          mimeType: guessMime(name),
         );
       };
 
-  Future<Response> _libraryContent(String rel) async {
+  Future<Response> _libraryContent(Request request, String rel) async {
     final asset = await mediaLibrary.findByRelativePath(rel);
     if (asset == null) return Response.notFound('file not found');
     final path = asset.absolutePath;
@@ -167,16 +189,14 @@ class FileContentHandler {
       final file = File(path);
       if (await file.exists()) {
         final length = await file.length();
-        return Response.ok(
-          file.openRead(),
-          headers: {
-            'content-type': asset.mimeType.isEmpty
-                ? 'application/octet-stream'
-                : asset.mimeType,
-            'content-length': '$length',
-            'content-disposition':
-                'attachment; filename="${asset.displayName}"',
-          },
+        return fileRangeResponse(
+          request: request,
+          file: file,
+          length: length,
+          fileName: asset.displayName.isEmpty ? asset.id : asset.displayName,
+          mimeType: asset.mimeType.isEmpty
+              ? 'application/octet-stream'
+              : asset.mimeType,
         );
       }
     }
@@ -188,8 +208,73 @@ class FileContentHandler {
         'content-type':
             asset.mimeType.isEmpty ? 'application/octet-stream' : asset.mimeType,
         'content-length': '${bytes.length}',
+        'accept-ranges': 'bytes',
         'content-disposition': 'attachment; filename="${asset.displayName}"',
       },
     );
   }
+}
+
+String guessMime(String name) {
+  final ext = p.extension(name).toLowerCase();
+  return switch (ext) {
+    '.jpg' || '.jpeg' => 'image/jpeg',
+    '.png' => 'image/png',
+    '.gif' => 'image/gif',
+    '.webp' => 'image/webp',
+    '.mp4' => 'video/mp4',
+    '.mkv' => 'video/x-matroska',
+    '.mov' => 'video/quicktime',
+    '.webm' => 'video/webm',
+    '.mp3' => 'audio/mpeg',
+    _ => 'application/octet-stream',
+  };
+}
+
+Response fileRangeResponse({
+  required Request request,
+  required File file,
+  required int length,
+  required String fileName,
+  required String mimeType,
+}) {
+  final disposition = 'inline; filename="$fileName"';
+  final rangeHeader = request.headers['range'];
+  if (rangeHeader == null || !rangeHeader.startsWith('bytes=')) {
+    return Response.ok(
+      file.openRead(),
+      headers: {
+        'content-type': mimeType,
+        'content-length': '$length',
+        'accept-ranges': 'bytes',
+        'content-disposition': disposition,
+      },
+    );
+  }
+  final spec = rangeHeader.substring(6);
+  final dash = spec.indexOf('-');
+  if (dash < 0) {
+    return Response(416, headers: {'content-range': 'bytes */$length'});
+  }
+  final startStr = spec.substring(0, dash);
+  final endStr = spec.substring(dash + 1);
+  var start = int.tryParse(startStr) ?? 0;
+  var end = endStr.isEmpty ? length - 1 : (int.tryParse(endStr) ?? length - 1);
+  if (start < 0) start = 0;
+  if (end >= length) end = length - 1;
+  if (start > end || start >= length) {
+    return Response(416, headers: {'content-range': 'bytes */$length'});
+  }
+  final chunkLen = end - start + 1;
+  return Response(
+    206,
+    body: file.openRead(start, end + 1),
+    headers: {
+      'content-type': mimeType,
+      'content-length': '$chunkLen',
+      'content-range': 'bytes $start-$end/$length',
+      'accept-ranges': 'bytes',
+      'content-disposition': disposition,
+    },
+  );
 }

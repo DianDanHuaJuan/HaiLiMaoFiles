@@ -1,11 +1,13 @@
 package com.diubangwenjian.bridge
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Size
@@ -79,6 +81,16 @@ object MediaStoreBridge {
                             result.success(deleteMedia(uri, path))
                         } catch (e: Exception) {
                             result.error("delete_failed", e.message, null)
+                        }
+                    }
+                    "saveToGallery" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val displayName = call.argument<String>("displayName") ?: ""
+                        val mime = call.argument<String>("mimeType")
+                        try {
+                            result.success(saveToGallery(path, displayName, mime))
+                        } catch (e: Exception) {
+                            result.error("save_failed", e.message, null)
                         }
                     }
                     else -> result.notImplemented()
@@ -193,6 +205,83 @@ object MediaStoreBridge {
             }
         }
         return deleted
+    }
+
+    private fun saveToGallery(
+        absolutePath: String,
+        displayName: String,
+        mimeType: String?,
+    ): String? {
+        val src = File(absolutePath)
+        if (!src.exists() || !src.isFile) return null
+        val mime = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        val name = displayName.ifBlank { src.name }
+        val collection: Uri
+        val relativePath: String
+        when {
+            mime.startsWith("image/") -> {
+                collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                relativePath = Environment.DIRECTORY_PICTURES + "/DiuBang"
+            }
+            mime.startsWith("video/") -> {
+                collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                }
+                relativePath = Environment.DIRECTORY_MOVIES + "/DiuBang"
+            }
+            mime.startsWith("audio/") -> {
+                collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                }
+                relativePath = Environment.DIRECTORY_MUSIC + "/DiuBang"
+            }
+            else -> {
+                collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Files.getContentUri("external")
+                }
+                relativePath = Environment.DIRECTORY_DOWNLOADS + "/DiuBang"
+            }
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+        val resolver = appContext().contentResolver
+        val uri = resolver.insert(collection, values) ?: return null
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(src).use { input -> input.copyTo(out) }
+            } ?: run {
+                resolver.delete(uri, null, null)
+                return null
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            return uri.toString()
+        } catch (_: Exception) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            return null
+        }
     }
 
     private fun readMediaFile(

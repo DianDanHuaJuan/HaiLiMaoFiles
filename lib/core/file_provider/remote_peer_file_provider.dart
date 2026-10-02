@@ -60,9 +60,20 @@ class RemotePeerFileProvider implements FileProvider {
         if (rootId.isNotEmpty) 'rootId': rootId,
         if (path.isNotEmpty) 'path': path,
       },
+      // MediaStore 全量列举可能较慢，避免 12s 默认超时误报不可达。
+      receiveTimeout: const Duration(seconds: 60),
     );
     if (response == null) {
-      throw Exception('对端不可达或未开启 NAS');
+      throw Exception('对端不可达（拨号失败或超时）');
+    }
+    if (response.statusCode == 503) {
+      throw Exception('对端未开启 NAS');
+    }
+    if (response.statusCode == 401) {
+      throw Exception('对端拒绝访问，请重新配对');
+    }
+    if (response.statusCode != 200) {
+      throw Exception('对端返回错误 HTTP ${response.statusCode}');
     }
     final map = _asMap(response.data);
     final resolvedRoot = map['rootId'] as String? ?? rootId;
@@ -98,7 +109,7 @@ class RemotePeerFileProvider implements FileProvider {
         ],
       },
     );
-    if (response == null) return false;
+    if (response == null || response.statusCode != 200) return false;
     final map = _asMap(response.data);
     return ((map['deleted'] as num?)?.toInt() ?? 0) > 0;
   }

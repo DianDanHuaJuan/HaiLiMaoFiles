@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../device/permission_service.dart';
 import '../file_provider/file_entry.dart';
 
 /// MediaStore 图库条目（扁平 /library）。
@@ -98,8 +97,8 @@ class MediaLibraryService {
       return _cache!;
     }
     try {
-      await PermissionService().requestPhotosPermission();
-      await PermissionService().requestVideosPermission();
+      // 禁止在此处 Permission.request()：NAS HTTP 线程无 Activity，弹窗会挂死请求，
+      // 对端表现为「不可达或未开启 NAS」。权限应在开启 NAS 时已申请。
       final images = await _query('queryImages');
       final videos = await _query('queryVideos');
       final audio = await _query('queryAudio');

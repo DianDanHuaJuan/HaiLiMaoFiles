@@ -13,9 +13,12 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/storage/media_library_service.dart';
+import '../../../../core/storage/public_media_saver.dart';
 import '../../../nas/data/api/handlers/file_list_handler.dart';
+import '../../../nas/data/api/handlers/media_and_mgmt_handlers.dart';
+import '../cubit/gallery_original_download_state.dart';
 
-/// 全屏媒体画廊（对齐原 DiuBangNASClient GalleryPage 视觉与交互）。
+/// 全屏媒体画廊（对齐原 DiuBangNASClient：预览 / 查看原图 / 下载原图 / 视频在线播）。
 class GalleryPage extends StatefulWidget {
   const GalleryPage({
     super.key,
@@ -121,27 +124,28 @@ class _GalleryPageState extends State<GalleryPage> {
                   final thumb = widget.thumbnails[file.relativePath] ??
                       widget.thumbnails['${file.rootId}|${file.relativePath}'];
                   return _GalleryMediaPage(
-                    key: ValueKey('g-$index-${file.relativePath}'),
+                    key: ValueKey('${file.rootId}|${file.relativePath}'),
                     entry: file,
                     isActive: index == _currentIndex,
                     isSelf: widget.isSelf,
                     peerFingerprint: widget.peerFingerprint,
                     thumbnail: thumb,
                     isVideoFullscreen:
-                        index == _currentIndex && _isVideoFullscreen,
+                        _isVideoFullscreen && index == _currentIndex,
                     onFullscreenChanged: _setVideoFullscreen,
                   );
                 },
               ),
             ),
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 8,
-              right: 12,
-              child: IconButton(
-                onPressed: _close,
-                icon: const Icon(Icons.close, color: Colors.white, size: 28),
+            if (!_isVideoFullscreen)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 8,
+                right: 8,
+                child: IconButton(
+                  onPressed: _close,
+                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -178,13 +182,15 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
   @override
   bool get wantKeepAlive => true;
 
-  Uint8List? _imageBytes;
-  String? _localPath;
+  Uint8List? _previewBytes;
+  String? _previewPath;
   bool _loading = true;
   String? _error;
   Player? _player;
   VideoController? _videoController;
-  File? _tempVideo;
+  GalleryOriginalDownloadState _original =
+      GalleryOriginalDownloadState.idle;
+  final _saver = PublicMediaSaver();
 
   @override
   void initState() {
@@ -207,28 +213,26 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
   @override
   void dispose() {
     unawaited(_disposeVideo());
-    final t = _tempVideo;
-    if (t != null) {
-      t.delete().ignore();
-    }
     super.dispose();
   }
 
   Future<void> _resolve() async {
     try {
       if (widget.entry.isImage) {
-        await _resolveImage();
+        await _resolveImagePreview();
       } else if (widget.entry.isVideo) {
         if (widget.isActive) {
           await _ensureVideo();
         } else {
-          setState(() => _loading = false);
+          if (mounted) setState(() => _loading = false);
         }
       } else {
-        setState(() {
-          _loading = false;
-          _error = '不支持的类型';
-        });
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _error = '不支持的类型';
+          });
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -239,13 +243,15 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
     }
   }
 
-  Future<void> _resolveImage() async {
+  /// 预览层：本机路径 / 大缩略图；不对端直接拉整图。
+  Future<void> _resolveImagePreview() async {
     if (widget.isSelf) {
       final path = widget.entry.absolutePath;
-      if (path != null && path.isNotEmpty) {
+      if (path != null && path.isNotEmpty && await File(path).exists()) {
         if (!mounted) return;
         setState(() {
-          _localPath = path;
+          _previewPath = path;
+          _original = GalleryOriginalDownloadState(localPath: path);
           _loading = false;
         });
         return;
@@ -253,44 +259,196 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
       if (widget.entry.rootId == MediaLibraryService.rootId ||
           (widget.entry.contentUri != null &&
               widget.entry.contentUri!.isNotEmpty)) {
-        final asset = await serviceLocator
-            .mediaLibraryService()
-            .findByRelativePath(widget.entry.relativePath);
+        final lib = serviceLocator.mediaLibraryService();
+        final asset =
+            await lib.findByRelativePath(widget.entry.relativePath);
         if (asset != null) {
-          final bytes = await serviceLocator.mediaLibraryService().readBytes(asset);
+          if (asset.absolutePath != null &&
+              asset.absolutePath!.isNotEmpty &&
+              await File(asset.absolutePath!).exists()) {
+            if (!mounted) return;
+            setState(() {
+              _previewPath = asset.absolutePath;
+              _original =
+                  GalleryOriginalDownloadState(localPath: asset.absolutePath);
+              _loading = false;
+            });
+            return;
+          }
+          final bytes = await lib.readBytes(asset);
           if (!mounted) return;
           setState(() {
-            _imageBytes = bytes;
+            _previewBytes = bytes;
             _loading = false;
             if (bytes == null) _error = '图片加载失败';
           });
           return;
         }
       }
-    } else {
-      final fp = widget.peerFingerprint;
-      if (fp != null) {
-        final bytes = await serviceLocator.peerApiClient().downloadBytes(
-              fp,
-              FileContentHandler.path,
-              query: {
-                'rootId': widget.entry.rootId,
-                'path': widget.entry.relativePath,
-              },
-            );
-        if (!mounted) return;
-        setState(() {
-          _imageBytes = bytes == null ? null : Uint8List.fromList(bytes);
-          _loading = false;
-          if (bytes == null) _error = '图片加载失败';
-        });
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '图片不可用';
+      });
+      return;
+    }
+
+    final fp = widget.peerFingerprint;
+    if (fp == null) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '图片不可用';
+      });
+      return;
+    }
+
+    // 预览：优先大缩略图，失败再退回 content（小图场景）。
+    final thumb = await serviceLocator.peerApiClient().downloadBytes(
+          fp,
+          ThumbnailHandler.path,
+          query: {
+            'rootId': widget.entry.rootId,
+            'name': widget.entry.relativePath,
+            'max': '1280',
+          },
+        );
+    if (!mounted) return;
+    if (thumb != null && thumb.isNotEmpty) {
+      setState(() {
+        _previewBytes = Uint8List.fromList(thumb);
+        _loading = false;
+      });
+      return;
+    }
+    final bytes = await serviceLocator.peerApiClient().downloadBytes(
+          fp,
+          FileContentHandler.path,
+          query: {
+            'rootId': widget.entry.rootId,
+            'path': widget.entry.relativePath,
+          },
+        );
+    if (!mounted) return;
+    setState(() {
+      _previewBytes = bytes == null ? null : Uint8List.fromList(bytes);
+      _loading = false;
+      if (bytes == null) _error = '图片加载失败';
+      if (bytes != null) {
+        // 已是整文件，视为原图就绪（无本地路径则仍可再存）。
+      }
+    });
+  }
+
+  Future<File> _originalCacheFile() async {
+    final dir = await getTemporaryDirectory();
+    final cacheDir = Directory(p.join(dir.path, 'wenjian_original_previews'));
+    await cacheDir.create(recursive: true);
+    final safe = '${widget.entry.rootId}_${widget.entry.relativePath}'
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    return File(p.join(cacheDir.path, safe));
+  }
+
+  Future<void> _viewOriginal() async {
+    if (_original.isDownloading || _original.isSaving) return;
+    if (_original.isOriginalReady) {
+      await _saveOriginal();
+      return;
+    }
+    if (widget.isSelf) {
+      final path = _previewPath ?? widget.entry.absolutePath;
+      if (path != null && path.isNotEmpty) {
+        setState(() => _original = GalleryOriginalDownloadState(localPath: path));
         return;
       }
     }
-    if (!mounted) return;
+    final fp = widget.peerFingerprint;
+    if (fp == null) return;
+
     setState(() {
-      _loading = false;
-      _error = '图片不可用';
+      _original = const GalleryOriginalDownloadState(
+        isDownloading: true,
+        progress: 0,
+      );
+    });
+    try {
+      final dest = await _originalCacheFile();
+      if (await dest.exists() && await dest.length() > 0) {
+        if (!mounted) return;
+        setState(() {
+          _original = GalleryOriginalDownloadState(localPath: dest.path);
+          _previewPath = dest.path;
+          _previewBytes = null;
+        });
+        return;
+      }
+      final n = await serviceLocator.peerApiClient().downloadToFile(
+            fp,
+            FileContentHandler.path,
+            destFile: dest,
+            query: {
+              'rootId': widget.entry.rootId,
+              'path': widget.entry.relativePath,
+            },
+            onBytes: (c) {
+              final total = widget.entry.sizeBytes;
+              if (!mounted || total <= 0) return;
+              setState(() {
+                _original = _original.copyWith(
+                  isDownloading: true,
+                  progress: (c / total).clamp(0.0, 1.0),
+                );
+              });
+            },
+          );
+      if (!mounted) return;
+      if (n == null || n <= 0) {
+        setState(() {
+          _original = const GalleryOriginalDownloadState(
+            errorMessage: '原图下载失败',
+          );
+        });
+        return;
+      }
+      setState(() {
+        _original = GalleryOriginalDownloadState(localPath: dest.path);
+        _previewPath = dest.path;
+        _previewBytes = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _original = GalleryOriginalDownloadState(errorMessage: '$e');
+      });
+    }
+  }
+
+  Future<void> _saveOriginal() async {
+    final path = _original.localPath;
+    if (path == null || path.isEmpty || _original.isSaving) return;
+    setState(() {
+      _original = _original.copyWith(isSaving: true, errorMessage: null);
+    });
+    final uri = await _saver.saveFile(
+      absolutePath: path,
+      displayName: widget.entry.name,
+    );
+    if (!mounted) return;
+    if (uri == null) {
+      setState(() {
+        _original = _original.copyWith(
+          isSaving: false,
+          errorMessage: '保存到相册失败',
+        );
+      });
+      return;
+    }
+    setState(() {
+      _original = _original.copyWith(
+        isSaving: false,
+        publicUri: uri,
+        errorMessage: null,
+      );
     });
   }
 
@@ -299,169 +457,386 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
       if (widget.isActive) await _player!.play();
       return;
     }
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
     });
-    String? path = widget.isSelf ? widget.entry.absolutePath : null;
-    if (widget.isSelf &&
-        (path == null || path.isEmpty) &&
-        (widget.entry.rootId == MediaLibraryService.rootId ||
-            (widget.entry.contentUri != null &&
-                widget.entry.contentUri!.isNotEmpty))) {
-      final asset = await serviceLocator
-          .mediaLibraryService()
-          .findByRelativePath(widget.entry.relativePath);
-      if (asset != null) {
-        final dir = await getTemporaryDirectory();
-        final file = await serviceLocator
-            .mediaLibraryService()
-            .materializeTemp(asset, dir);
-        path = file?.path;
-      }
-    }
-    if (!widget.isSelf && widget.peerFingerprint != null) {
-      final dir = await getTemporaryDirectory();
-      final dest = File(
-        p.join(
-          dir.path,
-          'pv_${DateTime.now().millisecondsSinceEpoch}_${widget.entry.name}',
-        ),
+
+    try {
+      MediaKit.ensureInitialized();
+      final player = Player(
+        configuration: const PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
       );
-      final n = await serviceLocator.peerApiClient().downloadToFile(
-            widget.peerFingerprint!,
-            FileContentHandler.path,
-            destFile: dest,
-            query: {
-              'rootId': widget.entry.rootId,
-              'path': widget.entry.relativePath,
-            },
-          );
-      if (n != null) {
-        path = dest.path;
-        _tempVideo = dest;
+      final controller = VideoController(player);
+
+      if (widget.isSelf) {
+        String? path = widget.entry.absolutePath;
+        if ((path == null || path.isEmpty) &&
+            widget.entry.rootId == MediaLibraryService.rootId) {
+          final asset = await serviceLocator
+              .mediaLibraryService()
+              .findByRelativePath(widget.entry.relativePath);
+          if (asset != null) {
+            final dir = await getTemporaryDirectory();
+            final file = await serviceLocator
+                .mediaLibraryService()
+                .materializeTemp(asset, dir);
+            path = file?.path;
+          }
+        }
+        if (path == null || path.isEmpty) {
+          throw Exception('本地视频不可用');
+        }
+        await player.open(Media(path), play: widget.isActive);
+      } else {
+        final fp = widget.peerFingerprint;
+        if (fp == null) throw Exception('缺少对端');
+        final target =
+            await serviceLocator.peerApiClient().authenticatedGetTarget(
+                  fp,
+                  FileContentHandler.path,
+                  query: {
+                    'rootId': widget.entry.rootId,
+                    'path': widget.entry.relativePath,
+                  },
+                );
+        if (target == null) throw Exception('无法解析播放地址');
+        final platform = player.platform;
+        if (platform is NativePlayer) {
+          // 局域网自签证书：鉴权靠 Bearer；TLS 钉扎由配对表保证信任边界。
+          await platform.setProperty('tls-verify', 'no');
+          await platform.setProperty('demuxer-max-bytes', '256MiB');
+          await platform.setProperty('stream-buffer-size', '8MB');
+        }
+        await player.open(
+          Media(target.url, httpHeaders: target.headers),
+          play: widget.isActive,
+        );
       }
-    }
-    if (path == null || path.isEmpty) {
+
+      if (!mounted) {
+        await player.dispose();
+        return;
+      }
+      setState(() {
+        _player = player;
+        _videoController = controller;
+        _loading = false;
+      });
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '视频不可用';
+        _error = '$e';
       });
-      return;
     }
-    final player = Player();
-    final controller = VideoController(player);
-    await player.open(Media(Uri.file(path).toString()));
-    if (!mounted) {
-      await player.dispose();
-      return;
-    }
-    setState(() {
-      _player = player;
-      _videoController = controller;
-      _localPath = path;
-      _loading = false;
-    });
   }
 
   Future<void> _disposeVideo() async {
-    final p = _player;
+    final player = _player;
     _player = null;
     _videoController = null;
-    await p?.dispose();
+    if (player != null) {
+      try {
+        await player.dispose();
+      } catch (_) {}
+    }
+  }
+
+  String _sizeLabel(int n) {
+    if (n <= 0) return '';
+    if (n < 1024) return '$n B';
+    if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(0)} KB';
+    return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String get _originalButtonLabel {
+    if (_original.isDownloading) {
+      final pct = (_original.progress * 100).clamp(0, 100).toStringAsFixed(0);
+      return '下载中 $pct%';
+    }
+    if (_original.isSaving) return '保存中...';
+    if (_original.isSaved) return '已下载';
+    if (_original.hasFailure) {
+      return _original.isOriginalReady ? '重新保存' : '重新查看原图';
+    }
+    if (_original.isOriginalReady) return '下载原图';
+    final size = _sizeLabel(widget.entry.sizeBytes);
+    return size.isEmpty ? '查看原图' : '查看原图 ($size)';
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          if (widget.thumbnail != null)
-            Image.memory(widget.thumbnail!, fit: BoxFit.contain),
-          const Center(
-            child: CircularProgressIndicator(color: Colors.white),
-          ),
-        ],
-      );
-    }
     if (_error != null) {
       return Center(
         child: Text(_error!, style: const TextStyle(color: Colors.white70)),
       );
     }
 
-    if (widget.entry.isImage) {
-      if (_localPath != null) {
-        return ExtendedImage.file(
-          File(_localPath!),
-          fit: BoxFit.contain,
-          mode: ExtendedImageMode.gesture,
-          initGestureConfigHandler: (state) => GestureConfig(
-            minScale: 1.0,
-            maxScale: 4.0,
-            animationMaxScale: 4.5,
-            inPageView: true,
-            initialScale: 1.0,
-            cacheGesture: true,
-          ),
-        );
-      }
-      if (_imageBytes != null) {
-        return ExtendedImage.memory(
-          _imageBytes!,
-          fit: BoxFit.contain,
-          mode: ExtendedImageMode.gesture,
-          initGestureConfigHandler: (state) => GestureConfig(
-            minScale: 1.0,
-            maxScale: 4.0,
-            animationMaxScale: 4.5,
-            inPageView: true,
-            initialScale: 1.0,
-            cacheGesture: true,
-          ),
-        );
-      }
-      return const Center(
-        child: Text('图片不可用', style: TextStyle(color: Colors.white70)),
-      );
-    }
-
     if (widget.entry.isVideo) {
-      if (!widget.isActive || _videoController == null) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (widget.thumbnail != null)
-              Image.memory(widget.thumbnail!, fit: BoxFit.contain)
-            else
-              const ColoredBox(color: Colors.black),
-            const Center(
-              child: Icon(Icons.play_circle_outline,
-                  color: Colors.white54, size: 72),
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_videoController != null)
+            MaterialVideoControlsTheme(
+              normal: MaterialVideoControlsThemeData(
+                displaySeekBar: true,
+                seekOnDoubleTap: true,
+                seekBarMargin: const EdgeInsets.only(bottom: 16),
+                bottomButtonBar: [
+                  const MaterialPlayOrPauseButton(),
+                  const MaterialPositionIndicator(),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => widget
+                        .onFullscreenChanged(!widget.isVideoFullscreen),
+                    icon: Icon(
+                      widget.isVideoFullscreen
+                          ? Icons.fullscreen_exit
+                          : Icons.fullscreen,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              fullscreen: const MaterialVideoControlsThemeData(
+                displaySeekBar: true,
+                seekOnDoubleTap: true,
+              ),
+              child: Video(
+                controller: _videoController!,
+                controls: MaterialVideoControls,
+                fill: Colors.black,
+              ),
+            )
+          else
+            _buildPlaceholder(showSpinner: _loading),
+          if (!widget.isVideoFullscreen)
+            Positioned(
+              bottom: 48,
+              right: 16,
+              child: _VideoDownloadButton(
+                state: _original,
+                onTap: () {
+                  if (_original.isOriginalReady) {
+                    unawaited(_saveOriginal());
+                  } else {
+                    unawaited(_viewOriginal());
+                  }
+                },
+              ),
             ),
-          ],
-        );
-      }
-      return Video(
-        controller: _videoController!,
-        controls: MaterialVideoControls,
+        ],
       );
     }
 
-    return const SizedBox.expand();
+    // 图片
+    final originalFile = _original.localPath != null
+        ? File(_original.localPath!)
+        : null;
+    final showOriginal = _original.isOriginalReady &&
+        originalFile != null &&
+        originalFile.existsSync() &&
+        originalFile.lengthSync() > 0;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (showOriginal)
+          ExtendedImage.file(
+            originalFile,
+            fit: BoxFit.contain,
+            mode: ExtendedImageMode.gesture,
+            initGestureConfigHandler: (_) => GestureConfig(
+              minScale: 1,
+              maxScale: 4,
+              animationMinScale: 0.8,
+              animationMaxScale: 4.5,
+              inPageView: true,
+            ),
+          )
+        else if (_previewPath != null)
+          ExtendedImage.file(
+            File(_previewPath!),
+            fit: BoxFit.contain,
+            mode: ExtendedImageMode.gesture,
+            initGestureConfigHandler: (_) => GestureConfig(
+              minScale: 1,
+              maxScale: 4,
+              animationMinScale: 0.8,
+              animationMaxScale: 4.5,
+              inPageView: true,
+            ),
+          )
+        else if (_previewBytes != null)
+          ExtendedImage.memory(
+            _previewBytes!,
+            fit: BoxFit.contain,
+            mode: ExtendedImageMode.gesture,
+            initGestureConfigHandler: (_) => GestureConfig(
+              minScale: 1,
+              maxScale: 4,
+              animationMinScale: 0.8,
+              animationMaxScale: 4.5,
+              inPageView: true,
+            ),
+          )
+        else
+          _buildPlaceholder(showSpinner: _loading),
+        if (!widget.isSelf || !_original.isOriginalReady || !_original.isSaved)
+          Positioned(
+            bottom: 32,
+            left: 0,
+            right: 0,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: _OriginalActionButton(
+                label: _originalButtonLabel,
+                enabled: !_original.isDownloading &&
+                    !_original.isSaving &&
+                    !_original.isSaved,
+                isSaved: _original.isSaved,
+                onTap: () {
+                  if (_original.isOriginalReady) {
+                    unawaited(_saveOriginal());
+                  } else {
+                    unawaited(_viewOriginal());
+                  }
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPlaceholder({required bool showSpinner}) {
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (widget.thumbnail != null)
+            Image.memory(widget.thumbnail!, fit: BoxFit.contain),
+          if (showSpinner)
+            const Center(
+              child: CircularProgressIndicator(
+                color: Colors.white,
+                strokeWidth: 3,
+              ),
+            )
+          else if (widget.thumbnail == null)
+              const Center(
+                child: Icon(Icons.play_circle_outline,
+                    color: Colors.white54, size: 64),
+              ),
+        ],
+      ),
+    );
   }
 }
 
-extension on Future<FileSystemEntity> {
-  void ignore() {
-    then((_) {}, onError: (_) {});
+class _OriginalActionButton extends StatelessWidget {
+  const _OriginalActionButton({
+    required this.label,
+    required this.enabled,
+    required this.isSaved,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool enabled;
+  final bool isSaved;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isSaved ? Icons.check_circle : Icons.hd_outlined,
+                color: isSaved ? Colors.greenAccent : Colors.white,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: TextStyle(
+                  color: isSaved ? Colors.greenAccent : Colors.white,
+                  fontSize: 14,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
-/// 从 files 页打开画廊（淡入，对齐原客户端）。
+class _VideoDownloadButton extends StatelessWidget {
+  const _VideoDownloadButton({
+    required this.state,
+    required this.onTap,
+  });
+
+  final GalleryOriginalDownloadState state;
+  final VoidCallback onTap;
+
+  bool get _canTap =>
+      !state.isDownloading && !state.isSaving && !state.isSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: _canTap ? onTap : null,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (state.isDownloading)
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CircularProgressIndicator(
+                    value: state.progress > 0 ? state.progress : null,
+                    strokeWidth: 2.5,
+                    color: Colors.white,
+                  ),
+                ),
+              Icon(
+                state.isSaved
+                    ? Icons.check_rounded
+                    : state.hasFailure
+                        ? Icons.refresh_rounded
+                        : Icons.download_rounded,
+                color: state.isSaved ? Colors.greenAccent : Colors.white,
+                size: 22,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> openGalleryPreview({
   required BuildContext context,
   required List<FileEntry> mediaFiles,
@@ -470,34 +845,33 @@ Future<void> openGalleryPreview({
   String? peerFingerprint,
 }) async {
   if (mediaFiles.isEmpty) return;
-  final index = mediaFiles.indexWhere(
+  var initialIndex = mediaFiles.indexWhere(
     (e) =>
         e.rootId == current.rootId && e.relativePath == current.relativePath,
   );
-  if (index < 0) return;
-
+  if (initialIndex < 0) initialIndex = 0;
   final thumbs = <String, Uint8List>{};
   for (final e in mediaFiles) {
     final bytes = await FileThumbnailLoader.instance.load(
       entry: e,
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
-      maxPx: 128,
+      maxPx: 192,
     );
     if (bytes != null) {
-      thumbs['${e.rootId}|${e.relativePath}'] = bytes;
       thumbs[e.relativePath] = bytes;
+      thumbs['${e.rootId}|${e.relativePath}'] = bytes;
     }
   }
   if (!context.mounted) return;
-
   await Navigator.of(context).push(
-    PageRouteBuilder<void>(
-      opaque: false,
+    PageRouteBuilder(
+      opaque: true,
+      barrierColor: Colors.black,
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, animation, secondaryAnimation) => GalleryPage(
         mediaFiles: mediaFiles,
-        initialIndex: index,
+        initialIndex: initialIndex,
         isSelf: isSelf,
         peerFingerprint: peerFingerprint,
         thumbnails: thumbs,

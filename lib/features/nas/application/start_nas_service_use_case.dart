@@ -1,11 +1,18 @@
 import 'nas_service_switch.dart';
 
-/// 开启 NAS：写开关 → 触发 announce/前台联动（由 [NasServiceSwitch.onChanged]）。
+/// 开启 NAS：确保宿主在听 → 写开关 → announce（由 [NasServiceSwitch.onChanged]）。
 class StartNasServiceUseCase {
-  StartNasServiceUseCase({required NasServiceSwitch serviceSwitch})
-      : _switch = serviceSwitch;
+  StartNasServiceUseCase({
+    required NasServiceSwitch serviceSwitch,
+    Future<void> Function()? ensureHostRunning,
+  })  : _switch = serviceSwitch,
+        _ensureHostRunning = ensureHostRunning;
 
   final NasServiceSwitch _switch;
+  final Future<void> Function()? _ensureHostRunning;
 
-  Future<void> call() => _switch.setEnabled(true);
+  Future<void> call() async {
+    await _ensureHostRunning?.call();
+    await _switch.setEnabled(true);
+  }
 }

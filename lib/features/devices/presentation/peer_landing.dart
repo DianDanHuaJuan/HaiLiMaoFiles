@@ -19,15 +19,17 @@ Future<String> peerLandingPath(String fingerprint) async {
   try {
     final PeerApiResponse? response =
         await serviceLocator.peerApiClient().get(fingerprint, '/api/v1/info');
-    final data = response?.data;
-    if (data != null) {
-      final Map<String, dynamic> map = data is Map
-          ? Map<String, dynamic>.from(data)
-          : jsonDecode(data.toString()) as Map<String, dynamic>;
-      final caps = map['caps'];
-      if (caps is List && caps.any((c) => c.toString() == 'nas')) {
-        serviceLocator.peerRegistry().markNasService(fingerprint, true);
-        return RoutePaths.deviceFilesFor(fingerprint);
+    if (response != null && response.statusCode == 200) {
+      final data = response.data;
+      if (data != null) {
+        final Map<String, dynamic> map = data is Map
+            ? Map<String, dynamic>.from(data)
+            : jsonDecode(data.toString()) as Map<String, dynamic>;
+        final caps = map['caps'];
+        if (caps is List && caps.any((c) => c.toString() == 'nas')) {
+          serviceLocator.peerRegistry().markNasService(fingerprint, true);
+          return RoutePaths.deviceFilesFor(fingerprint);
+        }
       }
     }
   } catch (_) {}

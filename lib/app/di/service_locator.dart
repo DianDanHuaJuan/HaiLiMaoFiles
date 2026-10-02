@@ -839,7 +839,10 @@ class ServiceLocator {
     final sw = nasServiceSwitch();
     return _nasControlCubit ??= NasControlCubit(
       serviceSwitch: sw,
-      start: StartNasServiceUseCase(serviceSwitch: sw),
+      start: StartNasServiceUseCase(
+        serviceSwitch: sw,
+        ensureHostRunning: ensureHostRunning,
+      ),
       stop: StopNasServiceUseCase(serviceSwitch: sw),
     );
   }
