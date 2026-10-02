@@ -73,7 +73,7 @@ void main() {
     final response = await handler(
       Request(
         'GET',
-        Uri.parse('http://localhost/api/v1/files'),
+        Uri.parse('http://localhost/api/v1/files?rootId=fs'),
         context: {peerKey: peer},
       ),
     );
@@ -96,7 +96,7 @@ void main() {
     final response = await handler(
       Request(
         'GET',
-        Uri.parse('http://localhost/api/v1/files?path=album'),
+        Uri.parse('http://localhost/api/v1/files?rootId=fs&path=album'),
         context: {peerKey: peer},
       ),
     );

@@ -11,6 +11,8 @@ import '../../../core/realtime/realtime_connection_registry.dart';
 import '../../../core/realtime/realtime_event.dart';
 import '../../../core/realtime/realtime_session_service.dart';
 import '../../../core/storage/share_writer.dart';
+import '../../../core/storage/media_scanner.dart';
+import '../../../features/nas/data/inbox/inbox_catalog_service.dart';
 import '../../../core/task/sha256_stream_calculator.dart';
 import '../../../core/task/transfer_task.dart';
 import '../../../core/task/transfer_task_store.dart';
@@ -30,6 +32,7 @@ class OfferAcceptService {
     required ShareWriter shareWriter,
     required RealtimeSessionService session,
     required RealtimeConnectionRegistry hubRegistry,
+    MediaScanner? mediaScanner,
     Sha256StreamCalculator sha256 = const Sha256StreamCalculator(),
     Future<void> Function()? onOutboxChanged,
   })  : _tasks = taskStore,
@@ -38,6 +41,7 @@ class OfferAcceptService {
         _writer = shareWriter,
         _session = session,
         _hub = hubRegistry,
+        _scanner = mediaScanner ?? MediaScanner(),
         _sha256 = sha256,
         _onOutboxChanged = onOutboxChanged;
 
@@ -47,6 +51,7 @@ class OfferAcceptService {
   final ShareWriter _writer;
   final RealtimeSessionService _session;
   final RealtimeConnectionRegistry _hub;
+  final MediaScanner _scanner;
   final Sha256StreamCalculator _sha256;
   final Future<void> Function()? _onOutboxChanged;
 
@@ -366,6 +371,8 @@ class OfferAcceptService {
         final opened = await _writer.openWriteSink(
           preferredFileName: task.fileName,
           expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+          relativeDir:
+              InboxCatalogService.relativeDirFor(task.peerFingerprint),
         );
         await opened.sink.close();
         written = opened.result;
@@ -411,6 +418,8 @@ class OfferAcceptService {
           throw const AppException(code: 'checksum', message: '校验失败');
         }
       }
+
+      await _scanner.scanPath(dest.path);
 
       await _tasks.updateState(
         taskId,

@@ -309,12 +309,38 @@ class _NasServiceChip extends StatelessWidget {
         context,
         title: '开启 NAS 文件共享？',
         message:
-            '开启后，已配对设备可浏览并下载本机共享目录（默认 Download/diubangfiles）。'
-            '聊天互传不受影响；可随时关闭。',
+            '开启后，已配对设备可浏览本机相册（MediaStore）并下载；'
+            '对方上传的文件会落入共享根下 inbox/<设备>/，写入后尽量被系统相册收录。'
+            '文档等非媒体仍可通过共享目录访问。'
+            '将申请相册、视频与全部文件访问权限。聊天互传不受影响；可随时关闭。',
         okLabel: '开启',
       );
       if (!ok) return;
       await cubit.ackFirstConfirm();
+    }
+    if (value) {
+      final perm =
+          await serviceLocator.permissionService().requestAllStorageForNas();
+      if (!context.mounted) return;
+      if (!perm.manageExternalOk) {
+        final goSettings = await AppDialog.confirm(
+          context,
+          title: '需要全部文件访问权限',
+          message:
+              '为完整共享本机文件，请在系统设置中允许「所有文件访问 / 文件与媒体」。'
+              '也可稍后在设置中授权。',
+          okLabel: '去设置',
+          cancelLabel: '仍然开启',
+        );
+        if (goSettings) {
+          await serviceLocator.permissionService().openAppSettings();
+          if (!context.mounted) return;
+        }
+      } else if (!perm.mediaOk && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('未获得相册/视频权限，对端可能看不到媒体文件')),
+        );
+      }
     }
     await cubit.setEnabled(value);
   }

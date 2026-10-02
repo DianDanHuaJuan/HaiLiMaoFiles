@@ -5,6 +5,9 @@ abstract final class StorageConstants {
   /// 共享根文件夹名（公共 Download 下与应用文档目录下同名）。
   static const folderName = 'diubangfiles';
 
+  /// 对端写入专属目录名（CurrentRoot 下 `inbox/<peerFingerprint>/`）。
+  static const inboxFolder = 'inbox';
+
   /// 设置/概览展示用相对路径文案。
   static const displayPathLabel = 'Download/diubangfiles';
 

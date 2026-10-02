@@ -3,6 +3,7 @@ package com.diubangwenjian.bridge
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -12,9 +13,10 @@ import com.diubangwenjian.WenJianApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 
-/// MediaStore 图库桥：扁平列举图/视频 + 按 contentUri 读字节/缩略图。
+/// MediaStore 图库桥：扁平列举图/视/音 + 读字节/缩略图/扫描/删除。
 object MediaStoreBridge {
     private const val CHANNEL = "com.diubangwenjian/mediastore"
 
@@ -38,6 +40,14 @@ object MediaStoreBridge {
                             ),
                         )
                     }
+                    "queryAudio" -> {
+                        result.success(
+                            queryMediaFiles(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                "audio",
+                            ),
+                        )
+                    }
                     "readMediaFile" -> {
                         val uri = call.argument<String>("uri") ?: ""
                         val rangeStart = call.argument<Number>("rangeStart")?.toLong()
@@ -53,6 +63,24 @@ object MediaStoreBridge {
                             result.error("thumb_failed", e.message, null)
                         }
                     }
+                    "scanPath" -> {
+                        val path = call.argument<String>("path") ?: ""
+                        val mime = call.argument<String>("mimeType")
+                        if (path.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            scanPath(path, mime) { ok -> result.success(ok) }
+                        }
+                    }
+                    "deleteMedia" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        val path = call.argument<String>("path")
+                        try {
+                            result.success(deleteMedia(uri, path))
+                        } catch (e: Exception) {
+                            result.error("delete_failed", e.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -64,7 +92,6 @@ object MediaStoreBridge {
 
     private fun queryMediaFiles(contentUri: Uri, type: String): List<Map<String, Any?>> {
         val results = mutableListOf<Map<String, Any?>>()
-        val excludePrefix = "/storage/emulated/0/Download/diubangfiles/"
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
@@ -74,15 +101,13 @@ object MediaStoreBridge {
             MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.BUCKET_DISPLAY_NAME,
         )
-        val selection = "${MediaStore.MediaColumns.DATA} NOT LIKE ?"
-        val selectionArgs = arrayOf("$excludePrefix%")
         var cursor: android.database.Cursor? = null
         try {
             cursor = appContext().contentResolver.query(
                 contentUri,
                 projection,
-                selection,
-                selectionArgs,
+                null,
+                null,
                 "${MediaStore.MediaColumns.DATE_MODIFIED} DESC",
             )
             cursor?.let {
@@ -119,6 +144,55 @@ object MediaStoreBridge {
             cursor?.close()
         }
         return results
+    }
+
+    private fun scanPath(path: String, mimeType: String?, callback: (Boolean) -> Unit) {
+        try {
+            val file = File(path)
+            if (!file.exists()) {
+                callback(false)
+                return
+            }
+            MediaScannerConnection.scanFile(
+                appContext(),
+                arrayOf(path),
+                if (mimeType.isNullOrBlank()) null else arrayOf(mimeType),
+            ) { _, uri ->
+                callback(uri != null)
+            }
+        } catch (_: Exception) {
+            callback(false)
+        }
+    }
+
+    private fun deleteMedia(uriString: String, absolutePath: String?): Boolean {
+        val resolver = appContext().contentResolver
+        var deleted = false
+        if (uriString.isNotBlank()) {
+            try {
+                val uri = Uri.parse(uriString)
+                val n = resolver.delete(uri, null, null)
+                deleted = n > 0
+            } catch (_: Exception) {
+                deleted = false
+            }
+        }
+        if (!deleted && !absolutePath.isNullOrBlank()) {
+            try {
+                val file = File(absolutePath)
+                if (file.exists() && file.delete()) {
+                    deleted = true
+                    MediaScannerConnection.scanFile(
+                        appContext(),
+                        arrayOf(absolutePath),
+                        null,
+                        null,
+                    )
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return deleted
     }
 
     private fun readMediaFile(

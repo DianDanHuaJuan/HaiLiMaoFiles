@@ -54,6 +54,7 @@ import '../../features/nas/data/api/services/dashboard_payload_builder.dart';
 import '../../features/nas/data/api/services/thumbnail_service.dart';
 import '../../features/nas/data/api/services/video_hls_session_service.dart';
 import '../../features/nas/data/backup/backup_catalog_service.dart';
+import '../../features/nas/data/inbox/inbox_catalog_service.dart';
 import '../../features/nas/data/share_path_resolver.dart';
 import '../../features/nas/data/webdav/handlers/propfind_handler.dart';
 import '../../features/nas/presentation/cubits/nas_control_cubit.dart';
@@ -113,6 +114,7 @@ class ServiceLocator {
   ThumbnailService? _thumbnailService;
   DashboardPayloadBuilder? _dashboardBuilder;
   BackupCatalogService? _backupCatalog;
+  InboxCatalogService? _inboxCatalog;
   bool _nasStackMounted = false;
   Future<TransferTaskStore>? _transferTaskStoreFuture;
   Future<ChatRepository>? _chatRepositoryFuture;
@@ -553,15 +555,28 @@ class ServiceLocator {
   void _mountNasStack(Router router) {
     if (_nasStackMounted) return;
     final reader = shareReader();
-    final writer = shareWriter();
     final resolver = sharePathResolver();
-    final mediaLib = mediaLibraryService();
     final thumbs = thumbnailService();
+    final mediaLib = mediaLibraryService();
+    final inbox = inboxCatalogService();
     final dash = dashboardPayloadBuilder();
     final hls = VideoHlsSessionService(
       resolver: resolver.resolveFile,
       ffmpeg: FfmpegLocator(),
     );
+
+    Future<({String fileName, String rootId})> receivePeerFile({
+      required String preferredFileName,
+      required List<int> bytes,
+      required String peerFingerprint,
+    }) async {
+      final r = await inbox.receiveFile(
+        peerFingerprint: peerFingerprint,
+        preferredFileName: preferredFileName,
+        bytes: bytes,
+      );
+      return (fileName: r.fileName, rootId: r.rootId);
+    }
 
     router.get(
       FileListHandler.path,
@@ -573,19 +588,16 @@ class ServiceLocator {
     );
     router.get(
       FileContentHandler.path,
-      FileContentHandler(resolver: resolver, mediaLibrary: mediaLib).handler,
+      FileContentHandler(
+        resolver: resolver,
+        mediaLibrary: mediaLib,
+      ).handler,
     );
     router.put(
       FileUploadHandler.path,
       FileUploadHandler(
         resolver: resolver,
-        writeBytes: ({required preferredFileName, required bytes}) async {
-          final r = await writer.writeBytes(
-            preferredFileName: preferredFileName,
-            bytes: bytes,
-          );
-          return (fileName: r.fileName, rootId: r.rootId);
-        },
+        writeBytes: receivePeerFile,
       ).handler,
     );
     router.get(
@@ -606,7 +618,10 @@ class ServiceLocator {
     );
     router.post(
       BatchDeleteHandler.path,
-      BatchDeleteHandler(shareReader: reader).handler,
+      BatchDeleteHandler(
+        shareReader: reader,
+        mediaLibrary: mediaLib,
+      ).handler,
     );
     router.get(
       DeviceProfileHandler.path,
@@ -643,7 +658,11 @@ class ServiceLocator {
     router.add('PROPFIND', davRootPath, PropfindHandler(shareReader: reader).handler);
     router.get(davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
     router.add('HEAD', davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
-    router.put(davRootPath, DavPutHandler(shareWriter: writer).handler, prefix: true);
+    router.put(
+      davRootPath,
+      DavPutHandler(receiveFile: receivePeerFile).handler,
+      prefix: true,
+    );
     router.add(
       'DELETE',
       davRootPath,
@@ -677,6 +696,13 @@ class ServiceLocator {
       _backupCatalog ??= BackupCatalogService(
         rootStore: storageRootStore(),
         shareWriter: shareWriter(),
+      );
+
+  InboxCatalogService inboxCatalogService() =>
+      _inboxCatalog ??= InboxCatalogService(
+        rootStore: storageRootStore(),
+        shareWriter: shareWriter(),
+        mediaLibrary: mediaLibraryService(),
       );
 
   /// 挂载传文件 / Chat / WS 路由（幂等）。聊天页、配对完成、已有 peers 时调用。

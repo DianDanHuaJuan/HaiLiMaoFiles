@@ -241,30 +241,6 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
 
   Future<void> _resolveImage() async {
     if (widget.isSelf) {
-      if (widget.entry.rootId == MediaLibraryService.rootId) {
-        final lib = serviceLocator.mediaLibraryService();
-        final asset =
-            await lib.findByRelativePath(widget.entry.relativePath);
-        if (asset != null) {
-          final path = asset.absolutePath;
-          if (path != null && path.isNotEmpty && await File(path).exists()) {
-            if (!mounted) return;
-            setState(() {
-              _localPath = path;
-              _loading = false;
-            });
-            return;
-          }
-          final bytes = await lib.readBytes(asset);
-          if (!mounted) return;
-          setState(() {
-            _imageBytes = bytes;
-            _loading = false;
-            if (bytes == null) _error = '图片加载失败';
-          });
-          return;
-        }
-      }
       final path = widget.entry.absolutePath;
       if (path != null && path.isNotEmpty) {
         if (!mounted) return;
@@ -273,6 +249,23 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
           _loading = false;
         });
         return;
+      }
+      if (widget.entry.rootId == MediaLibraryService.rootId ||
+          (widget.entry.contentUri != null &&
+              widget.entry.contentUri!.isNotEmpty)) {
+        final asset = await serviceLocator
+            .mediaLibraryService()
+            .findByRelativePath(widget.entry.relativePath);
+        if (asset != null) {
+          final bytes = await serviceLocator.mediaLibraryService().readBytes(asset);
+          if (!mounted) return;
+          setState(() {
+            _imageBytes = bytes;
+            _loading = false;
+            if (bytes == null) _error = '图片加载失败';
+          });
+          return;
+        }
       }
     } else {
       final fp = widget.peerFingerprint;
@@ -312,21 +305,22 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
     });
     String? path = widget.isSelf ? widget.entry.absolutePath : null;
     if (widget.isSelf &&
-        widget.entry.rootId == MediaLibraryService.rootId) {
-      final lib = serviceLocator.mediaLibraryService();
-      final asset = await lib.findByRelativePath(widget.entry.relativePath);
+        (path == null || path.isEmpty) &&
+        (widget.entry.rootId == MediaLibraryService.rootId ||
+            (widget.entry.contentUri != null &&
+                widget.entry.contentUri!.isNotEmpty))) {
+      final asset = await serviceLocator
+          .mediaLibraryService()
+          .findByRelativePath(widget.entry.relativePath);
       if (asset != null) {
-        final abs = asset.absolutePath;
-        if (abs != null && abs.isNotEmpty && await File(abs).exists()) {
-          path = abs;
-        } else {
-          final tempDir = await getTemporaryDirectory();
-          final temp = await lib.materializeTemp(asset, tempDir);
-          path = temp?.path;
-          _tempVideo = temp;
-        }
+        final dir = await getTemporaryDirectory();
+        final file = await serviceLocator
+            .mediaLibraryService()
+            .materializeTemp(asset, dir);
+        path = file?.path;
       }
-    } else if (!widget.isSelf && widget.peerFingerprint != null) {
+    }
+    if (!widget.isSelf && widget.peerFingerprint != null) {
       final dir = await getTemporaryDirectory();
       final dest = File(
         p.join(

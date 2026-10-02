@@ -78,6 +78,7 @@ class RemotePeerFileProvider implements FileProvider {
         isDirectory: m['isDirectory'] == true,
         sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
         modifiedAtMs: (m['modifiedAtMs'] as num?)?.toInt() ?? 0,
+        contentUri: m['contentUri'] as String?,
       );
     }).toList();
     return (rootId: resolvedRoot, items: entries);

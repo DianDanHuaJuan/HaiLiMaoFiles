@@ -35,9 +35,12 @@ class ShareWriter {
   static const _statsChannel = MethodChannel('com.diubangwenjian/system_stats');
 
   /// 将 [bytes] 写入当前共享根；重名自动加后缀（`name (1).ext`）。
+  ///
+  /// [relativeDir] 为根下相对子目录（如 `inbox/abcd`），禁止 `..` / 绝对路径。
   Future<ShareWriteResult> writeBytes({
     required String preferredFileName,
     required List<int> bytes,
+    String relativeDir = '',
   }) async {
     final root = await _roots.ensureCurrent();
     if (root.revoked) {
@@ -55,8 +58,7 @@ class ShareWriter {
 
     await _ensureSpace(root.uriOrPath, bytes.length);
 
-    final dir = Directory(root.uriOrPath);
-    await dir.create(recursive: true);
+    final dir = await _resolveWriteDir(root.uriOrPath, relativeDir);
     final uniqueName = await _uniqueName(dir, preferredFileName);
     final file = File(p.join(dir.path, uniqueName));
     try {
@@ -88,6 +90,7 @@ class ShareWriter {
     required String preferredFileName,
     int? expectedLength,
     String? appendToPath,
+    String relativeDir = '',
   }) async {
     final root = await _roots.ensureCurrent();
     if (root.revoked || root.kind != StorageRootKind.path) {
@@ -115,8 +118,7 @@ class ShareWriter {
       }
     }
 
-    final dir = Directory(root.uriOrPath);
-    await dir.create(recursive: true);
+    final dir = await _resolveWriteDir(root.uriOrPath, relativeDir);
     final uniqueName = await _uniqueName(dir, preferredFileName);
     final file = File(p.join(dir.path, uniqueName));
     final sink = file.openWrite();
@@ -128,6 +130,34 @@ class ShareWriter {
         rootId: root.id,
       ),
     );
+  }
+
+  Future<Directory> _resolveWriteDir(String rootPath, String relativeDir) async {
+    final trimmed = relativeDir.trim().replaceAll('\\', '/');
+    if (trimmed.isEmpty) {
+      final dir = Directory(rootPath);
+      await dir.create(recursive: true);
+      return dir;
+    }
+    if (trimmed.contains('..') ||
+        trimmed.startsWith('/') ||
+        p.isAbsolute(trimmed)) {
+      throw const AppException(
+        code: 'storage_bad_path',
+        message: '非法写入子目录',
+      );
+    }
+    final joined = p.normalize(p.join(rootPath, trimmed));
+    final canonicalRoot = p.normalize(rootPath);
+    if (!p.isWithin(canonicalRoot, joined) && joined != canonicalRoot) {
+      throw const AppException(
+        code: 'storage_bad_path',
+        message: '写入路径越界',
+      );
+    }
+    final dir = Directory(joined);
+    await dir.create(recursive: true);
+    return dir;
   }
 
   Future<void> _ensureSpace(String dirPath, int needBytes) async {

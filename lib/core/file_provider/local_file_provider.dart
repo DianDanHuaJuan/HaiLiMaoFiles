@@ -1,4 +1,3 @@
-import '../storage/media_library_service.dart';
 import '../storage/share_reader.dart';
 import '../storage/storage_root.dart';
 import '../storage/storage_root_store.dart';
@@ -9,14 +8,11 @@ class LocalFileProvider implements FileProvider {
   LocalFileProvider({
     required ShareReader shareReader,
     required StorageRootStore rootStore,
-    MediaLibraryService? mediaLibrary,
   })  : _reader = shareReader,
-        _roots = rootStore,
-        _media = mediaLibrary;
+        _roots = rootStore;
 
   final ShareReader _reader;
   final StorageRootStore _roots;
-  final MediaLibraryService? _media;
 
   @override
   bool get isRemote => false;
@@ -39,24 +35,6 @@ class LocalFileProvider implements FileProvider {
     required String rootId,
     String path = '',
   }) async {
-    if (rootId == MediaLibraryService.rootId) {
-      final media = _media;
-      if (media == null) return const [];
-      final assets = await media.listAll();
-      return [
-        for (final a in assets)
-          FileEntry(
-            name: a.displayName,
-            relativePath: a.relativePath,
-            rootId: MediaLibraryService.rootId,
-            rootDisplayName: MediaLibraryService.rootDisplayName,
-            isDirectory: false,
-            sizeBytes: a.sizeBytes,
-            modifiedAtMs: a.modifiedAtMs,
-            absolutePath: a.absolutePath,
-          ),
-      ];
-    }
     final entries = await _reader.listDirectory(
       rootId: rootId,
       relativePath: path,
@@ -81,10 +59,8 @@ class LocalFileProvider implements FileProvider {
   Future<bool> delete({
     required String rootId,
     required String relativePath,
-  }) async {
-    if (rootId == MediaLibraryService.rootId) return false;
-    return _reader.deleteEntry(rootId: rootId, relativePath: relativePath);
-  }
+  }) =>
+      _reader.deleteEntry(rootId: rootId, relativePath: relativePath);
 
   Future<StorageRoot> ensureCurrent() => _roots.ensureCurrent();
 }

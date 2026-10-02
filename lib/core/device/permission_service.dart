@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart'
     as permission_handler;
 
@@ -28,6 +31,30 @@ class PermissionService {
     return status.isGranted;
   }
 
+  /// NAS 开启前申请媒体 + 全部文件访问。
+  Future<NasStoragePermissionResult> requestAllStorageForNas() async {
+    final photos = await requestPhotosPermission();
+    final videos = await requestVideosPermission();
+    await requestStoragePermission();
+
+    var manageGranted = true;
+    if (!kIsWeb && Platform.isAndroid) {
+      final manage = permission_handler.Permission.manageExternalStorage;
+      final status = await manage.status;
+      if (!status.isGranted) {
+        final after = await manage.request();
+        manageGranted = after.isGranted;
+      } else {
+        manageGranted = true;
+      }
+    }
+
+    return NasStoragePermissionResult(
+      mediaOk: photos || videos,
+      manageExternalOk: manageGranted,
+    );
+  }
+
   Future<bool> checkStoragePermission() async {
     final status = await permission_handler.Permission.storage.status;
     return status.isGranted;
@@ -49,4 +76,14 @@ class PermissionService {
   ) async {
     return permissions.request();
   }
+}
+
+class NasStoragePermissionResult {
+  const NasStoragePermissionResult({
+    required this.mediaOk,
+    required this.manageExternalOk,
+  });
+
+  final bool mediaOk;
+  final bool manageExternalOk;
 }

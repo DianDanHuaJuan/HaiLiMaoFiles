@@ -10,13 +10,12 @@ import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../../../../core/file_provider/file_thumbnail_loader.dart';
-import '../../../../core/file_provider/nas_top_root.dart';
 import '../../../../features/preview/presentation/pages/gallery_page.dart';
 import '../cubits/device_files_cubit.dart';
 
 /// 设备文件浏览页（本机 / 对端共享区）。
 ///
-/// Stage C–F：网格壳 + 缩略图 + 预览 + 上传/下载。
+/// 网格与四分类对齐原 DiuBangNASClient FileListView / FileCategoryFilter。
 class DeviceFilesPage extends StatelessWidget {
   const DeviceFilesPage({
     super.key,
@@ -58,7 +57,10 @@ class _DeviceFilesView extends StatelessWidget {
                 : '对端文件');
 
         return Scaffold(
+          backgroundColor: Colors.white,
           appBar: AppBar(
+            backgroundColor: Colors.white,
+            elevation: 0,
             leading: state.selectionMode
                 ? IconButton(
                     icon: const Icon(Icons.close),
@@ -102,15 +104,6 @@ class _DeviceFilesView extends StatelessWidget {
                   icon: const Icon(Icons.swap_horiz_outlined),
                 ),
                 IconButton(
-                  tooltip: state.gridMode ? '列表' : '网格',
-                  onPressed: cubit.toggleGridMode,
-                  icon: Icon(
-                    state.gridMode
-                        ? Icons.view_list_outlined
-                        : Icons.grid_view_outlined,
-                  ),
-                ),
-                IconButton(
                   tooltip: '多选',
                   onPressed: cubit.enterSelection,
                   icon: const Icon(Icons.checklist),
@@ -138,22 +131,15 @@ class _DeviceFilesView extends StatelessWidget {
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _TopRootBar(),
-              if (cubit.isSelf && !state.isLibraryRoot)
-                _FilterBar(state: state),
-              if (!state.isLibraryRoot) _BreadcrumbBar(state: state),
-              if (state.isLibraryRoot)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    '原机图库（只读扁平列表）',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                ),
-              if (!state.isLibraryRoot) _CategoryBar(state: state),
+              if (cubit.isSelf) _SourceFilterBar(state: state),
+              _BreadcrumbBar(state: state),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
+                child: _CategoryFilterBar(),
+              ),
               if (state.error != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                   child: Text(
                     state.error!,
                     style: TextStyle(color: scheme.error, fontSize: 13),
@@ -164,23 +150,12 @@ class _DeviceFilesView extends StatelessWidget {
                     ? const Center(child: CircularProgressIndicator())
                     : state.visibleEntries.isEmpty
                         ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(
-                                state.isLibraryRoot
-                                    ? '原机目录暂无图片/视频\n请确认已授予相册权限'
-                                    : '共享目录暂无文件\n可切换到「原机目录」浏览图库',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: scheme.onSurfaceVariant,
-                                  height: 1.4,
-                                ),
-                              ),
+                            child: Text(
+                              '当前目录为空',
+                              style: TextStyle(color: scheme.onSurfaceVariant),
                             ),
                           )
-                        : state.gridMode
-                            ? _GridBody(entries: state.visibleEntries)
-                            : _ListBody(entries: state.visibleEntries),
+                        : _GridBody(entries: state.visibleEntries),
               ),
             ],
           ),
@@ -280,60 +255,84 @@ Future<void> openFilePreview(BuildContext context, FileEntry entry) async {
   );
 }
 
-class _TopRootBar extends StatelessWidget {
-  const _TopRootBar();
+/// 对齐原客户端 FileCategoryFilter：四分类等宽卡片。
+class _CategoryFilterBar extends StatelessWidget {
+  const _CategoryFilterBar();
+
+  IconData _icon(FileCategoryFilter c) => switch (c) {
+        FileCategoryFilter.photo => Icons.photo_outlined,
+        FileCategoryFilter.video => Icons.videocam_outlined,
+        FileCategoryFilter.document => Icons.description_outlined,
+        FileCategoryFilter.other => Icons.folder_outlined,
+      };
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.watch<DeviceFilesCubit>();
-    final selected = cubit.state.topRoot;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      child: SizedBox(
-        height: 36,
-        child: Row(
-          children: [
-            for (final root in NasTopRoot.values) ...[
-              GestureDetector(
-                onTap: () => cubit.switchTopRoot(root),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: selected == root
-                        ? Theme.of(context).colorScheme.primary
-                        : Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: selected == root
-                          ? Theme.of(context).colorScheme.primary
-                          : const Color(0xFFE0E0E0),
+    final selected = cubit.state.category;
+    return Row(
+      children: [
+        for (final category in FileCategoryFilter.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                right: category != FileCategoryFilter.values.last ? 12 : 0,
+              ),
+              child: Material(
+                color: selected == category
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => cubit.setCategory(category),
+                  child: Container(
+                    height: 56,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected == category
+                            ? Theme.of(context).colorScheme.primary
+                            : const Color(0xFFE0E0E0),
+                      ),
                     ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    root.label,
-                    style: TextStyle(
-                      color: selected == root
-                          ? Colors.white
-                          : const Color(0xFF6D6C6A),
-                      fontSize: 13,
-                      fontWeight:
-                          selected == root ? FontWeight.w600 : FontWeight.normal,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _icon(category),
+                          size: 20,
+                          color: selected == category
+                              ? Colors.white
+                              : const Color(0xFF6D6C6A),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          category.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: selected == category
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: selected == category
+                                ? Colors.white
+                                : const Color(0xFF6D6C6A),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              if (root != NasTopRoot.values.last) const SizedBox(width: 8),
-            ],
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.state});
+class _SourceFilterBar extends StatelessWidget {
+  const _SourceFilterBar({required this.state});
 
   final DeviceFilesState state;
 
@@ -341,7 +340,7 @@ class _FilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cubit = context.read<DeviceFilesCubit>();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -362,36 +361,6 @@ class _FilterBar extends StatelessWidget {
   }
 }
 
-class _CategoryBar extends StatelessWidget {
-  const _CategoryBar({required this.state});
-
-  final DeviceFilesState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<DeviceFilesCubit>();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final c in FileCategoryFilter.values)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  label: Text(c.label),
-                  selected: state.category == c,
-                  onSelected: (_) => cubit.setCategory(c),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _BreadcrumbBar extends StatelessWidget {
   const _BreadcrumbBar({required this.state});
 
@@ -403,7 +372,7 @@ class _BreadcrumbBar extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final segments = state.breadcrumbSegments;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -444,6 +413,7 @@ class _BreadcrumbBar extends StatelessWidget {
   }
 }
 
+/// 对齐原客户端：4 列、间距 4、正方形格子、不显示名称/大小。
 class _GridBody extends StatelessWidget {
   const _GridBody({required this.entries});
 
@@ -452,52 +422,28 @@ class _GridBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 0.78,
+        crossAxisCount: 4,
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
+        childAspectRatio: 1,
       ),
       itemCount: entries.length,
-      itemBuilder: (context, index) => _EntryTile(
-        entry: entries[index],
-        dense: true,
-      ),
-    );
-  }
-}
-
-class _ListBody extends StatelessWidget {
-  const _ListBody({required this.entries});
-
-  final List<FileEntry> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) => _EntryTile(
-        entry: entries[index],
-        dense: false,
-      ),
+      itemBuilder: (context, index) => _EntryTile(entry: entries[index]),
     );
   }
 }
 
 class _EntryTile extends StatelessWidget {
-  const _EntryTile({required this.entry, required this.dense});
+  const _EntryTile({required this.entry});
 
   final FileEntry entry;
-  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<DeviceFilesCubit>();
     final state = cubit.state;
-    final scheme = Theme.of(context).colorScheme;
     final selected = cubit.isSelected(entry);
 
     void onTap() {
@@ -519,111 +465,36 @@ class _EntryTile extends StatelessWidget {
       }
     }
 
-    final icon = _iconFor(entry);
-    final subtitle = entry.isDirectory ? '文件夹' : entry.sizeLabel;
-
-    if (dense) {
-      return Material(
-        color: selected
-            ? scheme.primary.withValues(alpha: 0.12)
-            : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: _ThumbOrIcon(
-                          entry: entry,
-                          isSelf: cubit.isSelf,
-                          peerId: cubit.peerId,
-                          fallback: icon,
-                        ),
-                      ),
-                      if (state.selectionMode && !entry.isDirectory)
-                        Positioned(
-                          top: 0,
-                          right: 0,
-                          child: Icon(
-                            selected
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                            size: 20,
-                            color: selected
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Text(
-                  entry.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: scheme.onSurface),
-                ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return ListTile(
-      selected: selected,
-      leading: SizedBox(
-        width: 44,
-        height: 44,
-        child: _ThumbOrIcon(
-          entry: entry,
-          isSelf: cubit.isSelf,
-          peerId: cubit.peerId,
-          fallback: icon,
-        ),
-      ),
-      title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle),
-      trailing: state.selectionMode && !entry.isDirectory
-          ? Icon(
-              selected ? Icons.check_circle : Icons.radio_button_unchecked,
-              color: selected ? scheme.primary : scheme.onSurfaceVariant,
-            )
-          : entry.isDirectory
-              ? const Icon(Icons.chevron_right)
-              : null,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       onLongPress: onLongPress,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(
+            color: Colors.white,
+            child: _ThumbOrIcon(
+              entry: entry,
+              isSelf: cubit.isSelf,
+              peerId: cubit.peerId,
+            ),
+          ),
+          if (state.selectionMode && !entry.isDirectory)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Icon(
+                selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 20,
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.white70,
+              ),
+            ),
+        ],
+      ),
     );
-  }
-
-  IconData _iconFor(FileEntry e) {
-    if (e.isDirectory) return Icons.folder_outlined;
-    if (e.isImage) return Icons.image_outlined;
-    if (e.isVideo) return Icons.videocam_outlined;
-    const docs = {
-      'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt',
-    };
-    if (docs.contains(e.extension)) return Icons.description_outlined;
-    const audio = {'mp3', 'wav', 'aac', 'flac', 'm4a', 'ogg'};
-    if (audio.contains(e.extension)) return Icons.audiotrack_outlined;
-    return Icons.insert_drive_file_outlined;
   }
 }
 
@@ -632,19 +503,66 @@ class _ThumbOrIcon extends StatelessWidget {
     required this.entry,
     required this.isSelf,
     required this.peerId,
-    required this.fallback,
   });
 
   final FileEntry entry;
   final bool isSelf;
   final String? peerId;
-  final IconData fallback;
+
+  Color _bg() {
+    if (entry.isDirectory) return const Color(0xFFEAF4EC);
+    if (entry.isImage) return const Color(0xFFF1EFE7);
+    if (entry.isVideo) return const Color(0xFFE9EEF7);
+    const docs = {'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'};
+    if (docs.contains(entry.extension)) return const Color(0xFFF4ECE7);
+    return const Color(0xFFF2F1EE);
+  }
+
+  Color _fg() {
+    if (entry.isDirectory) return const Color(0xFF3D8A5A);
+    if (entry.isImage) return const Color(0xFF9B7A48);
+    if (entry.isVideo) return const Color(0xFF5777A8);
+    const docs = {'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'};
+    if (docs.contains(entry.extension)) return const Color(0xFFB5664C);
+    return const Color(0xFF7C7974);
+  }
+
+  IconData _icon() {
+    if (entry.isDirectory) return Icons.folder;
+    if (entry.isImage) return Icons.image;
+    if (entry.isVideo) return Icons.videocam;
+    switch (entry.extension) {
+      case 'pdf':
+        return Icons.picture_as_pdf;
+      case 'doc':
+      case 'docx':
+        return Icons.article;
+      case 'xls':
+      case 'xlsx':
+        return Icons.grid_on;
+      case 'ppt':
+      case 'pptx':
+        return Icons.slideshow;
+      case 'zip':
+      case 'rar':
+      case '7z':
+        return Icons.folder_zip;
+      case 'mp3':
+      case 'wav':
+      case 'flac':
+        return Icons.audio_file;
+      default:
+        return Icons.insert_drive_file;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     if (entry.isDirectory || (!entry.isImage && !entry.isVideo)) {
-      return Center(child: Icon(fallback, color: scheme.primary, size: 36));
+      return ColoredBox(
+        color: _bg(),
+        child: Center(child: Icon(_icon(), size: 32, color: _fg())),
+      );
     }
     return FutureBuilder<Uint8List?>(
       future: FileThumbnailLoader.instance.load(
@@ -655,17 +573,18 @@ class _ThumbOrIcon extends StatelessWidget {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null || bytes.isEmpty) {
-          return Center(child: Icon(fallback, color: scheme.primary, size: 36));
+          return ColoredBox(
+            color: _bg(),
+            child: Center(child: Icon(_icon(), size: 32, color: _fg())),
+          );
         }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: Image.memory(
-            bytes,
-            fit: BoxFit.cover,
-            width: double.infinity,
-            height: double.infinity,
-            gaplessPlayback: true,
-          ),
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
         );
       },
     );

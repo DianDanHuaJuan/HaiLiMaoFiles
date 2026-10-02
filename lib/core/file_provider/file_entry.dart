@@ -9,6 +9,7 @@ class FileEntry {
     required this.sizeBytes,
     required this.modifiedAtMs,
     this.absolutePath,
+    this.contentUri,
   });
 
   final String name;
@@ -21,6 +22,9 @@ class FileEntry {
 
   /// 仅本机 path 根有值。
   final String? absolutePath;
+
+  /// MediaStore contentUri（library 根）。
+  final String? contentUri;
 
   String get extension {
     final i = name.lastIndexOf('.');
@@ -37,6 +41,11 @@ class FileEntry {
       !isDirectory &&
       const {'mp4', 'mkv', 'avi', 'mov', 'webm', '3gp'}.contains(extension);
 
+  bool get isAudio =>
+      !isDirectory &&
+      const {'mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac', 'amr'}
+          .contains(extension);
+
   String get sizeLabel {
     if (isDirectory) return '';
     final n = sizeBytes;
@@ -46,23 +55,23 @@ class FileEntry {
   }
 }
 
-enum FileCategoryFilter { all, photo, video, document, other }
+enum FileCategoryFilter { photo, video, document, other }
 
 extension FileCategoryFilterX on FileCategoryFilter {
   String get label => switch (this) {
-        FileCategoryFilter.all => '全部',
         FileCategoryFilter.photo => '照片',
         FileCategoryFilter.video => '视频',
         FileCategoryFilter.document => '文档',
         FileCategoryFilter.other => '其他',
       };
 
+  bool get isMediaLibraryCategory =>
+      this == FileCategoryFilter.photo || this == FileCategoryFilter.video;
+
   bool matches(FileEntry e) {
-    if (this == FileCategoryFilter.all) return true;
     // 目录始终可见，便于在筛选态下继续下钻。
     if (e.isDirectory) return true;
     return switch (this) {
-      FileCategoryFilter.all => true,
       FileCategoryFilter.photo => e.isImage,
       FileCategoryFilter.video => e.isVideo,
       FileCategoryFilter.document => const {

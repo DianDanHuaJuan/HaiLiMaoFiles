@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import '../../app/di/service_locator.dart';
 import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
-import '../storage/media_library_service.dart';
 import 'file_entry.dart';
 
 /// 本机 / 对端文件缩略图（内存 LRU）。
@@ -44,7 +43,7 @@ class FileThumbnailLoader {
       maxPx: maxPx,
     ).then((bytes) {
       _inflight.remove(key);
-      if (bytes != null && bytes.isEmpty == false) {
+      if (bytes != null && bytes.isNotEmpty) {
         _cache[key] = bytes;
         while (_cache.length > _maxEntries) {
           _cache.remove(_cache.keys.first);
@@ -64,11 +63,13 @@ class FileThumbnailLoader {
   }) async {
     try {
       if (isSelf) {
-        if (entry.rootId == MediaLibraryService.rootId) {
+        if (entry.rootId == 'library' ||
+            (entry.contentUri != null && entry.contentUri!.isNotEmpty)) {
           final lib = serviceLocator.mediaLibraryService();
           final asset = await lib.findByRelativePath(entry.relativePath);
-          if (asset == null) return null;
-          return lib.thumbnailFor(asset, maxPx: maxPx);
+          if (asset != null) {
+            return lib.thumbnailFor(asset, maxPx: maxPx);
+          }
         }
         final path = entry.absolutePath;
         if (path == null || path.isEmpty) return null;

@@ -34,9 +34,6 @@ class ThumbnailHandler {
         if (rootId.isEmpty || name.isEmpty) {
           return Response.badRequest(body: 'rootId and name required');
         }
-        if (rootId == 'fs') {
-          rootId = (await resolver.currentRoot()).id;
-        }
         if (rootId == MediaLibraryService.rootId) {
           final asset = await mediaLibrary.findByRelativePath(name);
           if (asset == null) return Response.notFound('file not found');
@@ -53,6 +50,9 @@ class ThumbnailHandler {
               'cache-control': 'private, max-age=3600',
             },
           );
+        }
+        if (rootId == 'fs') {
+          rootId = (await resolver.currentRoot()).id;
         }
         final file =
             await resolver.resolveFile(rootId: rootId, relativePath: name);
@@ -109,9 +109,6 @@ class BatchThumbnailHandler {
             if (rootId.isEmpty || name.isEmpty) {
               return {'rootId': rootId, 'name': name, 'ok': false};
             }
-            if (rootId == 'fs') {
-              rootId = (await resolver.currentRoot()).id;
-            }
             if (rootId == MediaLibraryService.rootId) {
               final asset = await mediaLibrary.findByRelativePath(name);
               if (asset == null) {
@@ -130,6 +127,9 @@ class BatchThumbnailHandler {
                 'ok': true,
                 'jpegBase64': base64Encode(bytes),
               };
+            }
+            if (rootId == 'fs') {
+              rootId = (await resolver.currentRoot()).id;
             }
             final file =
                 await resolver.resolveFile(rootId: rootId, relativePath: name);
@@ -163,9 +163,13 @@ class BatchThumbnailHandler {
 class BatchDeleteHandler {
   static const path = '/api/v1/files/batch-delete';
 
-  BatchDeleteHandler({required this.shareReader});
+  BatchDeleteHandler({
+    required this.shareReader,
+    required this.mediaLibrary,
+  });
 
   final ShareReader shareReader;
+  final MediaLibraryService mediaLibrary;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -182,7 +186,7 @@ class BatchDeleteHandler {
         final errors = <String>[];
         for (final rawItem in items) {
           final m = Map<String, dynamic>.from(rawItem as Map);
-          final rootId = m['rootId'] as String? ?? '';
+          var rootId = m['rootId'] as String? ?? '';
           final rel = ((m['relativePath'] as String?) ??
                   (m['name'] as String?) ??
                   '')
@@ -192,10 +196,18 @@ class BatchDeleteHandler {
             continue;
           }
           try {
-            final ok = await shareReader.deleteEntry(
-              rootId: rootId,
-              relativePath: rel,
-            );
+            final bool ok;
+            if (rootId == MediaLibraryService.rootId) {
+              ok = await mediaLibrary.deleteByRelativePath(rel);
+            } else {
+              if (rootId == 'fs') {
+                // shareReader 需要真实 root id；fs 别名在此不解析，交给调用方。
+              }
+              ok = await shareReader.deleteEntry(
+                rootId: rootId,
+                relativePath: rel,
+              );
+            }
             if (ok) {
               deleted++;
             } else {
@@ -246,7 +258,7 @@ class DeviceProfileHandler {
       };
 }
 
-/// PUT /api/v1/files/upload?name= —— 写入当前共享根（REST 上传）。
+/// PUT /api/v1/files/upload?name= —— 写入对端专属 inbox 目录。
 class FileUploadHandler {
   static const path = '/api/v1/files/upload';
 
@@ -259,6 +271,7 @@ class FileUploadHandler {
   final Future<({String fileName, String rootId})> Function({
     required String preferredFileName,
     required List<int> bytes,
+    required String peerFingerprint,
   }) writeBytes;
 
   Handler get handler => (Request request) async {
@@ -276,6 +289,7 @@ class FileUploadHandler {
           final result = await writeBytes(
             preferredFileName: p.basename(name),
             bytes: bytes,
+            peerFingerprint: peer.fingerprint,
           );
           return Response.ok(
             jsonEncode({

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../device/permission_service.dart';
+import '../file_provider/file_entry.dart';
 
 /// MediaStore 图库条目（扁平 /library）。
 class MediaLibraryAsset {
@@ -13,7 +14,7 @@ class MediaLibraryAsset {
     required this.displayName,
     required this.sizeBytes,
     required this.modifiedAtMs,
-    required this.isVideo,
+    required this.mediaKind,
     this.absolutePath,
     this.mimeType = '',
     this.bucketDisplayName = '',
@@ -24,10 +25,14 @@ class MediaLibraryAsset {
   final String displayName;
   final int sizeBytes;
   final int modifiedAtMs;
-  final bool isVideo;
+  final String mediaKind; // image | video | audio
   final String? absolutePath;
   final String mimeType;
   final String bucketDisplayName;
+
+  bool get isVideo => mediaKind == 'video';
+  bool get isImage => mediaKind == 'image';
+  bool get isAudio => mediaKind == 'audio';
 
   /// 对外相对路径：用稳定 id，避免重名覆盖。
   String get relativePath => id;
@@ -40,28 +45,45 @@ class MediaLibraryAsset {
       displayName: map['displayName'] as String? ?? '',
       sizeBytes: (map['size'] as num?)?.toInt() ?? 0,
       modifiedAtMs: (map['dateModified'] as num?)?.toInt() ?? 0,
-      isVideo: type == 'video',
+      mediaKind: type.isEmpty ? 'image' : type,
       absolutePath: (map['absolutePath'] as String?)?.trim(),
       mimeType: map['mimeType'] as String? ?? '',
       bucketDisplayName: map['bucketDisplayName'] as String? ?? '',
     );
   }
+
+  FileEntry toFileEntry() => FileEntry(
+        name: displayName.isEmpty ? id : displayName,
+        relativePath: relativePath,
+        rootId: MediaLibraryService.rootId,
+        rootDisplayName: MediaLibraryService.rootDisplayName,
+        isDirectory: false,
+        sizeBytes: sizeBytes,
+        modifiedAtMs: modifiedAtMs,
+        absolutePath: absolutePath,
+        contentUri: contentUri,
+      );
 }
 
-/// 本机 MediaStore 扁平库（对应原 NAS `/library`）。
+/// 本机 MediaStore 扁平库（对应 NAS `rootId=library`）。
 class MediaLibraryService {
   MediaLibraryService({MethodChannel? channel})
       : _channel =
             channel ?? const MethodChannel('com.diubangwenjian/mediastore');
 
   static const rootId = 'library';
-  static const rootDisplayName = '原机目录';
+  static const rootDisplayName = '原机媒体';
 
   final MethodChannel _channel;
 
   List<MediaLibraryAsset>? _cache;
   DateTime? _cacheAt;
   static const _ttl = Duration(seconds: 30);
+
+  void invalidateCache() {
+    _cache = null;
+    _cacheAt = null;
+  }
 
   Future<List<MediaLibraryAsset>> listAll({bool forceRefresh = false}) async {
     if (!forceRefresh &&
@@ -76,12 +98,12 @@ class MediaLibraryService {
       return _cache!;
     }
     try {
-      // 服务端对端浏览也需要本机已授权相册；失败则返回空列表。
       await PermissionService().requestPhotosPermission();
       await PermissionService().requestVideosPermission();
       final images = await _query('queryImages');
       final videos = await _query('queryVideos');
-      final merged = [...images, ...videos]
+      final audio = await _query('queryAudio');
+      final merged = [...images, ...videos, ...audio]
         ..sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
       _cache = merged;
       _cacheAt = DateTime.now();
@@ -93,12 +115,24 @@ class MediaLibraryService {
     }
   }
 
+  /// [path] 可选过滤：`image` / `video` / `audio`；空=全部。
+  Future<List<MediaLibraryAsset>> listFiltered({
+    String path = '',
+    bool forceRefresh = false,
+  }) async {
+    final all = await listAll(forceRefresh: forceRefresh);
+    final filter = path.trim().toLowerCase();
+    if (filter.isEmpty) return all;
+    return all.where((a) => a.mediaKind == filter).toList(growable: false);
+  }
+
   Future<MediaLibraryAsset?> findByRelativePath(String relativePath) async {
     final all = await listAll();
     for (final a in all) {
       if (a.relativePath == relativePath || a.displayName == relativePath) {
         return a;
       }
+      if (a.id == relativePath) return a;
     }
     return null;
   }
@@ -149,6 +183,7 @@ class MediaLibraryService {
     MediaLibraryAsset asset, {
     int maxPx = 256,
   }) async {
+    if (asset.isAudio) return null;
     try {
       final raw = await _channel.invokeMethod<List<int>>(
         'loadThumbnailFromUri',
@@ -159,6 +194,29 @@ class MediaLibraryService {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<bool> deleteAsset(MediaLibraryAsset asset) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('deleteMedia', {
+        'uri': asset.contentUri,
+        if (asset.absolutePath != null && asset.absolutePath!.isNotEmpty)
+          'path': asset.absolutePath,
+      });
+      if (ok == true) {
+        invalidateCache();
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> deleteByRelativePath(String relativePath) async {
+    final asset = await findByRelativePath(relativePath);
+    if (asset == null) return false;
+    return deleteAsset(asset);
   }
 
   /// 落临时文件供流式 HTTP / 本机播放。

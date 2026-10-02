@@ -7,7 +7,6 @@ import 'package:shelf/shelf.dart';
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/storage/share_reader.dart';
-import '../../../../../core/storage/share_writer.dart';
 import '../../../../../core/storage/storage_root.dart';
 import '../../share_path_resolver.dart';
 
@@ -134,11 +133,15 @@ class DavGetHandler {
       };
 }
 
-/// PUT /dav/name 或 /dav/rootId/name —— 写当前共享根（rootId 忽略，只写 CurrentRoot）。
+/// PUT /dav/name 或 /dav/rootId/name —— 写入对端专属 inbox（rootId 忽略）。
 class DavPutHandler {
-  DavPutHandler({required this.shareWriter});
+  DavPutHandler({required this.receiveFile});
 
-  final ShareWriter shareWriter;
+  final Future<({String fileName, String rootId})> Function({
+    required String preferredFileName,
+    required List<int> bytes,
+    required String peerFingerprint,
+  }) receiveFile;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -153,9 +156,10 @@ class DavPutHandler {
           (prev, chunk) => prev..addAll(chunk),
         );
         try {
-          final result = await shareWriter.writeBytes(
+          final result = await receiveFile(
             preferredFileName: p.basename(name),
             bytes: bytes,
+            peerFingerprint: peer.fingerprint,
           );
           return Response(
             201,

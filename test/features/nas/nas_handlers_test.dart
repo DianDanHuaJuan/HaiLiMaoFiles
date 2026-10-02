@@ -11,6 +11,8 @@ import 'package:shelf/shelf.dart';
 import 'package:diubangwenjian/core/auth/peer_fingerprint_middleware.dart';
 import 'package:diubangwenjian/core/common/key_value_store.dart';
 import 'package:diubangwenjian/core/identity/peer.dart';
+import 'package:diubangwenjian/core/storage/media_library_service.dart';
+import 'package:diubangwenjian/core/storage/media_scanner.dart';
 import 'package:diubangwenjian/core/storage/share_reader.dart';
 import 'package:diubangwenjian/core/storage/share_writer.dart';
 import 'package:diubangwenjian/core/storage/storage_constants.dart';
@@ -20,6 +22,7 @@ import 'package:diubangwenjian/features/nas/data/api/handlers/dashboard_handlers
 import 'package:diubangwenjian/features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import 'package:diubangwenjian/features/nas/data/api/services/dashboard_payload_builder.dart';
 import 'package:diubangwenjian/features/nas/data/api/services/thumbnail_service.dart';
+import 'package:diubangwenjian/features/nas/data/inbox/inbox_catalog_service.dart';
 import 'package:diubangwenjian/features/nas/data/share_path_resolver.dart';
 import 'package:diubangwenjian/features/nas/data/webdav/handlers/propfind_handler.dart';
 import 'package:diubangwenjian/core/storage/local_system_stats.dart';
@@ -94,7 +97,10 @@ void main() {
     final f = File(p.join(tempDir.path, 'kill.txt'));
     await f.writeAsString('x');
     final reader = ShareReader(rootStore: roots);
-    final handler = BatchDeleteHandler(shareReader: reader).handler;
+    final handler = BatchDeleteHandler(
+      shareReader: reader,
+      mediaLibrary: MediaLibraryService(),
+    ).handler;
     final response = await handler(
       Request(
         'POST',
@@ -129,13 +135,39 @@ void main() {
     expect(map['storageAvailBytes'], 600);
   });
 
-  test('WebDAV PUT 写入当前根', () async {
-    final handler = DavPutHandler(shareWriter: writer).handler;
+  test('WebDAV PUT 写入对端 inbox', () async {
+    final inbox = InboxCatalogService(
+      rootStore: roots,
+      shareWriter: writer,
+      mediaScanner: MediaScanner(),
+    );
+    final handler = DavPutHandler(
+      receiveFile: ({
+        required preferredFileName,
+        required bytes,
+        required peerFingerprint,
+      }) async {
+        final r = await inbox.receiveFile(
+          peerFingerprint: peerFingerprint,
+          preferredFileName: preferredFileName,
+          bytes: bytes,
+        );
+        return (fileName: r.fileName, rootId: r.rootId);
+      },
+    ).handler;
     final response = await handler(
       authed('PUT', '/dav/hello.bin', body: [1, 2, 3, 4]),
     );
     expect(response.statusCode, 201);
-    expect(await File(p.join(tempDir.path, 'hello.bin')).exists(), isTrue);
+    final dest = File(
+      p.join(
+        tempDir.path,
+        'inbox',
+        InboxCatalogService.peerDirName(peer.fingerprint),
+        'hello.bin',
+      ),
+    );
+    expect(await dest.exists(), isTrue);
   });
 
   test('MKCOL 创建子目录', () async {
