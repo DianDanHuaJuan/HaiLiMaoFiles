@@ -45,9 +45,14 @@ class FileListHandler {
             return Response.forbidden('invalid path');
           }
 
+          final offset =
+              int.tryParse(request.url.queryParameters['offset'] ?? '') ?? 0;
+          final limit =
+              int.tryParse(request.url.queryParameters['limit'] ?? '') ?? 0;
+
           // 默认对外媒体墙；文件树请显式 rootId=fs。
           if (rootId.isEmpty || rootId == MediaLibraryService.rootId) {
-            return _libraryResponse(relPath);
+            return _libraryResponse(relPath, offset: offset, limit: limit);
           }
 
           if (rootId == 'fs') {
@@ -87,18 +92,46 @@ class FileListHandler {
         }
       };
 
-  Future<Response> _libraryResponse(String pathFilter) async {
+  Future<Response> _libraryResponse(
+    String pathFilter, {
+    int offset = 0,
+    int limit = 0,
+  }) async {
     try {
-      final assets = await mediaLibrary
-          .listFiltered(path: pathFilter)
-          .timeout(const Duration(seconds: 45));
+      // limit<=0：兼容旧客户端全量；否则分页（默认页 120）。
+      final pageLimit = limit <= 0 ? 0 : limit.clamp(1, 500);
+      final MediaLibraryPage page;
+      if (pageLimit == 0) {
+        final assets = await mediaLibrary
+            .listFiltered(path: pathFilter)
+            .timeout(const Duration(seconds: 45));
+        page = MediaLibraryPage(
+          items: assets,
+          total: assets.length,
+          offset: 0,
+          limit: assets.length,
+          hasMore: false,
+        );
+      } else {
+        page = await mediaLibrary
+            .listPage(
+              path: pathFilter,
+              offset: offset < 0 ? 0 : offset,
+              limit: pageLimit,
+            )
+            .timeout(const Duration(seconds: 45));
+      }
       return Response.ok(
         jsonEncode({
           'rootId': MediaLibraryService.rootId,
           'path': pathFilter,
-          'count': assets.length,
+          'count': page.items.length,
+          'total': page.total,
+          'offset': page.offset,
+          'limit': page.limit,
+          'hasMore': page.hasMore,
           'items': [
-            for (final a in assets)
+            for (final a in page.items)
               {
                 'name': a.displayName.isEmpty ? a.id : a.displayName,
                 'relativePath': a.relativePath,
@@ -108,6 +141,7 @@ class FileListHandler {
                 'rootId': MediaLibraryService.rootId,
                 'rootDisplayName': MediaLibraryService.rootDisplayName,
                 'contentUri': a.contentUri,
+                'mediaKind': a.mediaKind,
               },
           ],
         }),
@@ -120,6 +154,10 @@ class FileListHandler {
           'rootId': MediaLibraryService.rootId,
           'path': pathFilter,
           'count': 0,
+          'total': 0,
+          'offset': 0,
+          'limit': 0,
+          'hasMore': false,
           'items': <Map<String, dynamic>>[],
           'warning': '$e',
         }),

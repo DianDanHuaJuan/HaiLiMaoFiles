@@ -1,11 +1,31 @@
 import 'dart:convert';
 
 import '../network/peer_api_client.dart';
+import '../storage/media_library_service.dart';
 import '../storage/storage_root.dart';
 import '../../features/nas/data/api/handlers/file_list_handler.dart';
 import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import 'file_entry.dart';
 import 'file_provider.dart';
+
+/// 远程列表分页结果。
+class RemoteFilePage {
+  const RemoteFilePage({
+    required this.rootId,
+    required this.items,
+    required this.total,
+    required this.hasMore,
+    required this.offset,
+    required this.limit,
+  });
+
+  final String rootId;
+  final List<FileEntry> items;
+  final int total;
+  final bool hasMore;
+  final int offset;
+  final int limit;
+}
 
 class RemotePeerFileProvider implements FileProvider {
   RemotePeerFileProvider({
@@ -39,19 +59,37 @@ class RemotePeerFileProvider implements FileProvider {
     required String rootId,
     String path = '',
   }) async {
-    final page = await _fetch(rootId: rootId, path: path);
+    final page = await listPage(rootId: rootId, path: path);
     return page.items;
   }
+
+  /// 分页列表；[limit]≤0 时对端返回全量（兼容）。
+  Future<RemoteFilePage> listPage({
+    required String rootId,
+    String path = '',
+    int offset = 0,
+    int limit = 120,
+  }) =>
+      _fetch(
+        rootId: rootId,
+        path: path,
+        offset: offset,
+        limit: limit,
+      );
 
   /// 首次进入可不传 rootId。
   Future<({String rootId, List<FileEntry> items})> listDefault({
     String path = '',
-  }) =>
-      _fetch(rootId: '', path: path);
+  }) async {
+    final page = await _fetch(rootId: '', path: path);
+    return (rootId: page.rootId, items: page.items);
+  }
 
-  Future<({String rootId, List<FileEntry> items})> _fetch({
+  Future<RemoteFilePage> _fetch({
     required String rootId,
     required String path,
+    int offset = 0,
+    int limit = 0,
   }) async {
     final response = await _api.get(
       peerFingerprint,
@@ -59,6 +97,8 @@ class RemotePeerFileProvider implements FileProvider {
       query: {
         if (rootId.isNotEmpty) 'rootId': rootId,
         if (path.isNotEmpty) 'path': path,
+        if (offset > 0) 'offset': '$offset',
+        if (limit > 0) 'limit': '$limit',
       },
       // MediaStore 全量列举可能较慢，避免 12s 默认超时误报不可达。
       receiveTimeout: const Duration(seconds: 60),
@@ -80,6 +120,14 @@ class RemotePeerFileProvider implements FileProvider {
     final items = (map['items'] as List<dynamic>? ?? const []);
     final entries = items.map((raw) {
       final m = Map<String, dynamic>.from(raw as Map);
+      var mediaKind = m['mediaKind'] as String?;
+      // 旧对端无 mediaKind 时：library + path 过滤可推断。
+      if ((mediaKind == null || mediaKind.isEmpty) &&
+          (resolvedRoot == MediaLibraryService.rootId || rootId == 'library')) {
+        if (path == 'image' || path == 'video' || path == 'audio') {
+          mediaKind = path;
+        }
+      }
       return FileEntry(
         name: m['name'] as String? ?? '',
         relativePath:
@@ -90,9 +138,20 @@ class RemotePeerFileProvider implements FileProvider {
         sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
         modifiedAtMs: (m['modifiedAtMs'] as num?)?.toInt() ?? 0,
         contentUri: m['contentUri'] as String?,
+        mediaKind: mediaKind,
       );
     }).toList();
-    return (rootId: resolvedRoot, items: entries);
+    final total = (map['total'] as num?)?.toInt() ?? entries.length;
+    final hasMore = map['hasMore'] == true ||
+        (limit > 0 && offset + entries.length < total);
+    return RemoteFilePage(
+      rootId: resolvedRoot,
+      items: entries,
+      total: total,
+      hasMore: hasMore,
+      offset: (map['offset'] as num?)?.toInt() ?? offset,
+      limit: (map['limit'] as num?)?.toInt() ?? (limit > 0 ? limit : entries.length),
+    );
   }
 
   @override

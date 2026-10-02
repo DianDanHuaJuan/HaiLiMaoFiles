@@ -11,6 +11,7 @@ import '../../../../core/storage/storage_root.dart';
 class DeviceFilesState {
   const DeviceFilesState({
     this.loading = true,
+    this.loadingMore = false,
     this.entries = const [],
     this.rootId = '',
     this.rootDisplayName = '',
@@ -20,11 +21,14 @@ class DeviceFilesState {
     this.gridMode = true,
     this.selectionMode = false,
     this.selected = const {},
+    this.hasMore = false,
+    this.total = 0,
     this.error,
     this.busy = false,
   });
 
   final bool loading;
+  final bool loadingMore;
   final List<FileEntry> entries;
   final String rootId;
   final String rootDisplayName;
@@ -34,6 +38,8 @@ class DeviceFilesState {
   final bool gridMode;
   final bool selectionMode;
   final Set<String> selected;
+  final bool hasMore;
+  final int total;
   final String? error;
   final bool busy;
 
@@ -49,6 +55,7 @@ class DeviceFilesState {
 
   DeviceFilesState copyWith({
     bool? loading,
+    bool? loadingMore,
     List<FileEntry>? entries,
     String? rootId,
     String? rootDisplayName,
@@ -58,12 +65,15 @@ class DeviceFilesState {
     bool? gridMode,
     bool? selectionMode,
     Set<String>? selected,
+    bool? hasMore,
+    int? total,
     String? error,
     bool clearError = false,
     bool? busy,
   }) =>
       DeviceFilesState(
         loading: loading ?? this.loading,
+        loadingMore: loadingMore ?? this.loadingMore,
         entries: entries ?? this.entries,
         rootId: rootId ?? this.rootId,
         rootDisplayName: rootDisplayName ?? this.rootDisplayName,
@@ -73,6 +83,8 @@ class DeviceFilesState {
         gridMode: gridMode ?? this.gridMode,
         selectionMode: selectionMode ?? this.selectionMode,
         selected: selected ?? this.selected,
+        hasMore: hasMore ?? this.hasMore,
+        total: total ?? this.total,
         error: clearError ? null : (error ?? this.error),
         busy: busy ?? this.busy,
       );
@@ -84,6 +96,8 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
     this.peerId,
     this.peerTitle,
   }) : super(const DeviceFilesState());
+
+  static const pageSize = 120;
 
   final bool isSelf;
   final String? peerId;
@@ -113,21 +127,44 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
   }
 
   Future<void> refresh() async {
-    emit(state.copyWith(loading: true, clearError: true));
+    emit(
+      state.copyWith(
+        loading: true,
+        loadingMore: false,
+        hasMore: false,
+        total: 0,
+        clearError: true,
+      ),
+    );
     try {
       if (isSelf) {
-        await _refreshLocal();
+        await _refreshLocal(reset: true);
       } else {
-        await _refreshRemote();
+        await _refreshRemote(reset: true);
       }
     } catch (e) {
-      emit(state.copyWith(loading: false, error: '$e'));
+      emit(state.copyWith(loading: false, loadingMore: false, error: '$e'));
     }
   }
 
-  Future<void> _refreshLocal() async {
+  Future<void> loadMore() async {
+    if (state.loading || state.loadingMore || !state.hasMore) return;
+    if (!state.category.isMediaLibraryCategory) return;
+    emit(state.copyWith(loadingMore: true, clearError: true));
+    try {
+      if (isSelf) {
+        await _emitLibraryEntries(append: true);
+      } else {
+        await _refreshRemoteLibrary(append: true);
+      }
+    } catch (e) {
+      emit(state.copyWith(loadingMore: false, error: '$e'));
+    }
+  }
+
+  Future<void> _refreshLocal({required bool reset}) async {
     if (state.category.isMediaLibraryCategory) {
-      await _emitLibraryEntries(forceRefresh: true);
+      await _emitLibraryEntries(forceRefresh: true, append: false);
       return;
     }
 
@@ -162,9 +199,12 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
           emit(
             state.copyWith(
               loading: false,
+              loadingMore: false,
               entries: merged,
               rootId: current.id,
               rootDisplayName: '全部来源',
+              hasMore: false,
+              total: merged.length,
               clearError: true,
             ),
           );
@@ -193,33 +233,24 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
     emit(
       state.copyWith(
         loading: false,
+        loadingMore: false,
         entries: entries,
         rootId: resolved.id,
         rootDisplayName: resolved.displayName,
+        hasMore: false,
+        total: entries.length,
         clearError: true,
       ),
     );
   }
 
-  Future<void> _refreshRemote() async {
-    final remote = _provider as RemotePeerFileProvider;
+  Future<void> _refreshRemote({required bool reset}) async {
     if (state.category.isMediaLibraryCategory) {
-      final entries = await remote.list(
-        rootId: MediaLibraryService.rootId,
-        path: state.category == FileCategoryFilter.photo ? 'image' : 'video',
-      );
-      emit(
-        state.copyWith(
-          loading: false,
-          entries: entries,
-          rootId: MediaLibraryService.rootId,
-          rootDisplayName: MediaLibraryService.rootDisplayName,
-          clearError: true,
-        ),
-      );
+      await _refreshRemoteLibrary(append: false);
       return;
     }
 
+    final remote = _provider as RemotePeerFileProvider;
     var entries = await remote.list(
       rootId: 'fs',
       path: state.path,
@@ -242,6 +273,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
     emit(
       state.copyWith(
         loading: false,
+        loadingMore: false,
         entries: entries,
         rootId: resolvedRoot,
         rootDisplayName: entries.isNotEmpty
@@ -249,24 +281,63 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
                 ? '共享区'
                 : entries.first.rootDisplayName)
             : '共享区',
+        hasMore: false,
+        total: entries.length,
         clearError: true,
       ),
     );
   }
 
-  Future<void> _emitLibraryEntries({bool forceRefresh = false}) async {
+  Future<void> _refreshRemoteLibrary({required bool append}) async {
+    final remote = _provider as RemotePeerFileProvider;
     final kind =
         state.category == FileCategoryFilter.photo ? 'image' : 'video';
-    final assets = await serviceLocator.mediaLibraryService().listFiltered(
-          path: kind,
-          forceRefresh: forceRefresh,
-        );
+    final offset = append ? state.entries.length : 0;
+    final page = await remote.listPage(
+      rootId: MediaLibraryService.rootId,
+      path: kind,
+      offset: offset,
+      limit: pageSize,
+    );
+    final next = append ? [...state.entries, ...page.items] : page.items;
     emit(
       state.copyWith(
         loading: false,
-        entries: [for (final a in assets) a.toFileEntry()],
+        loadingMore: false,
+        entries: next,
         rootId: MediaLibraryService.rootId,
         rootDisplayName: MediaLibraryService.rootDisplayName,
+        hasMore: page.hasMore,
+        total: page.total,
+        clearError: true,
+      ),
+    );
+  }
+
+  Future<void> _emitLibraryEntries({
+    bool forceRefresh = false,
+    bool append = false,
+  }) async {
+    final kind =
+        state.category == FileCategoryFilter.photo ? 'image' : 'video';
+    final offset = append ? state.entries.length : 0;
+    final page = await serviceLocator.mediaLibraryService().listPage(
+          path: kind,
+          offset: offset,
+          limit: pageSize,
+          forceRefresh: forceRefresh && !append,
+        );
+    final mapped = [for (final a in page.items) a.toFileEntry()];
+    final next = append ? [...state.entries, ...mapped] : mapped;
+    emit(
+      state.copyWith(
+        loading: false,
+        loadingMore: false,
+        entries: next,
+        rootId: MediaLibraryService.rootId,
+        rootDisplayName: MediaLibraryService.rootDisplayName,
+        hasMore: page.hasMore,
+        total: page.total,
         clearError: true,
       ),
     );
@@ -289,13 +360,15 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
         rootId: wasMedia != isMedia ? '' : state.rootId,
         selectionMode: false,
         selected: {},
+        hasMore: false,
+        total: 0,
       ),
     );
     await refresh();
   }
 
   Future<void> setSource(ShareSourceFilter source) async {
-    emit(state.copyWith(source: source, path: '', rootId: ''));
+    emit(state.copyWith(source: source, path: '', rootId: '', hasMore: false));
     await refresh();
   }
 
@@ -335,6 +408,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
         path: entry.relativePath,
         selectionMode: false,
         selected: {},
+        hasMore: false,
       ),
     );
     await refresh();
@@ -346,16 +420,16 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
     final parent = parts.length <= 1
         ? ''
         : parts.sublist(0, parts.length - 1).join('/');
-    emit(state.copyWith(path: parent, selectionMode: false, selected: {}));
+    emit(state.copyWith(path: parent, selectionMode: false, selected: {}, hasMore: false));
     await refresh();
   }
 
   Future<void> goBreadcrumb(int index) async {
     if (index < 0) {
-      emit(state.copyWith(path: '', selectionMode: false, selected: {}));
+      emit(state.copyWith(path: '', selectionMode: false, selected: {}, hasMore: false));
     } else {
       final parts = state.breadcrumbSegments.take(index + 1).join('/');
-      emit(state.copyWith(path: parts, selectionMode: false, selected: {}));
+      emit(state.copyWith(path: parts, selectionMode: false, selected: {}, hasMore: false));
     }
     await refresh();
   }

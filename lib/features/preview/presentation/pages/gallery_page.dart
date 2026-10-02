@@ -15,7 +15,6 @@ import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/storage/media_library_service.dart';
 import '../../../../core/storage/public_media_saver.dart';
 import '../../../nas/data/api/handlers/file_list_handler.dart';
-import '../../../nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import '../cubit/gallery_original_download_state.dart';
 
 /// 全屏媒体画廊（对齐原 DiuBangNASClient：预览 / 查看原图 / 下载原图 / 视频在线播）。
@@ -51,13 +50,26 @@ class _GalleryPageState extends State<GalleryPage> {
     _currentIndex = widget.initialIndex.clamp(0, widget.mediaFiles.length - 1);
     _pageController = ExtendedPageController(initialPage: _currentIndex);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.black,
+      statusBarIconBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.black,
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarDividerColor: Colors.black,
+    ));
     MediaKit.ensureInitialized();
+    // 画廊内限制 Flutter ImageCache，避免与预览字节叠加爆内存。
+    final cache = PaintingBinding.instance.imageCache;
+    cache.maximumSize = 40;
+    cache.maximumSizeBytes = 80 << 20;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prefetchAround(_currentIndex));
   }
 
   @override
   void dispose() {
     clearGestureDetailsCache();
     _pageController.dispose();
+    PaintingBinding.instance.imageCache.clear();
     unawaited(
       SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]),
     );
@@ -65,12 +77,24 @@ class _GalleryPageState extends State<GalleryPage> {
     super.dispose();
   }
 
+  void _prefetchAround(int index) {
+    unawaited(
+      PreviewImageLoader.instance.prefetchNeighbors(
+        mediaFiles: widget.mediaFiles,
+        centerIndex: index,
+        isSelf: widget.isSelf,
+        peerFingerprint: widget.peerFingerprint,
+        radius: 2,
+      ),
+    );
+  }
+
   void _close() {
     if (_isVideoFullscreen) {
       unawaited(_setVideoFullscreen(false));
       return;
     }
-    Navigator.of(context).pop();
+    Navigator.of(context, rootNavigator: true).maybePop();
   }
 
   Future<void> _setVideoFullscreen(bool value) async {
@@ -112,41 +136,59 @@ class _GalleryPageState extends State<GalleryPage> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            ExtendedImageSlidePage(
-              child: ExtendedImageGesturePageView.builder(
-                controller: _pageController,
-                itemCount: widget.mediaFiles.length,
-                onPageChanged: (i) => setState(() => _currentIndex = i),
-                itemBuilder: (context, index) {
-                  final file = widget.mediaFiles[index];
-                  final thumb = widget.thumbnails[file.relativePath] ??
-                      widget.thumbnails['${file.rootId}|${file.relativePath}'];
-                  return _GalleryMediaPage(
-                    key: ValueKey('${file.rootId}|${file.relativePath}'),
-                    entry: file,
-                    isActive: index == _currentIndex,
-                    isSelf: widget.isSelf,
-                    peerFingerprint: widget.peerFingerprint,
-                    thumbnail: thumb,
-                    isVideoFullscreen:
-                        _isVideoFullscreen && index == _currentIndex,
-                    onFullscreenChanged: _setVideoFullscreen,
-                  );
-                },
-              ),
-            ),
-            if (!_isVideoFullscreen)
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 8,
-                right: 8,
-                child: IconButton(
-                  onPressed: _close,
-                  icon: const Icon(Icons.close, color: Colors.white, size: 28),
+        body: ColoredBox(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ExtendedImageSlidePage(
+                // 默认会用 Theme.scaffoldBackgroundColor（本项目米色），强制纯黑。
+                slidePageBackgroundHandler: (offset, pageSize) =>
+                    defaultSlidePageBackgroundHandler(
+                      offset: offset,
+                      pageSize: pageSize,
+                      color: Colors.black,
+                      pageGestureAxis: SlideAxis.both,
+                    ),
+                child: ExtendedImageGesturePageView.builder(
+                  controller: _pageController,
+                  itemCount: widget.mediaFiles.length,
+                  onPageChanged: (i) {
+                    setState(() => _currentIndex = i);
+                    _prefetchAround(i);
+                  },
+                  itemBuilder: (context, index) {
+                    final file = widget.mediaFiles[index];
+                    final thumb = widget.thumbnails[file.relativePath] ??
+                        widget.thumbnails['${file.rootId}|${file.relativePath}'];
+                    return ColoredBox(
+                      color: Colors.black,
+                      child: _GalleryMediaPage(
+                        key: ValueKey('${file.rootId}|${file.relativePath}'),
+                        entry: file,
+                        isActive: index == _currentIndex,
+                        isSelf: widget.isSelf,
+                        peerFingerprint: widget.peerFingerprint,
+                        thumbnail: thumb,
+                        isVideoFullscreen:
+                            _isVideoFullscreen && index == _currentIndex,
+                        onFullscreenChanged: _setVideoFullscreen,
+                      ),
+                    );
+                  },
                 ),
               ),
-          ],
+              if (!_isVideoFullscreen)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 8,
+                  right: 8,
+                  child: IconButton(
+                    onPressed: _close,
+                    icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -177,11 +219,7 @@ class _GalleryMediaPage extends StatefulWidget {
   State<_GalleryMediaPage> createState() => _GalleryMediaPageState();
 }
 
-class _GalleryMediaPageState extends State<_GalleryMediaPage>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
+class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   Uint8List? _previewBytes;
   String? _previewPath;
   bool _loading = true;
@@ -195,7 +233,12 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
   @override
   void initState() {
     super.initState();
-    unawaited(_resolve());
+    // 仅激活页解析；邻页靠 Gallery ±2 磁盘预取，禁止 KeepAlive 全量常驻。
+    if (widget.isActive || widget.entry.isImage) {
+      unawaited(_resolve());
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -243,7 +286,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
     }
   }
 
-  /// 预览层：本机路径 / 大缩略图；不对端直接拉整图。
+  /// 预览层：磁盘缓存 → 大缩略图；本机有路径时可直开文件。不对端直接拉整图。
   Future<void> _resolveImagePreview() async {
     if (widget.isSelf) {
       final path = widget.entry.absolutePath;
@@ -259,6 +302,20 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
       if (widget.entry.rootId == MediaLibraryService.rootId ||
           (widget.entry.contentUri != null &&
               widget.entry.contentUri!.isNotEmpty)) {
+        // 优先预览缩略图（1280），避免 readBytes 整图撑爆内存。
+        final preview = await PreviewImageLoader.instance.loadPreview(
+          entry: widget.entry,
+          isSelf: true,
+          peerFingerprint: null,
+        );
+        if (!mounted) return;
+        if (preview != null && preview.isNotEmpty) {
+          setState(() {
+            _previewBytes = preview;
+            _loading = false;
+          });
+          return;
+        }
         final lib = serviceLocator.mediaLibraryService();
         final asset =
             await lib.findByRelativePath(widget.entry.relativePath);
@@ -275,14 +332,6 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
             });
             return;
           }
-          final bytes = await lib.readBytes(asset);
-          if (!mounted) return;
-          setState(() {
-            _previewBytes = bytes;
-            _loading = false;
-            if (bytes == null) _error = '图片加载失败';
-          });
-          return;
         }
       }
       if (!mounted) return;
@@ -303,24 +352,20 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
       return;
     }
 
-    // 预览：优先大缩略图，失败再退回 content（小图场景）。
-    final thumb = await serviceLocator.peerApiClient().downloadBytes(
-          fp,
-          ThumbnailHandler.path,
-          query: {
-            'rootId': widget.entry.rootId,
-            'name': widget.entry.relativePath,
-            'max': '1280',
-          },
-        );
+    final preview = await PreviewImageLoader.instance.loadPreview(
+      entry: widget.entry,
+      isSelf: false,
+      peerFingerprint: fp,
+    );
     if (!mounted) return;
-    if (thumb != null && thumb.isNotEmpty) {
+    if (preview != null && preview.isNotEmpty) {
       setState(() {
-        _previewBytes = Uint8List.fromList(thumb);
+        _previewBytes = preview;
         _loading = false;
       });
       return;
     }
+    // 预览失败再退回 content（小图场景）。
     final bytes = await serviceLocator.peerApiClient().downloadBytes(
           fp,
           FileContentHandler.path,
@@ -334,9 +379,6 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
       _previewBytes = bytes == null ? null : Uint8List.fromList(bytes);
       _loading = false;
       if (bytes == null) _error = '图片加载失败';
-      if (bytes != null) {
-        // 已是整文件，视为原图就绪（无本地路径则仍可再存）。
-      }
     });
   }
 
@@ -357,10 +399,82 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
     }
     if (widget.isSelf) {
       final path = _previewPath ?? widget.entry.absolutePath;
-      if (path != null && path.isNotEmpty) {
-        setState(() => _original = GalleryOriginalDownloadState(localPath: path));
+      if (path != null && path.isNotEmpty && await File(path).exists()) {
+        if (!mounted) return;
+        setState(() {
+          _original = GalleryOriginalDownloadState(localPath: path);
+          _previewPath = path;
+          _previewBytes = null;
+        });
         return;
       }
+      // MediaStore / 无绝对路径：物化到缓存再视为原图。
+      if (widget.entry.rootId == MediaLibraryService.rootId ||
+          (widget.entry.contentUri != null &&
+              widget.entry.contentUri!.isNotEmpty)) {
+        if (!mounted) return;
+        setState(() {
+          _original = const GalleryOriginalDownloadState(
+            isDownloading: true,
+            progress: 0,
+          );
+        });
+        try {
+          final lib = serviceLocator.mediaLibraryService();
+          final asset =
+              await lib.findByRelativePath(widget.entry.relativePath);
+          if (asset == null) {
+            if (!mounted) return;
+            setState(() {
+              _original = const GalleryOriginalDownloadState(
+                errorMessage: '原图不可用',
+              );
+            });
+            return;
+          }
+          if (asset.absolutePath != null &&
+              asset.absolutePath!.isNotEmpty &&
+              await File(asset.absolutePath!).exists()) {
+            if (!mounted) return;
+            setState(() {
+              _original =
+                  GalleryOriginalDownloadState(localPath: asset.absolutePath);
+              _previewPath = asset.absolutePath;
+              _previewBytes = null;
+            });
+            return;
+          }
+          final dest = await _originalCacheFile();
+          final bytes = await lib.readBytes(asset);
+          if (!mounted) return;
+          if (bytes == null || bytes.isEmpty) {
+            setState(() {
+              _original = const GalleryOriginalDownloadState(
+                errorMessage: '原图读取失败',
+              );
+            });
+            return;
+          }
+          await dest.writeAsBytes(bytes, flush: true);
+          if (!mounted) return;
+          setState(() {
+            _original = GalleryOriginalDownloadState(localPath: dest.path);
+            _previewPath = dest.path;
+            _previewBytes = null;
+          });
+        } catch (e) {
+          if (!mounted) return;
+          setState(() {
+            _original = GalleryOriginalDownloadState(errorMessage: '$e');
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _original = const GalleryOriginalDownloadState(errorMessage: '原图不可用');
+      });
+      return;
     }
     final fp = widget.peerFingerprint;
     if (fp == null) return;
@@ -544,78 +658,37 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
     }
   }
 
-  String _sizeLabel(int n) {
-    if (n <= 0) return '';
-    if (n < 1024) return '$n B';
-    if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(0)} KB';
-    return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
-  String get _originalButtonLabel {
-    if (_original.isDownloading) {
-      final pct = (_original.progress * 100).clamp(0, 100).toStringAsFixed(0);
-      return '下载中 $pct%';
-    }
-    if (_original.isSaving) return '保存中...';
-    if (_original.isSaved) return '已下载';
-    if (_original.hasFailure) {
-      return _original.isOriginalReady ? '重新保存' : '重新查看原图';
-    }
-    if (_original.isOriginalReady) return '下载原图';
-    final size = _sizeLabel(widget.entry.sizeBytes);
-    return size.isEmpty ? '查看原图' : '查看原图 ($size)';
-  }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     if (_error != null) {
       return Center(
         child: Text(_error!, style: const TextStyle(color: Colors.white70)),
       );
     }
 
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+
     if (widget.entry.isVideo) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_videoController != null)
-            MaterialVideoControlsTheme(
-              normal: MaterialVideoControlsThemeData(
-                displaySeekBar: true,
-                seekOnDoubleTap: true,
-                seekBarMargin: const EdgeInsets.only(bottom: 16),
-                bottomButtonBar: [
-                  const MaterialPlayOrPauseButton(),
-                  const MaterialPositionIndicator(),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => widget
-                        .onFullscreenChanged(!widget.isVideoFullscreen),
-                    icon: Icon(
-                      widget.isVideoFullscreen
-                          ? Icons.fullscreen_exit
-                          : Icons.fullscreen,
-                      color: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-              fullscreen: const MaterialVideoControlsThemeData(
-                displaySeekBar: true,
-                seekOnDoubleTap: true,
-              ),
-              child: Video(
-                controller: _videoController!,
-                controls: MaterialVideoControls,
-                fill: Colors.black,
-              ),
-            )
-          else
-            _buildPlaceholder(showSpinner: _loading),
-          if (!widget.isVideoFullscreen)
+      return ColoredBox(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_videoController != null)
+              MaterialVideoControlsTheme(
+                normal: _videoControlsTheme(),
+                fullscreen: _videoControlsTheme(),
+                child: Video(
+                  controller: _videoController!,
+                  controls: MaterialVideoControls,
+                  fill: Colors.black,
+                ),
+              )
+            else
+              _buildPlaceholder(showSpinner: _loading),
             Positioned(
-              bottom: 48,
+              bottom: 48 + bottomSafe,
               right: 16,
               child: _VideoDownloadButton(
                 state: _original,
@@ -628,11 +701,11 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
                 },
               ),
             ),
-        ],
+          ],
+        ),
       );
     }
 
-    // 图片
     final originalFile = _original.localPath != null
         ? File(_original.localPath!)
         : null;
@@ -641,74 +714,101 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
         originalFile.existsSync() &&
         originalFile.lengthSync() > 0;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (showOriginal)
-          ExtendedImage.file(
-            originalFile,
-            fit: BoxFit.contain,
-            mode: ExtendedImageMode.gesture,
-            initGestureConfigHandler: (_) => GestureConfig(
-              minScale: 1,
-              maxScale: 4,
-              animationMinScale: 0.8,
-              animationMaxScale: 4.5,
-              inPageView: true,
-            ),
-          )
-        else if (_previewPath != null)
-          ExtendedImage.file(
-            File(_previewPath!),
-            fit: BoxFit.contain,
-            mode: ExtendedImageMode.gesture,
-            initGestureConfigHandler: (_) => GestureConfig(
-              minScale: 1,
-              maxScale: 4,
-              animationMinScale: 0.8,
-              animationMaxScale: 4.5,
-              inPageView: true,
-            ),
-          )
-        else if (_previewBytes != null)
-          ExtendedImage.memory(
-            _previewBytes!,
-            fit: BoxFit.contain,
-            mode: ExtendedImageMode.gesture,
-            initGestureConfigHandler: (_) => GestureConfig(
-              minScale: 1,
-              maxScale: 4,
-              animationMinScale: 0.8,
-              animationMaxScale: 4.5,
-              inPageView: true,
-            ),
-          )
-        else
-          _buildPlaceholder(showSpinner: _loading),
-        if (!widget.isSelf || !_original.isOriginalReady || !_original.isSaved)
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (showOriginal)
+            ExtendedImage.file(
+              originalFile,
+              fit: BoxFit.contain,
+              mode: ExtendedImageMode.gesture,
+              initGestureConfigHandler: (_) => GestureConfig(
+                minScale: 1,
+                maxScale: 4,
+                animationMinScale: 0.8,
+                animationMaxScale: 4.5,
+                inPageView: true,
+              ),
+            )
+          else if (_previewPath != null)
+            ExtendedImage.file(
+              File(_previewPath!),
+              fit: BoxFit.contain,
+              mode: ExtendedImageMode.gesture,
+              initGestureConfigHandler: (_) => GestureConfig(
+                minScale: 1,
+                maxScale: 4,
+                animationMinScale: 0.8,
+                animationMaxScale: 4.5,
+                inPageView: true,
+              ),
+            )
+          else if (_previewBytes != null)
+            ExtendedImage.memory(
+              _previewBytes!,
+              fit: BoxFit.contain,
+              mode: ExtendedImageMode.gesture,
+              initGestureConfigHandler: (_) => GestureConfig(
+                minScale: 1,
+                maxScale: 4,
+                animationMinScale: 0.8,
+                animationMaxScale: 4.5,
+                inPageView: true,
+              ),
+            )
+          else
+            _buildPlaceholder(showSpinner: _loading),
           Positioned(
-            bottom: 32,
+            bottom: 32 + bottomSafe,
             left: 0,
             right: 0,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: _OriginalActionButton(
-                label: _originalButtonLabel,
-                enabled: !_original.isDownloading &&
-                    !_original.isSaving &&
-                    !_original.isSaved,
-                isSaved: _original.isSaved,
-                onTap: () {
-                  if (_original.isOriginalReady) {
-                    unawaited(_saveOriginal());
-                  } else {
-                    unawaited(_viewOriginal());
-                  }
-                },
+                fileSize: widget.entry.sizeBytes,
+                state: _original,
+                onTapViewOriginal: () => unawaited(_viewOriginal()),
+                onTapSaveOriginal: () => unawaited(_saveOriginal()),
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  MaterialVideoControlsThemeData _videoControlsTheme() {
+    return MaterialVideoControlsThemeData(
+      seekOnDoubleTap: true,
+      seekOnDoubleTapForwardDuration: const Duration(seconds: 5),
+      seekOnDoubleTapBackwardDuration: const Duration(seconds: 5),
+      speedUpOnLongPress: true,
+      speedUpFactor: 2.0,
+      controlsHoverDuration: const Duration(seconds: 5),
+      bottomButtonBar: [
+        const MaterialPlayOrPauseButton(),
+        const MaterialPositionIndicator(),
+        const Spacer(),
+        IconButton(
+          onPressed: () =>
+              widget.onFullscreenChanged(!widget.isVideoFullscreen),
+          color: Colors.white,
+          icon: Icon(
+            widget.isVideoFullscreen
+                ? Icons.fullscreen_exit
+                : Icons.fullscreen,
+          ),
+        ),
       ],
+      seekBarMargin: const EdgeInsets.only(left: 16, right: 16, bottom: 48),
+      bottomButtonBarMargin: const EdgeInsets.only(
+        left: 16,
+        right: 8,
+        bottom: 4,
+      ),
+      buttonBarHeight: 40,
     );
   }
 
@@ -728,10 +828,10 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
               ),
             )
           else if (widget.thumbnail == null)
-              const Center(
-                child: Icon(Icons.play_circle_outline,
-                    color: Colors.white54, size: 64),
-              ),
+            const Center(
+              child: Icon(Icons.play_circle_outline,
+                  color: Colors.white54, size: 64),
+            ),
         ],
       ),
     );
@@ -740,42 +840,142 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage>
 
 class _OriginalActionButton extends StatelessWidget {
   const _OriginalActionButton({
-    required this.label,
-    required this.enabled,
-    required this.isSaved,
-    required this.onTap,
+    required this.fileSize,
+    required this.state,
+    required this.onTapViewOriginal,
+    required this.onTapSaveOriginal,
   });
 
-  final String label;
-  final bool enabled;
-  final bool isSaved;
-  final VoidCallback onTap;
+  final int fileSize;
+  final GalleryOriginalDownloadState state;
+  final VoidCallback onTapViewOriginal;
+  final VoidCallback onTapSaveOriginal;
+
+  String _formatSize(int bytes) {
+    if (bytes <= 0) return '';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black54,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isSaved ? Icons.check_circle : Icons.hd_outlined,
-                color: isSaved ? Colors.greenAccent : Colors.white,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: isSaved ? Colors.greenAccent : Colors.white,
-                  fontSize: 14,
+    if (state.isSaved) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.check_circle, color: Colors.green, size: 18),
+            SizedBox(width: 8),
+            Text('已下载', style: TextStyle(color: Colors.green, fontSize: 14)),
+          ],
+        ),
+      );
+    }
+
+    if (state.isOriginalReady) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: state.isSaving ? null : onTapSaveOriginal,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (state.isSaving)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                else
+                  const Icon(Icons.download_rounded, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  state.isSaving ? '保存中...' : '下载原图',
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
                 ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final size = _formatSize(fileSize);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: state.isDownloading || state.isSaving ? null : onTapViewOriginal,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Stack(
+            children: [
+              if (state.isDownloading)
+                Positioned.fill(
+                  child: FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: state.progress.clamp(0.0, 1.0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                  ),
+                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (state.isDownloading)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  else
+                    Icon(
+                      state.hasFailure
+                          ? Icons.refresh_rounded
+                          : Icons.visibility_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  const SizedBox(width: 8),
+                  Text(
+                    state.isDownloading
+                        ? '下载中 ${(state.progress * 100).toStringAsFixed(0)}%'
+                        : state.hasFailure
+                            ? '重新查看原图'
+                            : (size.isEmpty ? '查看原图' : '查看原图 ($size)'),
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ],
               ),
             ],
           ),
@@ -843,6 +1043,7 @@ Future<void> openGalleryPreview({
   required FileEntry current,
   required bool isSelf,
   String? peerFingerprint,
+  Map<String, Uint8List> thumbnails = const {},
 }) async {
   if (mediaFiles.isEmpty) return;
   var initialIndex = mediaFiles.indexWhere(
@@ -850,35 +1051,33 @@ Future<void> openGalleryPreview({
         e.rootId == current.rootId && e.relativePath == current.relativePath,
   );
   if (initialIndex < 0) initialIndex = 0;
-  final thumbs = <String, Uint8List>{};
-  for (final e in mediaFiles) {
-    final bytes = await FileThumbnailLoader.instance.load(
-      entry: e,
-      isSelf: isSelf,
-      peerFingerprint: peerFingerprint,
-      maxPx: 192,
-    );
-    if (bytes != null) {
-      thumbs[e.relativePath] = bytes;
-      thumbs['${e.rootId}|${e.relativePath}'] = bytes;
-    }
-  }
+
   if (!context.mounted) return;
-  await Navigator.of(context).push(
-    PageRouteBuilder(
-      opaque: true,
-      barrierColor: Colors.black,
-      transitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (context, animation, secondaryAnimation) => GalleryPage(
-        mediaFiles: mediaFiles,
-        initialIndex: initialIndex,
-        isSelf: isSelf,
-        peerFingerprint: peerFingerprint,
-        thumbnails: thumbs,
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  if (!context.mounted) return;
+  try {
+    await Navigator.of(context, rootNavigator: true).push(
+      PageRouteBuilder(
+        opaque: true,
+        barrierColor: Colors.black,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (context, animation, secondaryAnimation) => GalleryPage(
+          mediaFiles: mediaFiles,
+          initialIndex: initialIndex,
+          isSelf: isSelf,
+          peerFingerprint: peerFingerprint,
+          thumbnails: thumbnails,
+        ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+            child: child,
+          );
+        },
       ),
-      transitionsBuilder: (context, animation, secondaryAnimation, child) {
-        return FadeTransition(opacity: animation, child: child);
-      },
-    ),
-  );
+    );
+  } finally {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
 }

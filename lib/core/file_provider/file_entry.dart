@@ -10,6 +10,7 @@ class FileEntry {
     required this.modifiedAtMs,
     this.absolutePath,
     this.contentUri,
+    this.mediaKind,
   });
 
   final String name;
@@ -26,6 +27,9 @@ class FileEntry {
   /// MediaStore contentUri（library 根）。
   final String? contentUri;
 
+  /// MediaStore / 列表侧媒体类型：`image` | `video` | `audio`；文件树条目可为空。
+  final String? mediaKind;
+
   String get extension {
     final i = name.lastIndexOf('.');
     if (i < 0 || isDirectory) return '';
@@ -34,17 +38,20 @@ class FileEntry {
 
   bool get isImage =>
       !isDirectory &&
-      const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'}
-          .contains(extension);
+      (mediaKind == 'image' ||
+          const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'}
+              .contains(extension));
 
   bool get isVideo =>
       !isDirectory &&
-      const {'mp4', 'mkv', 'avi', 'mov', 'webm', '3gp'}.contains(extension);
+      (mediaKind == 'video' ||
+          const {'mp4', 'mkv', 'avi', 'mov', 'webm', '3gp'}.contains(extension));
 
   bool get isAudio =>
       !isDirectory &&
-      const {'mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac', 'amr'}
-          .contains(extension);
+      (mediaKind == 'audio' ||
+          const {'mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac', 'amr'}
+              .contains(extension));
 
   String get sizeLabel {
     if (isDirectory) return '';

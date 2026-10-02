@@ -155,7 +155,11 @@ class _DeviceFilesView extends StatelessWidget {
                               style: TextStyle(color: scheme.onSurfaceVariant),
                             ),
                           )
-                        : _GridBody(entries: state.visibleEntries),
+                        : _GridBody(
+                            entries: state.visibleEntries,
+                            hasMore: state.hasMore,
+                            loadingMore: state.loadingMore,
+                          ),
               ),
             ],
           ),
@@ -241,12 +245,39 @@ Future<void> openFilePreview(BuildContext context, FileEntry entry) async {
   final cubit = context.read<DeviceFilesCubit>();
   if (entry.isDirectory) return;
   if (entry.isImage || entry.isVideo) {
+    // 优先当前可见媒体；若类型识别失败导致 mediaEntries 为空，至少带上当前项。
+    var media = cubit.state.mediaEntries;
+    if (media.isEmpty) {
+      media = cubit.state.visibleEntries
+          .where((e) => !e.isDirectory && (e.isImage || e.isVideo))
+          .toList(growable: false);
+    }
+    if (media.isEmpty) {
+      media = [entry];
+    } else if (!media.any(
+      (e) =>
+          e.rootId == entry.rootId && e.relativePath == entry.relativePath,
+    )) {
+      media = [entry, ...media];
+    }
+    // 仅 seed 当前格子已缓存的缩略图，禁止整库预拉。
+    final seed = <String, Uint8List>{};
+    final cached = FileThumbnailLoader.instance.peek(
+      entry,
+      isSelf: cubit.isSelf,
+      peerFingerprint: cubit.peerId,
+    );
+    if (cached != null && cached.isNotEmpty) {
+      seed['${entry.rootId}|${entry.relativePath}'] = cached;
+      seed[entry.relativePath] = cached;
+    }
     await openGalleryPreview(
       context: context,
-      mediaFiles: cubit.state.mediaEntries,
+      mediaFiles: media,
       current: entry,
       isSelf: cubit.isSelf,
       peerFingerprint: cubit.peerId,
+      thumbnails: seed,
     );
     return;
   }
@@ -413,24 +444,114 @@ class _BreadcrumbBar extends StatelessWidget {
   }
 }
 
-/// 对齐原客户端：4 列、间距 4、正方形格子、不显示名称/大小。
-class _GridBody extends StatelessWidget {
-  const _GridBody({required this.entries});
+/// 对齐原客户端：4 列、间距 4、正方形格子；视口驱动缩略图队列 + 触底 loadMore。
+class _GridBody extends StatefulWidget {
+  const _GridBody({
+    required this.entries,
+    required this.hasMore,
+    required this.loadingMore,
+  });
 
   final List<FileEntry> entries;
+  final bool hasMore;
+  final bool loadingMore;
+
+  @override
+  State<_GridBody> createState() => _GridBodyState();
+}
+
+class _GridBodyState extends State<_GridBody> {
+  static const _crossAxisCount = 4;
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    FileThumbnailLoader.instance.cache.addListener(_onCache);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestViewport());
+  }
+
+  @override
+  void didUpdateWidget(covariant _GridBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entries.length != widget.entries.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _requestViewport());
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    FileThumbnailLoader.instance.cache.removeListener(_onCache);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onCache() {
+    if (mounted) setState(() {});
+  }
+
+  void _onScroll() {
+    _requestViewport();
+    if (!widget.hasMore || widget.loadingMore) return;
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    if (pos.pixels >= pos.maxScrollExtent - 480) {
+      context.read<DeviceFilesCubit>().loadMore();
+    }
+  }
+
+  void _requestViewport() {
+    if (!mounted || !_scroll.hasClients) return;
+    final cubit = context.read<DeviceFilesCubit>();
+    final extent = _scroll.position.viewportDimension;
+    final offset = _scroll.offset;
+    // 近似：正方形格子 + 间距 4；左右 padding 24*2。
+    final width = MediaQuery.sizeOf(context).width - 48;
+    final cell = (width - (_crossAxisCount - 1) * 4) / _crossAxisCount;
+    if (cell <= 0) return;
+    final rowH = cell + 4;
+    final firstRow = (offset / rowH).floor().clamp(0, 1 << 20);
+    final lastRow =
+        ((offset + extent) / rowH).ceil().clamp(0, 1 << 20);
+    final first = (firstRow * _crossAxisCount).clamp(0, widget.entries.length);
+    final last = ((lastRow + 1) * _crossAxisCount - 1)
+        .clamp(0, widget.entries.isEmpty ? 0 : widget.entries.length - 1);
+    FileThumbnailLoader.instance.requestVisibleRange(
+      entries: widget.entries,
+      firstIndex: first,
+      lastIndex: last,
+      isSelf: cubit.isSelf,
+      peerFingerprint: cubit.peerId,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final count = widget.entries.length + (widget.hasMore ? 1 : 0);
     return GridView.builder(
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
+        crossAxisCount: _crossAxisCount,
         crossAxisSpacing: 4,
         mainAxisSpacing: 4,
         childAspectRatio: 1,
       ),
-      itemCount: entries.length,
-      itemBuilder: (context, index) => _EntryTile(entry: entries[index]),
+      itemCount: count,
+      itemBuilder: (context, index) {
+        if (index >= widget.entries.length) {
+          return const Center(
+            child: SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+        return _EntryTile(entry: widget.entries[index]);
+      },
     );
   }
 }
@@ -564,29 +685,25 @@ class _ThumbOrIcon extends StatelessWidget {
         child: Center(child: Icon(_icon(), size: 32, color: _fg())),
       );
     }
-    return FutureBuilder<Uint8List?>(
-      future: FileThumbnailLoader.instance.load(
-        entry: entry,
-        isSelf: isSelf,
-        peerFingerprint: peerId,
-      ),
-      builder: (context, snap) {
-        final bytes = snap.data;
-        if (bytes == null || bytes.isEmpty) {
-          return ColoredBox(
-            color: _bg(),
-            child: Center(child: Icon(_icon(), size: 32, color: _fg())),
-          );
-        }
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          width: double.infinity,
-          height: double.infinity,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.low,
-        );
-      },
+    // 视口队列写入 LRU 后 notify；此处只读缓存，禁止 per-tile FutureBuilder。
+    final bytes = FileThumbnailLoader.instance.peek(
+      entry,
+      isSelf: isSelf,
+      peerFingerprint: peerId,
+    );
+    if (bytes == null || bytes.isEmpty) {
+      return ColoredBox(
+        color: _bg(),
+        child: Center(child: Icon(_icon(), size: 32, color: _fg())),
+      );
+    }
+    return Image.memory(
+      bytes,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
     );
   }
 }

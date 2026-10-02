@@ -61,7 +61,25 @@ class MediaLibraryAsset {
         modifiedAtMs: modifiedAtMs,
         absolutePath: absolutePath,
         contentUri: contentUri,
+        mediaKind: mediaKind,
       );
+}
+
+/// MediaStore 列表分页结果。
+class MediaLibraryPage {
+  const MediaLibraryPage({
+    required this.items,
+    required this.total,
+    required this.offset,
+    required this.limit,
+    required this.hasMore,
+  });
+
+  final List<MediaLibraryAsset> items;
+  final int total;
+  final int offset;
+  final int limit;
+  final bool hasMore;
 }
 
 /// 本机 MediaStore 扁平库（对应 NAS `rootId=library`）。
@@ -123,6 +141,26 @@ class MediaLibraryService {
     final filter = path.trim().toLowerCase();
     if (filter.isEmpty) return all;
     return all.where((a) => a.mediaKind == filter).toList(growable: false);
+  }
+
+  /// 分页切片（内存缓存上的 offset/limit；对齐 NASClient pageSize≈120）。
+  Future<MediaLibraryPage> listPage({
+    String path = '',
+    int offset = 0,
+    int limit = 120,
+    bool forceRefresh = false,
+  }) async {
+    final all = await listFiltered(path: path, forceRefresh: forceRefresh);
+    final total = all.length;
+    final start = offset.clamp(0, total);
+    final end = (start + limit.clamp(1, 500)).clamp(0, total);
+    return MediaLibraryPage(
+      items: all.sublist(start, end),
+      total: total,
+      offset: start,
+      limit: limit,
+      hasMore: end < total,
+    );
   }
 
   Future<MediaLibraryAsset?> findByRelativePath(String relativePath) async {
