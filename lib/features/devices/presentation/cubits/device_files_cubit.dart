@@ -1,12 +1,17 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../../../../core/file_provider/file_provider.dart';
+import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/file_provider/local_file_provider.dart';
 import '../../../../core/file_provider/remote_peer_file_provider.dart';
 import '../../../../core/storage/media_library_service.dart';
 import '../../../../core/storage/storage_root.dart';
+import '../../../preview/gallery_launcher.dart';
+import '../../application/file_browse_facade.dart';
 
 class DeviceFilesState {
   const DeviceFilesState({
@@ -90,7 +95,8 @@ class DeviceFilesState {
       );
 }
 
-class DeviceFilesCubit extends Cubit<DeviceFilesState> {
+class DeviceFilesCubit extends Cubit<DeviceFilesState>
+    implements FileBrowseFacade {
   DeviceFilesCubit({
     required this.isSelf,
     this.peerId,
@@ -105,6 +111,74 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState> {
 
   late final FileProvider _provider;
   List<StorageRoot> _localRoots = const [];
+
+  @override
+  Listenable get thumbCacheListenable => FileThumbnailLoader.instance.cache;
+
+  @override
+  void requestVisibleThumbs({
+    required List<FileEntry> entries,
+    required int firstIndex,
+    required int lastIndex,
+  }) {
+    FileThumbnailLoader.instance.requestVisibleRange(
+      entries: entries,
+      firstIndex: firstIndex,
+      lastIndex: lastIndex,
+      isSelf: isSelf,
+      peerFingerprint: peerId,
+    );
+  }
+
+  @override
+  Uint8List? peekThumb(FileEntry entry) {
+    return FileThumbnailLoader.instance.peek(
+      entry,
+      isSelf: isSelf,
+      peerFingerprint: peerId,
+    );
+  }
+
+  @override
+  Map<String, Uint8List> seedThumbnailsFor(FileEntry entry) {
+    final seed = <String, Uint8List>{};
+    final cached = peekThumb(entry);
+    if (cached != null && cached.isNotEmpty) {
+      seed['${entry.rootId}|${entry.relativePath}'] = cached;
+      seed[entry.relativePath] = cached;
+    }
+    return seed;
+  }
+
+  /// 打开媒体画廊；非媒体返回 false（由 Page 提示）。
+  Future<bool> openMediaPreview(BuildContext context, FileEntry entry) async {
+    if (entry.isDirectory || (!entry.isImage && !entry.isVideo)) {
+      return false;
+    }
+    var media = state.mediaEntries;
+    if (media.isEmpty) {
+      media = state.visibleEntries
+          .where((e) => !e.isDirectory && (e.isImage || e.isVideo))
+          .toList(growable: false);
+    }
+    if (media.isEmpty) {
+      media = [entry];
+    } else if (!media.any(
+      (e) =>
+          e.rootId == entry.rootId && e.relativePath == entry.relativePath,
+    )) {
+      media = [entry, ...media];
+    }
+    await openGalleryPreview(
+      context: context,
+      mediaFiles: media,
+      current: entry,
+      isSelf: isSelf,
+      peerFingerprint: peerId,
+      thumbnails: seedThumbnailsFor(entry),
+    );
+    return true;
+  }
 
   Future<void> start() async {
     if (isSelf) {

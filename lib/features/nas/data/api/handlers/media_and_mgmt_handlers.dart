@@ -5,6 +5,7 @@ import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
+import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../share_path_resolver.dart';
@@ -12,7 +13,7 @@ import '../services/thumbnail_service.dart';
 
 /// GET /api/v1/thumbnail?rootId=&name=&max=256
 class ThumbnailHandler {
-  static const path = '/api/v1/thumbnail';
+  static const path = NasApiPaths.thumbnail;
 
   ThumbnailHandler({
     required this.resolver,
@@ -75,7 +76,7 @@ class ThumbnailHandler {
 
 /// POST /api/v1/thumbnails/batch
 class BatchThumbnailHandler {
-  static const path = '/api/v1/thumbnails/batch';
+  static const path = NasApiPaths.thumbnailsBatch;
 
   BatchThumbnailHandler({
     required this.resolver,
@@ -161,7 +162,7 @@ class BatchThumbnailHandler {
 
 /// POST /api/v1/files/batch-delete
 class BatchDeleteHandler {
-  static const path = '/api/v1/files/batch-delete';
+  static const path = NasApiPaths.filesBatchDelete;
 
   BatchDeleteHandler({
     required this.shareReader,
@@ -226,7 +227,7 @@ class BatchDeleteHandler {
 
 /// GET /api/v1/device/profile
 class DeviceProfileHandler {
-  static const path = '/api/v1/device/profile';
+  static const path = NasApiPaths.deviceProfile;
 
   DeviceProfileHandler({
     required this.identityFingerprint,
@@ -260,7 +261,7 @@ class DeviceProfileHandler {
 
 /// PUT /api/v1/files/upload?name= —— 写入对端专属 inbox 目录。
 class FileUploadHandler {
-  static const path = '/api/v1/files/upload';
+  static const path = NasApiPaths.filesUpload;
 
   FileUploadHandler({
     required this.resolver,

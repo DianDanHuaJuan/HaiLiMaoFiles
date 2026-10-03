@@ -6,6 +6,8 @@ import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
+import '../../../../../core/protocol/nas_api_paths.dart';
+import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../share_path_resolver.dart';
@@ -15,7 +17,7 @@ import '../../share_path_resolver.dart';
 /// - `rootId` 空或 `library`：MediaStore 媒体（path 可选 image|video|audio）
 /// - `rootId=fs`：当前共享根目录树
 class FileListHandler {
-  static const path = '/api/v1/files';
+  static const path = NasApiPaths.files;
 
   FileListHandler({
     required this.shareReader,
@@ -169,7 +171,7 @@ class FileListHandler {
 
 /// GET /api/v1/files/content?rootId=&path=  （兼容 name=；支持 Range）
 class FileContentHandler {
-  static const path = '/api/v1/files/content';
+  static const path = NasApiPaths.filesContent;
 
   FileContentHandler({
     required this.resolver,
@@ -280,7 +282,7 @@ Response fileRangeResponse({
   final rangeHeader = request.headers['range'];
   if (rangeHeader == null || !rangeHeader.startsWith('bytes=')) {
     return Response.ok(
-      file.openRead(),
+      openFileChunked(file, chunkSize: kNasFileReadChunkBytes),
       headers: {
         'content-type': mimeType,
         'content-length': '$length',
@@ -306,7 +308,12 @@ Response fileRangeResponse({
   final chunkLen = end - start + 1;
   return Response(
     206,
-    body: file.openRead(start, end + 1),
+    body: openFileChunked(
+      file,
+      start: start,
+      endExclusive: end + 1,
+      chunkSize: kNasFileReadChunkBytes,
+    ),
     headers: {
       'content-type': mimeType,
       'content-length': '$chunkLen',

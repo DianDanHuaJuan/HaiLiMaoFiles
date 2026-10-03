@@ -19,47 +19,30 @@ import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../devices/presentation/peer_landing.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
+import '../cubits/overview_cubit.dart';
 
 /// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 白底已连接列表。
-class OverviewPage extends StatefulWidget {
+class OverviewPage extends StatelessWidget {
   const OverviewPage({super.key});
 
   @override
-  State<OverviewPage> createState() => _OverviewPageState();
-}
-
-class _OverviewPageState extends State<OverviewPage> {
-  late Future<DeviceIdentity> _identityFuture;
-  late Future<String> _pairingPasswordFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _reloadFutures();
-  }
-
-  void _reloadFutures() {
-    _identityFuture = serviceLocator.deviceIdentityService.identity;
-    _pairingPasswordFuture = serviceLocator.pairingHostService().then(
-      (h) => h.pairingPassword(),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => OverviewCubit(),
+      child: const _OverviewView(),
     );
   }
+}
 
-  Future<void> _refresh() async {
-    setState(_reloadFutures);
-    await Future.wait([
-      _identityFuture,
-      _pairingPasswordFuture,
-      serviceLocator.localBasics.refresh(),
-    ]);
-  }
+class _OverviewView extends StatelessWidget {
+  const _OverviewView();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _refresh,
+          onRefresh: () => context.read<OverviewCubit>().refresh(),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
@@ -71,11 +54,7 @@ class _OverviewPageState extends State<OverviewPage> {
                 ).textTheme.headlineMedium?.copyWith(fontSize: 28),
               ),
               const SizedBox(height: 16),
-              _LocalHeroCard(
-                identityFuture: _identityFuture,
-                pairingPasswordFuture: _pairingPasswordFuture,
-                onRenamed: () => setState(_reloadFutures),
-              ),
+              const _LocalHeroCard(),
               const SizedBox(height: 14),
               const _ConnectedListCard(),
             ],
@@ -101,15 +80,7 @@ BoxDecoration get _surfaceCard => BoxDecoration(
 
 /// 上框：身份头 + IP/配对胶囊 + NAS 窄条 + 次要环形指标。
 class _LocalHeroCard extends StatefulWidget {
-  const _LocalHeroCard({
-    required this.identityFuture,
-    required this.pairingPasswordFuture,
-    this.onRenamed,
-  });
-
-  final Future<DeviceIdentity> identityFuture;
-  final Future<String> pairingPasswordFuture;
-  final VoidCallback? onRenamed;
+  const _LocalHeroCard();
 
   @override
   State<_LocalHeroCard> createState() => _LocalHeroCardState();
@@ -118,148 +89,152 @@ class _LocalHeroCard extends StatefulWidget {
 class _LocalHeroCardState extends State<_LocalHeroCard> {
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      decoration: _surfaceCard,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FutureBuilder<DeviceIdentity>(
-            future: widget.identityFuture,
-            builder: (context, snapshot) {
-              final identity = snapshot.data;
-              final name = identity?.deviceName ?? '…';
-              final brand = identity?.brand.trim() ?? '';
-              final model = identity?.model.trim() ?? '';
-              final subtitle = [
-                if (brand.isNotEmpty) brand,
-                if (model.isNotEmpty) model,
-              ].join(' · ');
-              return InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _promptRename(context, identity),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.4,
+    return BlocBuilder<OverviewCubit, OverviewState>(
+      builder: (context, overview) {
+        return Container(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          decoration: _surfaceCard,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FutureBuilder<DeviceIdentity>(
+                future: overview.identityFuture,
+                builder: (context, snapshot) {
+                  final identity = snapshot.data;
+                  final name = identity?.deviceName ?? '…';
+                  final brand = identity?.brand.trim() ?? '';
+                  final model = identity?.model.trim() ?? '';
+                  final subtitle = [
+                    if (brand.isNotEmpty) brand,
+                    if (model.isNotEmpty) model,
+                  ].join(' · ');
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _promptRename(context, identity),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.4,
+                                    ),
+                              ),
+                              if (subtitle.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  subtitle,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        fontSize: 13,
+                                        color: const Color(0xFF8B867C),
+                                      ),
                                 ),
+                              ],
+                            ],
                           ),
-                          if (subtitle.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              subtitle,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    fontSize: 13,
-                                    color: const Color(0xFF8B867C),
-                                  ),
-                            ),
-                          ],
-                        ],
-                      ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4),
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: Color(0xFFB0ADA6),
+                          ),
+                        ),
+                      ],
                     ),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Icon(
-                        Icons.edit_outlined,
-                        size: 16,
-                        color: Color(0xFFB0ADA6),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          const _NasServiceChip(),
-          const SizedBox(height: 8),
-          FutureBuilder<String>(
-            future: widget.pairingPasswordFuture,
-            builder: (context, snapshot) {
-              final password = snapshot.data ?? '';
-              return _ActionChip(
-                icon: Icons.link_rounded,
-                label: '连接',
-                onTap: () => _showPairingSheet(context, password),
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<String>(
-            valueListenable: serviceLocator.hostAddressListenable,
-            builder: (context, address, _) {
-              return _ActionChip(
-                icon: Icons.wifi_outlined,
-                label: address.isNotEmpty && address != '0.0.0.0'
-                    ? address
-                    : '局域网 IP',
-                onTap: () => _showLocalAddressPicker(context),
-                onLongPress: () {
-                  if (address.isNotEmpty && address != '0.0.0.0') {
-                    Clipboard.setData(ClipboardData(text: address));
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(const SnackBar(content: Text('已复制 IP')));
-                  }
+                  );
                 },
-              );
-            },
-          ),
-          const SizedBox(height: 18),
-          const Divider(height: 1, color: Color(0xFFE7E3DA)),
-          const SizedBox(height: 18),
-          ListenableBuilder(
-            listenable: serviceLocator.localBasics,
-            builder: (context, _) {
-              final stats = serviceLocator.localBasics.stats;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _CompactMetric(
-                        title: '内存',
-                        progress: stats.memUsedRatio,
-                        percentLabel: stats.memTotalBytes > 0
-                            ? '${(stats.memUsedRatio * 100).round()}%'
-                            : '—',
-                        sizeLabel: stats.memTotalBytes > 0
-                            ? '${_formatBytes(stats.memUsedBytes)}/${_formatBytes(stats.memTotalBytes)}'
-                            : '—/—',
-                      ),
+              ),
+              const SizedBox(height: 16),
+              const _NasServiceChip(),
+              const SizedBox(height: 8),
+              FutureBuilder<String>(
+                future: overview.pairingPasswordFuture,
+                builder: (context, snapshot) {
+                  final password = snapshot.data ?? '';
+                  return _ActionChip(
+                    icon: Icons.link_rounded,
+                    label: '连接',
+                    onTap: () => _showPairingSheet(context, password),
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              ValueListenableBuilder<String>(
+                valueListenable: serviceLocator.hostAddressListenable,
+                builder: (context, address, _) {
+                  return _ActionChip(
+                    icon: Icons.wifi_outlined,
+                    label: address.isNotEmpty && address != '0.0.0.0'
+                        ? address
+                        : '局域网 IP',
+                    onTap: () => _showLocalAddressPicker(context),
+                    onLongPress: () {
+                      if (address.isNotEmpty && address != '0.0.0.0') {
+                        Clipboard.setData(ClipboardData(text: address));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已复制 IP')),
+                        );
+                      }
+                    },
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
+              const Divider(height: 1, color: Color(0xFFE7E3DA)),
+              const SizedBox(height: 18),
+              ListenableBuilder(
+                listenable: serviceLocator.localBasics,
+                builder: (context, _) {
+                  final stats = serviceLocator.localBasics.stats;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _CompactMetric(
+                            title: '内存',
+                            progress: stats.memUsedRatio,
+                            percentLabel: stats.memTotalBytes > 0
+                                ? '${(stats.memUsedRatio * 100).round()}%'
+                                : '—',
+                            sizeLabel: stats.memTotalBytes > 0
+                                ? '${_formatBytes(stats.memUsedBytes)}/${_formatBytes(stats.memTotalBytes)}'
+                                : '—/—',
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: _CompactMetric(
+                            title: '存储',
+                            progress: stats.storageUsedRatio,
+                            percentLabel: stats.storageTotalBytes > 0
+                                ? '${(stats.storageUsedRatio * 100).round()}%'
+                                : '—',
+                            sizeLabel: stats.storageTotalBytes > 0
+                                ? '${_formatBytes(stats.storageUsedBytes)}/${_formatBytes(stats.storageTotalBytes)}'
+                                : '—/—',
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: _CompactMetric(
-                        title: '存储',
-                        progress: stats.storageUsedRatio,
-                        percentLabel: stats.storageTotalBytes > 0
-                            ? '${(stats.storageUsedRatio * 100).round()}%'
-                            : '—',
-                        sizeLabel: stats.storageTotalBytes > 0
-                            ? '${_formatBytes(stats.storageUsedBytes)}/${_formatBytes(stats.storageTotalBytes)}'
-                            : '—/—',
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
+                  );
+                },
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -274,8 +249,8 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
       hint: '新名称',
     );
     if (newName == null || newName.isEmpty) return;
-    await serviceLocator.deviceIdentityService.rename(newName);
-    widget.onRenamed?.call();
+    if (!context.mounted) return;
+    await context.read<OverviewCubit>().renameDevice(newName);
   }
 
   Future<void> _showPairingSheet(BuildContext context, String password) {

@@ -47,18 +47,13 @@ import '../../features/devices/data/repositories/chat_repository.dart';
 import '../../features/nas/application/nas_service_switch.dart';
 import '../../features/nas/application/start_nas_service_use_case.dart';
 import '../../features/nas/application/stop_nas_service_use_case.dart';
-import '../../features/nas/data/api/handlers/dashboard_handlers.dart';
-import '../../features/nas/data/api/handlers/file_list_handler.dart';
-import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import '../../features/nas/data/api/services/dashboard_payload_builder.dart';
 import '../../features/nas/data/api/services/thumbnail_service.dart';
-import '../../features/nas/data/api/services/video_hls_session_service.dart';
 import '../../features/nas/data/backup/backup_catalog_service.dart';
-import '../../features/nas/data/inbox/inbox_catalog_service.dart';
+import '../../core/storage/inbox_catalog_service.dart';
 import '../../features/nas/data/share_path_resolver.dart';
-import '../../features/nas/data/webdav/handlers/propfind_handler.dart';
 import '../../features/nas/presentation/cubits/nas_control_cubit.dart';
-import '../../core/storage/storage_constants.dart';
+import 'modules/nas_host_routes.dart';
 
 /// Central dependency registry (core services register first).
 /// 阶段 1：数据库 + TLS 身份 + peer 表 + 配对（扫码/密码）+ 最小宿主。
@@ -554,130 +549,19 @@ class ServiceLocator {
   /// NAS 路由集静态挂载（开关关时由 [nasRouteGuard] 返回 503，不卸载）。
   void _mountNasStack(Router router) {
     if (_nasStackMounted) return;
-    final reader = shareReader();
-    final resolver = sharePathResolver();
-    final thumbs = thumbnailService();
-    final mediaLib = mediaLibraryService();
-    final inbox = inboxCatalogService();
-    final dash = dashboardPayloadBuilder();
-    final hls = VideoHlsSessionService(
-      resolver: resolver.resolveFile,
-      ffmpeg: FfmpegLocator(),
+    mountNasHostRoutes(
+      router: router,
+      shareReader: shareReader(),
+      sharePathResolver: sharePathResolver(),
+      thumbnailService: thumbnailService(),
+      mediaLibrary: mediaLibraryService(),
+      inboxCatalog: inboxCatalogService(),
+      dashboardBuilder: dashboardPayloadBuilder(),
+      deviceIdentity: deviceIdentityService,
+      storageRootStore: storageRootStore(),
+      isNasEnabled: () => isNasServiceEnabled,
     );
-
-    Future<({String fileName, String rootId})> receivePeerFile({
-      required String preferredFileName,
-      required List<int> bytes,
-      required String peerFingerprint,
-    }) async {
-      final r = await inbox.receiveFile(
-        peerFingerprint: peerFingerprint,
-        preferredFileName: preferredFileName,
-        bytes: bytes,
-      );
-      return (fileName: r.fileName, rootId: r.rootId);
-    }
-
-    router.get(
-      FileListHandler.path,
-      FileListHandler(
-        shareReader: reader,
-        resolver: resolver,
-        mediaLibrary: mediaLib,
-      ).handler,
-    );
-    router.get(
-      FileContentHandler.path,
-      FileContentHandler(
-        resolver: resolver,
-        mediaLibrary: mediaLib,
-      ).handler,
-    );
-    router.put(
-      FileUploadHandler.path,
-      FileUploadHandler(
-        resolver: resolver,
-        writeBytes: receivePeerFile,
-      ).handler,
-    );
-    router.get(
-      ThumbnailHandler.path,
-      ThumbnailHandler(
-        resolver: resolver,
-        thumbnails: thumbs,
-        mediaLibrary: mediaLib,
-      ).handler,
-    );
-    router.post(
-      BatchThumbnailHandler.path,
-      BatchThumbnailHandler(
-        resolver: resolver,
-        thumbnails: thumbs,
-        mediaLibrary: mediaLib,
-      ).handler,
-    );
-    router.post(
-      BatchDeleteHandler.path,
-      BatchDeleteHandler(
-        shareReader: reader,
-        mediaLibrary: mediaLib,
-      ).handler,
-    );
-    router.get(
-      DeviceProfileHandler.path,
-      DeviceProfileHandler(
-        identityFingerprint: () async =>
-            (await deviceIdentityService.identity).fingerprint,
-        deviceName: () async =>
-            (await deviceIdentityService.identity).deviceName,
-        model: () async => (await deviceIdentityService.identity).model,
-        nasEnabled: () => isNasServiceEnabled,
-        shareDisplayName: () async =>
-            (await storageRootStore().ensureCurrent()).displayName,
-      ).handler,
-    );
-    router.get(
-      DashboardHandler.path,
-      DashboardHandler(builder: dash).handler,
-    );
-    router.post(
-      BackupPreflightHandler.path,
-      BackupPreflightHandler(
-        freeBytesForCurrentRoot: () async {
-          final stats = await LocalSystemStatsSource().read();
-          return stats.storageAvailBytes > 0 ? stats.storageAvailBytes : null;
-        },
-        reserveBytes: StorageConstants.reserveBytes,
-      ).handler,
-    );
-    router.get(
-      PreviewHlsHandler.path,
-      PreviewHlsHandler(sessionService: hls).handler,
-    );
-
-    router.add('PROPFIND', davRootPath, PropfindHandler(shareReader: reader).handler);
-    router.get(davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
-    router.add('HEAD', davRootPath, DavGetHandler(resolver: resolver).handler, prefix: true);
-    router.put(
-      davRootPath,
-      DavPutHandler(receiveFile: receivePeerFile).handler,
-      prefix: true,
-    );
-    router.add(
-      'DELETE',
-      davRootPath,
-      DavDeleteHandler(resolver: resolver).handler,
-      prefix: true,
-    );
-    router.add(
-      'MKCOL',
-      davRootPath,
-      DavMkcolHandler(resolver: resolver).handler,
-      prefix: true,
-    );
-
     _nasStackMounted = true;
-    AppLogger.log('nas stack mounted (guarded)', scope: 'boot');
   }
 
   SharePathResolver sharePathResolver() =>

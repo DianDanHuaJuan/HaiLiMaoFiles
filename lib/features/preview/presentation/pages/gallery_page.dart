@@ -4,21 +4,25 @@ import 'dart:io';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/file_provider/file_entry.dart';
-import '../../../../core/file_provider/file_thumbnail_loader.dart';
+import '../../../../core/protocol/nas_api_paths.dart';
 import '../../../../core/storage/media_library_service.dart';
-import '../../../../core/storage/public_media_saver.dart';
-import '../../../nas/data/api/handlers/file_list_handler.dart';
+import '../../application/load_preview_use_case.dart';
+import '../../application/view_original_use_case.dart';
+import '../cubit/gallery_cubit.dart';
 import '../cubit/gallery_original_download_state.dart';
+import '../widgets/nas_video_session.dart';
 
 /// 全屏媒体画廊（对齐原 DiuBangNASClient：预览 / 查看原图 / 下载原图 / 视频在线播）。
-class GalleryPage extends StatefulWidget {
+///
+/// 对外请用 [openGalleryPreview]（`gallery_launcher.dart`），勿从其它 feature 直接依赖本页细节。
+class GalleryPage extends StatelessWidget {
   const GalleryPage({
     super.key,
     required this.mediaFiles,
@@ -35,20 +39,41 @@ class GalleryPage extends StatefulWidget {
   final Map<String, Uint8List> thumbnails;
 
   @override
-  State<GalleryPage> createState() => _GalleryPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) {
+        final cubit = GalleryCubit(
+          mediaFiles: mediaFiles,
+          initialIndex: initialIndex,
+          isSelf: isSelf,
+          peerFingerprint: peerFingerprint,
+        );
+        cubit.prefetchAround(cubit.state.currentIndex);
+        return cubit;
+      },
+      child: _GalleryScaffold(thumbnails: thumbnails),
+    );
+  }
 }
 
-class _GalleryPageState extends State<GalleryPage> {
+class _GalleryScaffold extends StatefulWidget {
+  const _GalleryScaffold({required this.thumbnails});
+
+  final Map<String, Uint8List> thumbnails;
+
+  @override
+  State<_GalleryScaffold> createState() => _GalleryScaffoldState();
+}
+
+class _GalleryScaffoldState extends State<_GalleryScaffold> {
   late final ExtendedPageController _pageController;
-  late int _currentIndex;
-  bool _isVideoFullscreen = false;
   bool _updatingFs = false;
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex.clamp(0, widget.mediaFiles.length - 1);
-    _pageController = ExtendedPageController(initialPage: _currentIndex);
+    final index = context.read<GalleryCubit>().state.currentIndex;
+    _pageController = ExtendedPageController(initialPage: index);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
       statusBarColor: Colors.black,
@@ -58,11 +83,9 @@ class _GalleryPageState extends State<GalleryPage> {
       systemNavigationBarDividerColor: Colors.black,
     ));
     MediaKit.ensureInitialized();
-    // 画廊内限制 Flutter ImageCache，避免与预览字节叠加爆内存。
     final cache = PaintingBinding.instance.imageCache;
     cache.maximumSize = 40;
     cache.maximumSizeBytes = 80 << 20;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _prefetchAround(_currentIndex));
   }
 
   @override
@@ -77,20 +100,9 @@ class _GalleryPageState extends State<GalleryPage> {
     super.dispose();
   }
 
-  void _prefetchAround(int index) {
-    unawaited(
-      PreviewImageLoader.instance.prefetchNeighbors(
-        mediaFiles: widget.mediaFiles,
-        centerIndex: index,
-        isSelf: widget.isSelf,
-        peerFingerprint: widget.peerFingerprint,
-        radius: 2,
-      ),
-    );
-  }
-
   void _close() {
-    if (_isVideoFullscreen) {
+    final cubit = context.read<GalleryCubit>();
+    if (cubit.state.isVideoFullscreen) {
       unawaited(_setVideoFullscreen(false));
       return;
     }
@@ -98,9 +110,10 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _setVideoFullscreen(bool value) async {
-    if (_updatingFs || _isVideoFullscreen == value) return;
+    final cubit = context.read<GalleryCubit>();
+    if (_updatingFs || cubit.state.isVideoFullscreen == value) return;
     _updatingFs = true;
-    setState(() => _isVideoFullscreen = value);
+    cubit.setVideoFullscreen(value);
     try {
       if (value) {
         await SystemChrome.setPreferredOrientations(const [
@@ -118,7 +131,9 @@ class _GalleryPageState extends State<GalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.mediaFiles.isEmpty) {
+    final cubit = context.watch<GalleryCubit>();
+    final files = cubit.mediaFiles;
+    if (files.isEmpty) {
       return const Scaffold(
         backgroundColor: Colors.black,
         body: Center(
@@ -127,10 +142,13 @@ class _GalleryPageState extends State<GalleryPage> {
       );
     }
 
+    final currentIndex = cubit.state.currentIndex;
+    final isVideoFullscreen = cubit.state.isVideoFullscreen;
+
     return PopScope(
-      canPop: !_isVideoFullscreen,
+      canPop: !isVideoFullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _isVideoFullscreen) {
+        if (!didPop && isVideoFullscreen) {
           unawaited(_setVideoFullscreen(false));
         }
       },
@@ -142,7 +160,6 @@ class _GalleryPageState extends State<GalleryPage> {
             fit: StackFit.expand,
             children: [
               ExtendedImageSlidePage(
-                // 默认会用 Theme.scaffoldBackgroundColor（本项目米色），强制纯黑。
                 slidePageBackgroundHandler: (offset, pageSize) =>
                     defaultSlidePageBackgroundHandler(
                       offset: offset,
@@ -152,13 +169,10 @@ class _GalleryPageState extends State<GalleryPage> {
                     ),
                 child: ExtendedImageGesturePageView.builder(
                   controller: _pageController,
-                  itemCount: widget.mediaFiles.length,
-                  onPageChanged: (i) {
-                    setState(() => _currentIndex = i);
-                    _prefetchAround(i);
-                  },
+                  itemCount: files.length,
+                  onPageChanged: cubit.setIndex,
                   itemBuilder: (context, index) {
-                    final file = widget.mediaFiles[index];
+                    final file = files[index];
                     final thumb = widget.thumbnails[file.relativePath] ??
                         widget.thumbnails['${file.rootId}|${file.relativePath}'];
                     return ColoredBox(
@@ -166,19 +180,19 @@ class _GalleryPageState extends State<GalleryPage> {
                       child: _GalleryMediaPage(
                         key: ValueKey('${file.rootId}|${file.relativePath}'),
                         entry: file,
-                        isActive: index == _currentIndex,
-                        isSelf: widget.isSelf,
-                        peerFingerprint: widget.peerFingerprint,
+                        isActive: index == currentIndex,
+                        isSelf: cubit.isSelf,
+                        peerFingerprint: cubit.peerFingerprint,
                         thumbnail: thumb,
                         isVideoFullscreen:
-                            _isVideoFullscreen && index == _currentIndex,
+                            isVideoFullscreen && index == currentIndex,
                         onFullscreenChanged: _setVideoFullscreen,
                       ),
                     );
                   },
                 ),
               ),
-              if (!_isVideoFullscreen)
+              if (!isVideoFullscreen)
                 Positioned(
                   top: MediaQuery.paddingOf(context).top + 8,
                   right: 8,
@@ -224,11 +238,12 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   String? _previewPath;
   bool _loading = true;
   String? _error;
-  Player? _player;
-  VideoController? _videoController;
+  final NasVideoSession _video = NasVideoSession();
   GalleryOriginalDownloadState _original =
       GalleryOriginalDownloadState.idle;
-  final _saver = PublicMediaSaver();
+  static const _loadPreview = LoadPreviewUseCase();
+  static const _viewOriginalUc = ViewOriginalUseCase();
+  final _saveOriginalUc = SaveOriginalUseCase();
 
   @override
   void initState() {
@@ -256,6 +271,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   @override
   void dispose() {
     unawaited(_disposeVideo());
+    _video.disposeNotifiers();
     super.dispose();
   }
 
@@ -286,7 +302,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
     }
   }
 
-  /// 预览层：磁盘缓存 → 大缩略图；本机有路径时可直开文件。不对端直接拉整图。
+  /// 预览层：磁盘缓存 → 大缩略图；本机有路径时可直开文件。
   Future<void> _resolveImagePreview() async {
     if (widget.isSelf) {
       final path = widget.entry.absolutePath;
@@ -299,39 +315,41 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
         });
         return;
       }
+    }
+
+    final preview = await _loadPreview(
+      entry: widget.entry,
+      isSelf: widget.isSelf,
+      peerFingerprint: widget.peerFingerprint,
+    );
+    if (!mounted) return;
+    if (preview != null && preview.isNotEmpty) {
+      setState(() {
+        _previewBytes = preview;
+        _loading = false;
+      });
+      return;
+    }
+
+    if (widget.isSelf) {
       if (widget.entry.rootId == MediaLibraryService.rootId ||
           (widget.entry.contentUri != null &&
               widget.entry.contentUri!.isNotEmpty)) {
-        // 优先预览缩略图（1280），避免 readBytes 整图撑爆内存。
-        final preview = await PreviewImageLoader.instance.loadPreview(
-          entry: widget.entry,
-          isSelf: true,
-          peerFingerprint: null,
-        );
-        if (!mounted) return;
-        if (preview != null && preview.isNotEmpty) {
-          setState(() {
-            _previewBytes = preview;
-            _loading = false;
-          });
-          return;
-        }
         final lib = serviceLocator.mediaLibraryService();
         final asset =
             await lib.findByRelativePath(widget.entry.relativePath);
-        if (asset != null) {
-          if (asset.absolutePath != null &&
-              asset.absolutePath!.isNotEmpty &&
-              await File(asset.absolutePath!).exists()) {
-            if (!mounted) return;
-            setState(() {
-              _previewPath = asset.absolutePath;
-              _original =
-                  GalleryOriginalDownloadState(localPath: asset.absolutePath);
-              _loading = false;
-            });
-            return;
-          }
+        if (asset != null &&
+            asset.absolutePath != null &&
+            asset.absolutePath!.isNotEmpty &&
+            await File(asset.absolutePath!).exists()) {
+          if (!mounted) return;
+          setState(() {
+            _previewPath = asset.absolutePath;
+            _original =
+                GalleryOriginalDownloadState(localPath: asset.absolutePath);
+            _loading = false;
+          });
+          return;
         }
       }
       if (!mounted) return;
@@ -351,24 +369,10 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       });
       return;
     }
-
-    final preview = await PreviewImageLoader.instance.loadPreview(
-      entry: widget.entry,
-      isSelf: false,
-      peerFingerprint: fp,
-    );
-    if (!mounted) return;
-    if (preview != null && preview.isNotEmpty) {
-      setState(() {
-        _previewBytes = preview;
-        _loading = false;
-      });
-      return;
-    }
     // 预览失败再退回 content（小图场景）。
     final bytes = await serviceLocator.peerApiClient().downloadBytes(
           fp,
-          FileContentHandler.path,
+          NasApiPaths.filesContent,
           query: {
             'rootId': widget.entry.rootId,
             'path': widget.entry.relativePath,
@@ -382,103 +386,12 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
     });
   }
 
-  Future<File> _originalCacheFile() async {
-    final dir = await getTemporaryDirectory();
-    final cacheDir = Directory(p.join(dir.path, 'wenjian_original_previews'));
-    await cacheDir.create(recursive: true);
-    final safe = '${widget.entry.rootId}_${widget.entry.relativePath}'
-        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-    return File(p.join(cacheDir.path, safe));
-  }
-
   Future<void> _viewOriginal() async {
     if (_original.isDownloading || _original.isSaving) return;
     if (_original.isOriginalReady) {
       await _saveOriginal();
       return;
     }
-    if (widget.isSelf) {
-      final path = _previewPath ?? widget.entry.absolutePath;
-      if (path != null && path.isNotEmpty && await File(path).exists()) {
-        if (!mounted) return;
-        setState(() {
-          _original = GalleryOriginalDownloadState(localPath: path);
-          _previewPath = path;
-          _previewBytes = null;
-        });
-        return;
-      }
-      // MediaStore / 无绝对路径：物化到缓存再视为原图。
-      if (widget.entry.rootId == MediaLibraryService.rootId ||
-          (widget.entry.contentUri != null &&
-              widget.entry.contentUri!.isNotEmpty)) {
-        if (!mounted) return;
-        setState(() {
-          _original = const GalleryOriginalDownloadState(
-            isDownloading: true,
-            progress: 0,
-          );
-        });
-        try {
-          final lib = serviceLocator.mediaLibraryService();
-          final asset =
-              await lib.findByRelativePath(widget.entry.relativePath);
-          if (asset == null) {
-            if (!mounted) return;
-            setState(() {
-              _original = const GalleryOriginalDownloadState(
-                errorMessage: '原图不可用',
-              );
-            });
-            return;
-          }
-          if (asset.absolutePath != null &&
-              asset.absolutePath!.isNotEmpty &&
-              await File(asset.absolutePath!).exists()) {
-            if (!mounted) return;
-            setState(() {
-              _original =
-                  GalleryOriginalDownloadState(localPath: asset.absolutePath);
-              _previewPath = asset.absolutePath;
-              _previewBytes = null;
-            });
-            return;
-          }
-          final dest = await _originalCacheFile();
-          final bytes = await lib.readBytes(asset);
-          if (!mounted) return;
-          if (bytes == null || bytes.isEmpty) {
-            setState(() {
-              _original = const GalleryOriginalDownloadState(
-                errorMessage: '原图读取失败',
-              );
-            });
-            return;
-          }
-          await dest.writeAsBytes(bytes, flush: true);
-          if (!mounted) return;
-          setState(() {
-            _original = GalleryOriginalDownloadState(localPath: dest.path);
-            _previewPath = dest.path;
-            _previewBytes = null;
-          });
-        } catch (e) {
-          if (!mounted) return;
-          setState(() {
-            _original = GalleryOriginalDownloadState(errorMessage: '$e');
-          });
-        }
-        return;
-      }
-      if (!mounted) return;
-      setState(() {
-        _original = const GalleryOriginalDownloadState(errorMessage: '原图不可用');
-      });
-      return;
-    }
-    final fp = widget.peerFingerprint;
-    if (fp == null) return;
-
     setState(() {
       _original = const GalleryOriginalDownloadState(
         isDownloading: true,
@@ -486,48 +399,28 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       );
     });
     try {
-      final dest = await _originalCacheFile();
-      if (await dest.exists() && await dest.length() > 0) {
-        if (!mounted) return;
-        setState(() {
-          _original = GalleryOriginalDownloadState(localPath: dest.path);
-          _previewPath = dest.path;
-          _previewBytes = null;
-        });
-        return;
-      }
-      final n = await serviceLocator.peerApiClient().downloadToFile(
-            fp,
-            FileContentHandler.path,
-            destFile: dest,
-            query: {
-              'rootId': widget.entry.rootId,
-              'path': widget.entry.relativePath,
-            },
-            onBytes: (c) {
-              final total = widget.entry.sizeBytes;
-              if (!mounted || total <= 0) return;
-              setState(() {
-                _original = _original.copyWith(
-                  isDownloading: true,
-                  progress: (c / total).clamp(0.0, 1.0),
-                );
-              });
-            },
-          );
+      final next = await _viewOriginalUc(
+        entry: widget.entry,
+        isSelf: widget.isSelf,
+        peerFingerprint: widget.peerFingerprint,
+        knownLocalPath: _previewPath,
+        onProgress: (p) {
+          if (!mounted) return;
+          setState(() {
+            _original = _original.copyWith(
+              isDownloading: true,
+              progress: p,
+            );
+          });
+        },
+      );
       if (!mounted) return;
-      if (n == null || n <= 0) {
-        setState(() {
-          _original = const GalleryOriginalDownloadState(
-            errorMessage: '原图下载失败',
-          );
-        });
-        return;
-      }
       setState(() {
-        _original = GalleryOriginalDownloadState(localPath: dest.path);
-        _previewPath = dest.path;
-        _previewBytes = null;
+        _original = next;
+        if (next.hasLocalPath) {
+          _previewPath = next.localPath;
+          _previewBytes = null;
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -538,37 +431,21 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   }
 
   Future<void> _saveOriginal() async {
-    final path = _original.localPath;
-    if (path == null || path.isEmpty || _original.isSaving) return;
+    if (!_original.hasLocalPath || _original.isSaving) return;
     setState(() {
       _original = _original.copyWith(isSaving: true, errorMessage: null);
     });
-    final uri = await _saver.saveFile(
-      absolutePath: path,
+    final next = await _saveOriginalUc(
+      current: _original,
       displayName: widget.entry.name,
     );
     if (!mounted) return;
-    if (uri == null) {
-      setState(() {
-        _original = _original.copyWith(
-          isSaving: false,
-          errorMessage: '保存到相册失败',
-        );
-      });
-      return;
-    }
-    setState(() {
-      _original = _original.copyWith(
-        isSaving: false,
-        publicUri: uri,
-        errorMessage: null,
-      );
-    });
+    setState(() => _original = next);
   }
 
   Future<void> _ensureVideo() async {
-    if (_player != null) {
-      if (widget.isActive) await _player!.play();
+    if (_video.isReady) {
+      if (widget.isActive) await _video.play();
       return;
     }
     if (!mounted) return;
@@ -578,12 +455,6 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
     });
 
     try {
-      MediaKit.ensureInitialized();
-      final player = Player(
-        configuration: const PlayerConfiguration(bufferSize: 32 * 1024 * 1024),
-      );
-      final controller = VideoController(player);
-
       if (widget.isSelf) {
         String? path = widget.entry.absolutePath;
         if ((path == null || path.isEmpty) &&
@@ -602,40 +473,32 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
         if (path == null || path.isEmpty) {
           throw Exception('本地视频不可用');
         }
-        await player.open(Media(path), play: widget.isActive);
+        await _video.openLocal(path, play: widget.isActive);
       } else {
         final fp = widget.peerFingerprint;
         if (fp == null) throw Exception('缺少对端');
         final target =
             await serviceLocator.peerApiClient().authenticatedGetTarget(
                   fp,
-                  FileContentHandler.path,
+                  NasApiPaths.filesContent,
                   query: {
                     'rootId': widget.entry.rootId,
                     'path': widget.entry.relativePath,
                   },
                 );
         if (target == null) throw Exception('无法解析播放地址');
-        final platform = player.platform;
-        if (platform is NativePlayer) {
-          // 局域网自签证书：鉴权靠 Bearer；TLS 钉扎由配对表保证信任边界。
-          await platform.setProperty('tls-verify', 'no');
-          await platform.setProperty('demuxer-max-bytes', '256MiB');
-          await platform.setProperty('stream-buffer-size', '8MB');
-        }
-        await player.open(
-          Media(target.url, httpHeaders: target.headers),
+        await _video.openRemote(
+          url: target.url,
+          headers: target.headers,
           play: widget.isActive,
         );
       }
 
       if (!mounted) {
-        await player.dispose();
+        await _video.dispose();
         return;
       }
       setState(() {
-        _player = player;
-        _videoController = controller;
         _loading = false;
       });
     } catch (e) {
@@ -648,14 +511,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   }
 
   Future<void> _disposeVideo() async {
-    final player = _player;
-    _player = null;
-    _videoController = null;
-    if (player != null) {
-      try {
-        await player.dispose();
-      } catch (_) {}
-    }
+    await _video.dispose();
   }
 
 
@@ -670,17 +526,32 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
     if (widget.entry.isVideo) {
+      final controller = _video.controller;
+      final theme = _video.buildControlsTheme(
+        trailing: [
+          IconButton(
+            onPressed: () =>
+                widget.onFullscreenChanged(!widget.isVideoFullscreen),
+            color: Colors.white,
+            icon: Icon(
+              widget.isVideoFullscreen
+                  ? Icons.fullscreen_exit
+                  : Icons.fullscreen,
+            ),
+          ),
+        ],
+      );
       return ColoredBox(
         color: Colors.black,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (_videoController != null)
+            if (controller != null)
               MaterialVideoControlsTheme(
-                normal: _videoControlsTheme(),
-                fullscreen: _videoControlsTheme(),
+                normal: theme,
+                fullscreen: theme,
                 child: Video(
-                  controller: _videoController!,
+                  controller: controller,
                   controls: MaterialVideoControls,
                   fill: Colors.black,
                 ),
@@ -776,39 +647,6 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
           ),
         ],
       ),
-    );
-  }
-
-  MaterialVideoControlsThemeData _videoControlsTheme() {
-    return MaterialVideoControlsThemeData(
-      seekOnDoubleTap: true,
-      seekOnDoubleTapForwardDuration: const Duration(seconds: 5),
-      seekOnDoubleTapBackwardDuration: const Duration(seconds: 5),
-      speedUpOnLongPress: true,
-      speedUpFactor: 2.0,
-      controlsHoverDuration: const Duration(seconds: 5),
-      bottomButtonBar: [
-        const MaterialPlayOrPauseButton(),
-        const MaterialPositionIndicator(),
-        const Spacer(),
-        IconButton(
-          onPressed: () =>
-              widget.onFullscreenChanged(!widget.isVideoFullscreen),
-          color: Colors.white,
-          icon: Icon(
-            widget.isVideoFullscreen
-                ? Icons.fullscreen_exit
-                : Icons.fullscreen,
-          ),
-        ),
-      ],
-      seekBarMargin: const EdgeInsets.only(left: 16, right: 16, bottom: 48),
-      bottomButtonBarMargin: const EdgeInsets.only(
-        left: 16,
-        right: 8,
-        bottom: 4,
-      ),
-      buttonBarHeight: 40,
     );
   }
 
@@ -1034,50 +872,5 @@ class _VideoDownloadButton extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-Future<void> openGalleryPreview({
-  required BuildContext context,
-  required List<FileEntry> mediaFiles,
-  required FileEntry current,
-  required bool isSelf,
-  String? peerFingerprint,
-  Map<String, Uint8List> thumbnails = const {},
-}) async {
-  if (mediaFiles.isEmpty) return;
-  var initialIndex = mediaFiles.indexWhere(
-    (e) =>
-        e.rootId == current.rootId && e.relativePath == current.relativePath,
-  );
-  if (initialIndex < 0) initialIndex = 0;
-
-  if (!context.mounted) return;
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  if (!context.mounted) return;
-  try {
-    await Navigator.of(context, rootNavigator: true).push(
-      PageRouteBuilder(
-        opaque: true,
-        barrierColor: Colors.black,
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (context, animation, secondaryAnimation) => GalleryPage(
-          mediaFiles: mediaFiles,
-          initialIndex: initialIndex,
-          isSelf: isSelf,
-          peerFingerprint: peerFingerprint,
-          thumbnails: thumbnails,
-        ),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-            child: child,
-          );
-        },
-      ),
-    );
-  } finally {
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 }

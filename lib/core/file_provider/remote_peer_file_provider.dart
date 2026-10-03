@@ -1,10 +1,9 @@
 import 'dart:convert';
 
 import '../network/peer_api_client.dart';
+import '../protocol/nas_api_paths.dart';
 import '../storage/media_library_service.dart';
 import '../storage/storage_root.dart';
-import '../../features/nas/data/api/handlers/file_list_handler.dart';
-import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import 'file_entry.dart';
 import 'file_provider.dart';
 
@@ -93,7 +92,7 @@ class RemotePeerFileProvider implements FileProvider {
   }) async {
     final response = await _api.get(
       peerFingerprint,
-      FileListHandler.path,
+      NasApiPaths.files,
       query: {
         if (rootId.isNotEmpty) 'rootId': rootId,
         if (path.isNotEmpty) 'path': path,
@@ -161,7 +160,7 @@ class RemotePeerFileProvider implements FileProvider {
   }) async {
     final response = await _api.post(
       peerFingerprint,
-      BatchDeleteHandler.path,
+      NasApiPaths.filesBatchDelete,
       body: {
         'items': [
           {'rootId': rootId, 'relativePath': relativePath, 'name': relativePath},

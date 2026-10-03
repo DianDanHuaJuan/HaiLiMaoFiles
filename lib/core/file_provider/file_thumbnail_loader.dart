@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../app/di/service_locator.dart';
-import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import '../image/media_image_cache.dart';
+import '../protocol/nas_api_paths.dart';
 import 'file_entry.dart';
 
 /// 网格缩略图门面：视口调度走 [GridThumbnailCache]，单拉复用同一 LRU。
@@ -109,7 +109,7 @@ class FileThumbnailLoader {
       if (fp == null || fp.isEmpty) return null;
       final bytes = await serviceLocator.peerApiClient().downloadBytes(
             fp,
-            ThumbnailHandler.path,
+            NasApiPaths.thumbnail,
             query: {
               'rootId': entry.rootId,
               'name': entry.relativePath,
@@ -172,7 +172,7 @@ class PreviewImageLoader {
         if (fp == null || fp.isEmpty) return null;
         final raw = await serviceLocator.peerApiClient().downloadBytes(
               fp,
-              ThumbnailHandler.path,
+              NasApiPaths.thumbnail,
               query: {
                 'rootId': entry.rootId,
                 'name': entry.relativePath,

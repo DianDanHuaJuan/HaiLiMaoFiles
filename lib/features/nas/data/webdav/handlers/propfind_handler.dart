@@ -6,6 +6,7 @@ import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
+import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../../../../core/storage/storage_root.dart';
 import '../../share_path_resolver.dart';
@@ -129,7 +130,10 @@ class DavGetHandler {
         if (request.method.toUpperCase() == 'HEAD') {
           return Response.ok(null, headers: headers);
         }
-        return Response.ok(file.openRead(), headers: headers);
+        return Response.ok(
+          openFileChunked(file, chunkSize: kNasFileReadChunkBytes),
+          headers: headers,
+        );
       };
 }
 

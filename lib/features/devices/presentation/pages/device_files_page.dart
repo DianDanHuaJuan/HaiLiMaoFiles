@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -9,8 +7,6 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/file_provider/file_entry.dart';
-import '../../../../core/file_provider/file_thumbnail_loader.dart';
-import '../../../../features/preview/presentation/pages/gallery_page.dart';
 import '../cubits/device_files_cubit.dart';
 
 /// 设备文件浏览页（本机 / 对端共享区）。
@@ -244,43 +240,8 @@ class _DeviceFilesView extends StatelessWidget {
 Future<void> openFilePreview(BuildContext context, FileEntry entry) async {
   final cubit = context.read<DeviceFilesCubit>();
   if (entry.isDirectory) return;
-  if (entry.isImage || entry.isVideo) {
-    // 优先当前可见媒体；若类型识别失败导致 mediaEntries 为空，至少带上当前项。
-    var media = cubit.state.mediaEntries;
-    if (media.isEmpty) {
-      media = cubit.state.visibleEntries
-          .where((e) => !e.isDirectory && (e.isImage || e.isVideo))
-          .toList(growable: false);
-    }
-    if (media.isEmpty) {
-      media = [entry];
-    } else if (!media.any(
-      (e) =>
-          e.rootId == entry.rootId && e.relativePath == entry.relativePath,
-    )) {
-      media = [entry, ...media];
-    }
-    // 仅 seed 当前格子已缓存的缩略图，禁止整库预拉。
-    final seed = <String, Uint8List>{};
-    final cached = FileThumbnailLoader.instance.peek(
-      entry,
-      isSelf: cubit.isSelf,
-      peerFingerprint: cubit.peerId,
-    );
-    if (cached != null && cached.isNotEmpty) {
-      seed['${entry.rootId}|${entry.relativePath}'] = cached;
-      seed[entry.relativePath] = cached;
-    }
-    await openGalleryPreview(
-      context: context,
-      mediaFiles: media,
-      current: entry,
-      isSelf: cubit.isSelf,
-      peerFingerprint: cubit.peerId,
-      thumbnails: seed,
-    );
-    return;
-  }
+  final opened = await cubit.openMediaPreview(context, entry);
+  if (opened || !context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     const SnackBar(content: Text('该类型暂不支持预览')),
   );
@@ -463,12 +424,14 @@ class _GridBody extends StatefulWidget {
 class _GridBodyState extends State<_GridBody> {
   static const _crossAxisCount = 4;
   final _scroll = ScrollController();
+  Listenable? _thumbCache;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    FileThumbnailLoader.instance.cache.addListener(_onCache);
+    _thumbCache = context.read<DeviceFilesCubit>().thumbCacheListenable;
+    _thumbCache!.addListener(_onCache);
     WidgetsBinding.instance.addPostFrameCallback((_) => _requestViewport());
   }
 
@@ -483,7 +446,7 @@ class _GridBodyState extends State<_GridBody> {
   @override
   void dispose() {
     _scroll.removeListener(_onScroll);
-    FileThumbnailLoader.instance.cache.removeListener(_onCache);
+    _thumbCache?.removeListener(_onCache);
     _scroll.dispose();
     super.dispose();
   }
@@ -518,12 +481,10 @@ class _GridBodyState extends State<_GridBody> {
     final first = (firstRow * _crossAxisCount).clamp(0, widget.entries.length);
     final last = ((lastRow + 1) * _crossAxisCount - 1)
         .clamp(0, widget.entries.isEmpty ? 0 : widget.entries.length - 1);
-    FileThumbnailLoader.instance.requestVisibleRange(
+    cubit.requestVisibleThumbs(
       entries: widget.entries,
       firstIndex: first,
       lastIndex: last,
-      isSelf: cubit.isSelf,
-      peerFingerprint: cubit.peerId,
     );
   }
 
@@ -595,11 +556,7 @@ class _EntryTile extends StatelessWidget {
         children: [
           ColoredBox(
             color: Colors.white,
-            child: _ThumbOrIcon(
-              entry: entry,
-              isSelf: cubit.isSelf,
-              peerId: cubit.peerId,
-            ),
+            child: _ThumbOrIcon(entry: entry),
           ),
           if (state.selectionMode && !entry.isDirectory)
             Positioned(
@@ -620,15 +577,9 @@ class _EntryTile extends StatelessWidget {
 }
 
 class _ThumbOrIcon extends StatelessWidget {
-  const _ThumbOrIcon({
-    required this.entry,
-    required this.isSelf,
-    required this.peerId,
-  });
+  const _ThumbOrIcon({required this.entry});
 
   final FileEntry entry;
-  final bool isSelf;
-  final String? peerId;
 
   Color _bg() {
     if (entry.isDirectory) return const Color(0xFFEAF4EC);
@@ -686,11 +637,7 @@ class _ThumbOrIcon extends StatelessWidget {
       );
     }
     // 视口队列写入 LRU 后 notify；此处只读缓存，禁止 per-tile FutureBuilder。
-    final bytes = FileThumbnailLoader.instance.peek(
-      entry,
-      isSelf: isSelf,
-      peerFingerprint: peerId,
-    );
+    final bytes = context.read<DeviceFilesCubit>().peekThumb(entry);
     if (bytes == null || bytes.isEmpty) {
       return ColoredBox(
         color: _bg(),

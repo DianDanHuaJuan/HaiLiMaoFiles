@@ -4,12 +4,13 @@ import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
+import '../../../../../core/protocol/nas_api_paths.dart';
 import '../services/dashboard_payload_builder.dart';
 import '../services/video_hls_session_service.dart';
 
 /// GET /api/v1/dashboard
 class DashboardHandler {
-  static const path = '/api/v1/dashboard';
+  static const path = NasApiPaths.dashboard;
 
   DashboardHandler({required this.builder});
 
@@ -28,7 +29,7 @@ class DashboardHandler {
 
 /// POST /api/v1/backup/preflight  {sizeBytes}
 class BackupPreflightHandler {
-  static const path = '/api/v1/backup/preflight';
+  static const path = NasApiPaths.backupPreflight;
 
   BackupPreflightHandler({
     required this.freeBytesForCurrentRoot,
@@ -65,7 +66,7 @@ class BackupPreflightHandler {
 
 /// GET /api/v1/preview/hls?rootId=&name=
 class PreviewHlsHandler {
-  static const path = '/api/v1/preview/hls';
+  static const path = NasApiPaths.previewHls;
 
   PreviewHlsHandler({required this.sessionService});
 

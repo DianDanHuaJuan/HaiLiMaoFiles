@@ -8,12 +8,11 @@ import 'package:path/path.dart' as p;
 import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../network/peer_api_client.dart';
+import '../protocol/nas_api_paths.dart';
 import '../storage/share_writer.dart';
 import '../task/transfer_task.dart';
 import '../task/transfer_task_store.dart';
 import 'transfer_keep_alive.dart';
-import '../../features/nas/data/api/handlers/file_list_handler.dart';
-import '../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 
 /// NAS 上传 / 下载任务编排（阶段 F）。
 class NasTransferService {
@@ -184,7 +183,7 @@ class NasTransferService {
       var lastReported = 0;
       final downloaded = await _api.downloadToFile(
         task.peerFingerprint,
-        FileContentHandler.path,
+        NasApiPaths.filesContent,
         destFile: dest,
         query: {
           'rootId': remote.rootId,
@@ -264,7 +263,7 @@ class NasTransferService {
       );
       final response = await _api.putBytes(
         task.peerFingerprint,
-        FileUploadHandler.path,
+        NasApiPaths.filesUpload,
         bytes: bytes,
         query: {'name': p.basename(task.fileName)},
       );

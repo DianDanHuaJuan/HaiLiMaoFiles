@@ -1,16 +1,16 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../../../../app/di/service_locator.dart';
-import '../../../nas/data/api/handlers/file_list_handler.dart';
+import '../../../../core/protocol/nas_api_paths.dart';
 import '../preview_args.dart';
+import '../widgets/nas_video_session.dart';
 
-/// 视频预览（本机文件 / 远程下载到临时目录后播放）。
+/// 兼容路由 `/preview/video`（非主入口；主路径为画廊内嵌播放）。
+///
+/// 远程走 HTTPS Range 在线流（与画廊同一套缓冲定案），不再整文件下载。
 class VideoPreviewPage extends StatefulWidget {
   const VideoPreviewPage({super.key, required this.args});
 
@@ -21,44 +21,48 @@ class VideoPreviewPage extends StatefulWidget {
 }
 
 class _VideoPreviewPageState extends State<VideoPreviewPage> {
-  Player? _player;
-  VideoController? _controller;
+  final NasVideoSession _video = NasVideoSession();
   String? _error;
   bool _loading = true;
-  File? _tempFile;
 
   @override
   void initState() {
     super.initState();
-    MediaKit.ensureInitialized();
-    _open();
+    unawaited(_open());
   }
 
   Future<void> _open() async {
     try {
-      String? path = widget.args.localPath;
-      if (path == null || path.isEmpty) {
-        path = await _downloadRemote();
+      final args = widget.args;
+      final local = args.localPath;
+      if (local != null && local.isNotEmpty) {
+        await _video.openLocal(local, play: true);
+      } else if (args.canFetchRemote) {
+        final target =
+            await serviceLocator.peerApiClient().authenticatedGetTarget(
+                  args.peerFingerprint!,
+                  NasApiPaths.filesContent,
+                  query: {
+                    'rootId': args.rootId,
+                    'path': args.relativePath,
+                  },
+                );
+        if (target == null) {
+          throw Exception('无法解析播放地址');
+        }
+        await _video.openRemote(
+          url: target.url,
+          headers: target.headers,
+          play: true,
+        );
+      } else {
+        throw Exception('无法获取视频文件');
       }
-      if (path == null || path.isEmpty) {
-        setState(() {
-          _loading = false;
-          _error = '无法获取视频文件';
-        });
-        return;
-      }
-      final player = Player();
-      final controller = VideoController(player);
-      await player.open(Media(Uri.file(path).toString()));
       if (!mounted) {
-        await player.dispose();
+        await _video.dispose();
         return;
       }
-      setState(() {
-        _player = player;
-        _controller = controller;
-        _loading = false;
-      });
+      setState(() => _loading = false);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -68,38 +72,17 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
     }
   }
 
-  Future<String?> _downloadRemote() async {
-    final args = widget.args;
-    if (!args.canFetchRemote) return null;
-    final dir = await getTemporaryDirectory();
-    final name = p.basename(args.relativePath!);
-    final dest = File(p.join(dir.path, 'preview_${DateTime.now().millisecondsSinceEpoch}_$name'));
-    final n = await serviceLocator.peerApiClient().downloadToFile(
-          args.peerFingerprint!,
-          FileContentHandler.path,
-          destFile: dest,
-          query: {
-            'rootId': args.rootId,
-            'path': args.relativePath,
-          },
-        );
-    if (n == null) return null;
-    _tempFile = dest;
-    return dest.path;
-  }
-
   @override
   void dispose() {
-    _player?.dispose();
-    final temp = _tempFile;
-    if (temp != null) {
-      temp.delete().ignore();
-    }
+    unawaited(_video.dispose());
+    _video.disposeNotifiers();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _video.controller;
+    final theme = _video.buildControlsTheme();
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -121,19 +104,17 @@ class _VideoPreviewPageState extends State<VideoPreviewPage> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : Center(
-                  child: Video(
-                    controller: _controller!,
-                    controls: MaterialVideoControls,
-                  ),
-                ),
+              : controller == null
+                  ? const SizedBox.shrink()
+                  : MaterialVideoControlsTheme(
+                      normal: theme,
+                      fullscreen: theme,
+                      child: Video(
+                        controller: controller,
+                        controls: MaterialVideoControls,
+                        fill: Colors.black,
+                      ),
+                    ),
     );
-  }
-}
-
-extension on Future<FileSystemEntity> {
-  void ignore() {
-    // fire-and-forget delete
-    then((_) {}, onError: (_) {});
   }
 }

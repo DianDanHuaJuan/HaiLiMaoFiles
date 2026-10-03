@@ -12,7 +12,7 @@ import '../../../core/realtime/realtime_event.dart';
 import '../../../core/realtime/realtime_session_service.dart';
 import '../../../core/storage/share_writer.dart';
 import '../../../core/storage/media_scanner.dart';
-import '../../../features/nas/data/inbox/inbox_catalog_service.dart';
+import '../../../core/storage/inbox_catalog_service.dart';
 import '../../../core/task/sha256_stream_calculator.dart';
 import '../../../core/task/transfer_task.dart';
 import '../../../core/task/transfer_task_store.dart';
