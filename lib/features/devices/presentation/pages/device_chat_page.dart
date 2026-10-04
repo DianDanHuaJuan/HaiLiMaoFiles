@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,8 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/task/transfer_task.dart';
+import '../../../preview/gallery_launcher.dart';
+import '../../application/chat_media_preview.dart';
 import '../../domain/entities/chat_message.dart';
 import '../cubits/device_chat_cubit.dart';
 import '../widgets/chat_bubble_widget.dart';
@@ -107,12 +111,18 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                     final msg = state.messages[index];
                     if (msg.kind == ChatMessageKind.offer) {
                       final task = state.tasksById[msg.body];
+                      final canPreview = isChatMediaPreviewable(task);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: OfferCardWidget(
                           message: msg,
                           task: task,
                           busy: state.busy,
+                          onOpenPreview: canPreview
+                              ? () => unawaited(
+                                    _openMediaPreview(context, state, task!),
+                                  )
+                              : null,
                           onAccept: task == null ||
                                   msg.direction != ChatDirection.inbound ||
                                   (task.state != TransferTaskState.offered &&
@@ -184,5 +194,25 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     final text = _controller.text;
     _controller.clear();
     context.read<DeviceChatCubit>().sendText(text);
+  }
+
+  Future<void> _openMediaPreview(
+    BuildContext context,
+    DeviceChatState state,
+    TransferTask task,
+  ) async {
+    final current = fileEntryFromTransferTask(task);
+    if (current == null) return;
+    var media = chatSessionMediaEntries(
+      messages: state.messages,
+      tasksById: state.tasksById,
+    );
+    if (media.isEmpty) media = [current];
+    await openGalleryPreview(
+      context: context,
+      mediaFiles: media,
+      current: current,
+      isSelf: true,
+    );
   }
 }

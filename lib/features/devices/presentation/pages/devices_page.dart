@@ -133,7 +133,10 @@ class _DevicesPageState extends State<DevicesPage> {
   Future<void> _refreshDevices() async {
     setState(() => _searching = true);
     try {
-      serviceLocator.discoveryService().announceNow();
+      final result = await serviceLocator.ensureDiscovery(rebuild: true);
+      if (result.ok) {
+        serviceLocator.discoveryService().announceNow();
+      }
       await serviceLocator.probePairedPeersOnDevicesVisible();
       // 给组播回声一点时间再结束刷新指示
       await Future<void>.delayed(const Duration(milliseconds: 800));

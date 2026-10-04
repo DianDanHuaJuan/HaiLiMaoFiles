@@ -84,10 +84,37 @@ class PeerRegistry {
   bool isOnline(String fingerprint) => _online.containsKey(fingerprint);
 
   void onAnnounce(AnnouncePayload payload) {
-    final now = _now();
-    final existing = _online[payload.fingerprint];
     final address = PeerAddress.format(payload.host, payload.port) ??
         '${payload.host}:${payload.port}';
+    final paired = pairedPeers().any((p) => p.fingerprint == payload.fingerprint);
+    if (paired) {
+      // 已配对：announce 只刷新地址/名称/NAS 线索，不凭组播进在线表、不续命。
+      final existing = _online[payload.fingerprint];
+      if (existing == null) return;
+      final next = existing.copyWithSeen(
+        millis: existing.lastSeenMillis,
+        address: address,
+        nasService: payload.nas,
+      );
+      final meaningful = existing.address != next.address ||
+          existing.name != payload.name ||
+          existing.model != payload.model ||
+          existing.nasService != next.nasService;
+      if (!meaningful) return;
+      _online[payload.fingerprint] = OnlinePeer(
+        fingerprint: existing.fingerprint,
+        name: payload.name,
+        model: payload.model,
+        address: next.address,
+        lastSeenMillis: existing.lastSeenMillis,
+        nasService: next.nasService,
+      );
+      _emit();
+      return;
+    }
+
+    final now = _now();
+    final existing = _online[payload.fingerprint];
     final next = OnlinePeer(
       fingerprint: payload.fingerprint,
       name: payload.name,
@@ -105,7 +132,7 @@ class PeerRegistry {
         existing.nasService != next.nasService;
     if (existing == null) {
       AppLogger.log(
-        'Discovery: peer online ${payload.name} '
+        'Discovery: nearby ${payload.name} '
         '(${payload.fingerprint.substring(0, 8)}…)',
         scope: 'discovery',
       );
@@ -155,11 +182,14 @@ class PeerRegistry {
 
   void sweepExpired() {
     final now = _now();
+    final pairedFps = pairedPeers().map((p) => p.fingerprint).toSet();
     final expired = _online.entries
-        .where(
-          (e) =>
-              now - e.value.lastSeenMillis > offlineTimeout.inMilliseconds,
-        )
+        .where((e) {
+          final limit = pairedFps.contains(e.key)
+              ? pairedOnlineGrace.inMilliseconds
+              : offlineTimeout.inMilliseconds;
+          return now - e.value.lastSeenMillis > limit;
+        })
         .map((e) => e.key)
         .toList();
     if (expired.isEmpty) return;

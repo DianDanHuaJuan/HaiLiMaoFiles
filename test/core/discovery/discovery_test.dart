@@ -48,9 +48,11 @@ void main() {
   });
 
   group('定时参数', () {
-    test('5s 心跳 / 15s 离线（3×心跳）', () {
+    test('5s 心跳 / 15s 附近离线 / 45s 已配对宽限', () {
       expect(announceInterval, const Duration(seconds: 5));
       expect(offlineTimeout, const Duration(seconds: 15));
+      expect(pairedOnlineGrace, const Duration(seconds: 45));
+      expect(discoveryEnsureMaxAttempts, 3);
     });
   });
 
@@ -84,11 +86,29 @@ void main() {
           port: 5244,
         );
 
-    test('已配对 announce → onlinePaired 出现', () {
+    test('已配对 announce 不进 onlinePaired（只更新已在线地址）', () {
       registry.onAnnounce(announce('a' * 64));
+      expect(registry.onlinePaired, isEmpty);
+
+      registry.markReachable(
+        fingerprint: 'a' * 64,
+        name: 'n',
+        model: 'm',
+        address: '192.168.1.1:5244',
+      );
+      registry.onAnnounce(
+        AnnouncePayload(
+          version: 1,
+          fingerprint: 'a' * 64,
+          name: 'n2',
+          model: 'm',
+          host: '192.168.1.50',
+          port: 5244,
+        ),
+      );
       expect(registry.onlinePaired, hasLength(1));
-      expect(registry.onlinePaired.first.fingerprint, 'a' * 64);
-      expect(registry.nearby, isEmpty);
+      expect(registry.onlinePaired.first.address, '192.168.1.50:5244');
+      expect(registry.onlinePaired.first.name, 'n2');
     });
 
     test('未配对 announce → nearby 线索（不进 onlinePaired）', () {
@@ -98,26 +118,42 @@ void main() {
       expect(registry.nearby.first.fingerprint, 'c' * 64);
     });
 
-    test('15s 超时判离线（sweepExpired）', () {
-      registry.onAnnounce(announce('a' * 64));
-      expect(registry.onlinePaired, hasLength(1));
+    test('15s 超时只扫地附近未配对', () {
+      registry.onAnnounce(announce('c' * 64));
+      expect(registry.nearby, hasLength(1));
 
       now += 14000;
       registry.sweepExpired();
-      expect(registry.onlinePaired, hasLength(1));
+      expect(registry.nearby, hasLength(1));
 
       now += 2000;
+      registry.sweepExpired();
+      expect(registry.nearby, isEmpty);
+    });
+
+    test('已配对 15s 不扫地，45s 无 ping 才离线', () {
+      registry.markReachable(
+        fingerprint: 'a' * 64,
+        name: 'n',
+        model: 'm',
+        address: '192.168.1.9:5244',
+      );
+      now += 20000;
+      registry.sweepExpired();
+      expect(registry.onlinePaired, hasLength(1));
+
+      now += 30000;
       registry.sweepExpired();
       expect(registry.onlinePaired, isEmpty);
     });
 
-    test('心跳续命：announce 到达刷新 lastSeen', () {
-      registry.onAnnounce(announce('a' * 64));
+    test('心跳续命：附近 announce 刷新 lastSeen', () {
+      registry.onAnnounce(announce('c' * 64));
       for (var i = 0; i < 5; i++) {
         now += announceInterval.inMilliseconds;
-        registry.onAnnounce(announce('a' * 64));
+        registry.onAnnounce(announce('c' * 64));
         registry.sweepExpired();
-        expect(registry.onlinePaired, hasLength(1));
+        expect(registry.nearby, hasLength(1));
       }
     });
 
@@ -132,7 +168,7 @@ void main() {
       expect(registry.onlinePaired, hasLength(1));
     });
 
-    test('配对后从 nearby 转入 onlinePaired（reloadPaired）', () {
+    test('配对后 nearby 清空；须 ping 才进 onlinePaired', () async {
       final paired = <Peer>[peer('a' * 64)];
       late PeerRegistry dynamicRegistry;
       dynamicRegistry = PeerRegistry(
@@ -145,16 +181,25 @@ void main() {
       expect(dynamicRegistry.nearby, hasLength(1));
 
       paired.add(peer('c' * 64));
-      dynamicRegistry.reloadPaired();
-      expect(dynamicRegistry.onlinePaired, hasLength(1));
-      expect(dynamicRegistry.onlinePaired.first.fingerprint, 'c' * 64);
+      await dynamicRegistry.reloadPaired();
       expect(dynamicRegistry.nearby, isEmpty);
+      expect(dynamicRegistry.onlinePaired, hasLength(1)); // 仍留在 _online
+
+      dynamicRegistry.markUnreachable('c' * 64);
+      expect(dynamicRegistry.onlinePaired, isEmpty);
+      dynamicRegistry.markReachable(
+        fingerprint: 'c' * 64,
+        name: 'dev',
+        model: 'm',
+        address: '192.168.1.50:5244',
+      );
+      expect(dynamicRegistry.onlinePaired, hasLength(1));
     });
 
-    test('流广播：onAnnounce 推送 onlinePairedStream', () async {
+    test('流广播：未配对 announce 推送 nearbyStream', () async {
       final events = <List<OnlinePeer>>[];
-      final sub = registry.onlinePairedStream.listen(events.add);
-      registry.onAnnounce(announce('a' * 64));
+      final sub = registry.nearbyStream.listen(events.add);
+      registry.onAnnounce(announce('c' * 64));
       await Future<void>.delayed(Duration.zero);
       expect(events, isNotNull);
       expect(events.last, hasLength(1));
@@ -215,6 +260,93 @@ void main() {
       await probe.probeVisible(paired);
       expect(pinged, ['c' * 64]);
       expect(registry.isOnline('c' * 64), isTrue);
+    });
+
+    test('resume 清冷却并对已在线也强制探', () async {
+      final peer = Peer(
+        fingerprint: 'a' * 64,
+        name: 'p',
+        model: 'm',
+        pairedAt: 1,
+        secret: '00' * 32,
+        lastSeenAddress: '1.1.1.1:5244',
+      );
+      final registry = PeerRegistry(
+        pairedPeers: () => [peer],
+        loadPeers: () async => [peer],
+      );
+      registry.markReachable(
+        fingerprint: peer.fingerprint,
+        name: peer.name,
+        model: peer.model,
+        address: peer.lastSeenAddress!,
+      );
+      var pings = 0;
+      final probe = PairedPeerProbe(
+        ping: (_) async {
+          pings++;
+          return false;
+        },
+        peerRegistry: () => registry,
+        failureCooldown: const Duration(seconds: 45),
+      );
+      await probe.probeOne(peer, force: true);
+      expect(pings, 1);
+      await probe.probeOne(peer, force: false);
+      expect(pings, 1);
+      probe.clearFailureCooldown();
+      await probe.probeAllKnown([peer]);
+      expect(pings, 2);
+    });
+
+    test('连续 3 次 ping 失败才 markUnreachable', () async {
+      final peer = Peer(
+        fingerprint: 'a' * 64,
+        name: 'p',
+        model: 'm',
+        pairedAt: 1,
+        secret: '00' * 32,
+        lastSeenAddress: '1.1.1.1:5244',
+      );
+      final registry = PeerRegistry(
+        pairedPeers: () => [peer],
+        loadPeers: () async => [peer],
+      );
+      registry.markReachable(
+        fingerprint: peer.fingerprint,
+        name: peer.name,
+        model: peer.model,
+        address: peer.lastSeenAddress!,
+      );
+      final probe = PairedPeerProbe(
+        ping: (_) async => false,
+        peerRegistry: () => registry,
+      );
+      await probe.probeOne(peer, force: true);
+      expect(registry.isOnline(peer.fingerprint), isTrue);
+      await probe.probeOne(peer, force: true);
+      expect(registry.isOnline(peer.fingerprint), isTrue);
+      await probe.probeOne(peer, force: true);
+      expect(registry.isOnline(peer.fingerprint), isFalse);
+    });
+  });
+
+  group('DiscoveryService 隐身开关', () {
+    test('setAnnounceEnabled 只关发送口', () {
+      final service = DiscoveryService(
+        self: () => AnnouncePayload(
+          version: 1,
+          fingerprint: 'ab' * 32,
+          name: 'n',
+          model: 'm',
+          host: '1.1.1.1',
+          port: 5244,
+        ),
+      );
+      expect(service.announceEnabled, isTrue);
+      service.setAnnounceEnabled(false);
+      expect(service.announceEnabled, isFalse);
+      service.dispose();
     });
   });
 }

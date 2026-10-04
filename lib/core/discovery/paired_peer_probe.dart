@@ -29,7 +29,16 @@ class PairedPeerProbe {
   final Duration failureCooldown;
 
   final Map<String, int> _failedUntilMs = {};
+  final Map<String, int> _failStreak = {};
   bool _running = false;
+
+  static const markOfflineAfterFails = 3;
+
+  /// resume 时清冷却，避免短暂后台后永远探不到。
+  void clearFailureCooldown() {
+    _failedUntilMs.clear();
+    _failStreak.clear();
+  }
 
   /// 配对收尾：对单台强制探活（忽略「已在线」跳过，仍尊重短冷却除非 [force]）。
   Future<bool> probeOne(Peer peer, {bool force = true}) async {
@@ -46,6 +55,7 @@ class PairedPeerProbe {
     final ok = await ping(peer.fingerprint);
     if (ok) {
       _failedUntilMs.remove(peer.fingerprint);
+      _failStreak.remove(peer.fingerprint);
       registry.markReachable(
         fingerprint: peer.fingerprint,
         name: peer.name,
@@ -55,7 +65,26 @@ class PairedPeerProbe {
       return true;
     }
     _failedUntilMs[peer.fingerprint] = now + failureCooldown.inMilliseconds;
+    final streak = (_failStreak[peer.fingerprint] ?? 0) + 1;
+    _failStreak[peer.fingerprint] = streak;
+    if (streak >= markOfflineAfterFails) {
+      registry.markUnreachable(peer.fingerprint);
+    }
     return false;
+  }
+
+  /// resume / 前台周期：对所有有地址的已配对强制探活（不跳过当前在线）。
+  Future<void> probeAllKnown(List<Peer> paired) async {
+    final batch = paired
+        .where((p) {
+          final address = p.lastSeenAddress;
+          return address != null && address.isNotEmpty;
+        })
+        .toList();
+    if (batch.isEmpty) return;
+    await _runPool(batch, maxConcurrent, (peer) async {
+      await probeOne(peer, force: true);
+    });
   }
 
   /// 由设备 Tab 可见时调用；重入直接忽略。

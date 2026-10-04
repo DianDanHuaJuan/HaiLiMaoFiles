@@ -69,4 +69,25 @@ abstract final class AppDialog {
       ),
     );
   }
+
+  static Future<void> alert(
+    BuildContext context, {
+    required String title,
+    required String message,
+    String okLabel = '知道了',
+  }) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(okLabel),
+          ),
+        ],
+      ),
+    );
+  }
 }

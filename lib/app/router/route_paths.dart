@@ -14,7 +14,6 @@ class RoutePaths {
   // 顶层 push 弹出页
   static const transfers = '/transfers';
   static const deviceInfo = '/device/:peerId';
-  static const previewGallery = '/preview/gallery';
   static const previewVideo = '/preview/video';
   static const backupPlans = '/backup/plans';
   static const backupEdit = '/backup/edit';

@@ -11,6 +11,7 @@ import '../../core/device/device_file_service.dart';
 import '../../core/device/local_pick_facade.dart';
 import '../../core/device/permission_service.dart';
 import '../../core/device/local_basics.dart';
+import '../../core/discovery/discovery_foreground_guard.dart';
 import '../../core/discovery/discovery_service.dart';
 import '../../core/storage/local_system_stats.dart';
 import '../../core/discovery/paired_peer_probe.dart';
@@ -124,7 +125,11 @@ class ServiceLocator {
   LocalPickFacade? _localPickFacade;
   NasTransferService? _nasTransferService;
   Timer? _sweepTimer;
+  Timer? _foregroundPingTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
+  DiscoveryForegroundGuard? _discoveryGuard;
+  bool _discoveryBindingsReady = false;
+  bool _discoveryFailurePrompted = false;
 
   int _hostPort = defaultHostPort;
   String? _hostAddress;
@@ -134,6 +139,10 @@ class ServiceLocator {
 
   /// 本机局域网 IP（概览多网卡选择 / 换网刷新后通知 UI）。
   final ValueNotifier<String> hostAddressListenable = ValueNotifier('0.0.0.0');
+
+  /// 组播 ensure 失败时由根组件弹窗（null=无需提示）。
+  final ValueNotifier<DiscoveryEnsureResult?> discoveryAlert =
+      ValueNotifier(null);
 
   Future<void> init({
     required KeyValueStore keyValueStore,
@@ -663,7 +672,13 @@ class ServiceLocator {
     }
 
     try {
-      await startDiscovery();
+      final result = await ensureDiscovery(rebuild: false);
+      _publishDiscoveryResult(result);
+      _armForegroundPingTimer();
+      if (result.ok) {
+        pairedPeerProbe().clearFailureCooldown();
+        unawaited(pairedPeerProbe().probeAllKnown(pairedPeers.value));
+      }
     } catch (error, st) {
       AppLogger.log(
         'deferred: discovery FAILED',
@@ -776,8 +791,8 @@ class ServiceLocator {
       _probeApiClient = PeerApiClient(
         peerRepository: peerRepository,
         selfFingerprint: fp,
-        connectTimeout: const Duration(seconds: 1),
-        receiveTimeout: const Duration(seconds: 1),
+        connectTimeout: const Duration(seconds: 2),
+        receiveTimeout: const Duration(seconds: 2),
       );
     }
     return _probeApiClient!;
@@ -799,6 +814,8 @@ class ServiceLocator {
   Future<void> onPairingSettled(Peer peer) async {
     await refreshPairedPeers();
     await peerRegistry().reloadPaired();
+    // 附近列表靠组播进表；配对后在线改由 ping 决定。
+    peerRegistry().markUnreachable(peer.fingerprint);
     unawaited(ensureTransferStack());
     discoveryService().announceNow();
 
@@ -832,36 +849,110 @@ class ServiceLocator {
     await pairedPeerProbe().probeVisible(pairedPeers.value);
   }
 
-  /// 启动发现链路（延后档调用）：组播 announce + 在线聚合 + 超时扫描。
-  Future<void> startDiscovery() async {
+  DiscoveryForegroundGuard _discoveryForegroundGuard() {
+    return _discoveryGuard ??= DiscoveryForegroundGuard(
+      stop: () => discoveryService().stop(),
+      start: () => discoveryService().start(),
+      networkReady: () async {
+        if (hostAddress == '0.0.0.0') {
+          await refreshLocalAddress();
+        }
+        return hostAddress != '0.0.0.0';
+      },
+    );
+  }
+
+  Future<void> _bindDiscoveryListeners() async {
+    if (_discoveryBindingsReady) return;
     var identity = await deviceIdentityService.identity;
-    // 指纹未就绪：短重试若干次，避免固定空等 500ms
     for (var i = 0;
         i < 3 && identity.fingerprint == 'unavailable';
         i++) {
       await Future<void>.delayed(const Duration(milliseconds: 120));
       identity = await deviceIdentityService.identity;
     }
-    if (_addressFuture == null || hostAddress == '0.0.0.0') {
-      await refreshLocalAddress();
-      _addressFuture = Future.value(hostAddress);
-    }
-
     final registry = peerRegistry();
     final discovery = discoveryService();
-
     _announceSubscription?.cancel();
     _announceSubscription = discovery.announceStream.listen((payload) {
       registry.onAnnounce(payload);
       unawaited(_syncPairedAddress(payload));
     });
-
     _sweepTimer?.cancel();
     _sweepTimer = Timer.periodic(announceInterval, (_) {
       registry.sweepExpired();
     });
+    _discoveryBindingsReady = true;
+  }
 
-    await discovery.start();
+  /// 前台保证组播：一层 stop+start，网未好/join 失败最多 3 次。
+  Future<DiscoveryEnsureResult> ensureDiscovery({
+    required bool rebuild,
+  }) async {
+    await _bindDiscoveryListeners();
+    if (hostAddress == '0.0.0.0') {
+      await refreshLocalAddress();
+      _addressFuture = Future.value(hostAddress);
+    }
+    final result = await _discoveryForegroundGuard().ensure(rebuild: rebuild);
+    if (result.ok) {
+      discoveryService().announceNow();
+    }
+    return result;
+  }
+
+  /// 冷启动入口（与 [ensureDiscovery] 相同）。
+  Future<DiscoveryEnsureResult> startDiscovery() =>
+      ensureDiscovery(rebuild: false);
+
+  void onAppPaused() {
+    _foregroundPingTimer?.cancel();
+    _foregroundPingTimer = null;
+    _discoveryFailurePrompted = false;
+  }
+
+  /// 回到前台：拆再建组播 + 强制探活。弹窗由 UI 根据 [discoveryAlert] 决定。
+  Future<DiscoveryEnsureResult> onAppResumed() async {
+    final result = await ensureDiscovery(rebuild: true);
+    _publishDiscoveryResult(result);
+    final probe = pairedPeerProbe();
+    probe.clearFailureCooldown();
+    unawaited(probe.probeAllKnown(pairedPeers.value));
+    _armForegroundPingTimer();
+    return result;
+  }
+
+  void _armForegroundPingTimer() {
+    _foregroundPingTimer?.cancel();
+    _foregroundPingTimer = Timer.periodic(
+      const Duration(seconds: 25),
+      (_) {
+        unawaited(pairedPeerProbe().probeAllKnown(pairedPeers.value));
+      },
+    );
+  }
+
+  void _publishDiscoveryResult(DiscoveryEnsureResult result) {
+    if (result.ok) {
+      discoveryAlert.value = null;
+      return;
+    }
+    discoveryAlert.value = result;
+  }
+
+  bool get discoveryFailurePrompted => _discoveryFailurePrompted;
+
+  void markDiscoveryFailurePrompted() {
+    _discoveryFailurePrompted = true;
+  }
+
+  /// 弹窗「再试」：允许本周期再提示一次，并再走一层重建。
+  Future<DiscoveryEnsureResult> retryDiscoveryAfterPrompt() async {
+    _discoveryFailurePrompted = false;
+    discoveryAlert.value = null;
+    final result = await ensureDiscovery(rebuild: true);
+    _publishDiscoveryResult(result);
+    return result;
   }
 
   /// 已配对设备 announce 到达时回写 lastSeenAddress（ping/互传拨号用）。
@@ -877,6 +968,10 @@ class ServiceLocator {
       await refreshPairedPeers();
       peerApiClient().invalidate(payload.fingerprint);
       _probeApiClient?.invalidate(payload.fingerprint);
+      final updated = await repo.findByFingerprint(payload.fingerprint);
+      if (updated != null) {
+        unawaited(pairedPeerProbe().probeOne(updated, force: true));
+      }
     } catch (_) {}
   }
 
@@ -884,8 +979,11 @@ class ServiceLocator {
   Future<void> stopDiscovery() async {
     _sweepTimer?.cancel();
     _sweepTimer = null;
+    _foregroundPingTimer?.cancel();
+    _foregroundPingTimer = null;
     await _announceSubscription?.cancel();
     _announceSubscription = null;
+    _discoveryBindingsReady = false;
     await _discoveryService?.stop();
   }
 }

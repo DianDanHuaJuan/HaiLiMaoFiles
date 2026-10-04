@@ -10,12 +10,14 @@ class OfferCardWidget extends StatelessWidget {
     required this.message,
     required this.task,
     this.onAccept,
+    this.onOpenPreview,
     this.busy = false,
   });
 
   final ChatMessage message;
   final TransferTask? task;
   final VoidCallback? onAccept;
+  final VoidCallback? onOpenPreview;
   final bool busy;
 
   @override
@@ -34,15 +36,18 @@ class OfferCardWidget extends StatelessWidget {
         child: Material(
           color: const Color(0xFFEAF3EC),
           borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onOpenPreview,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
                     Icon(
-                      Icons.insert_drive_file_outlined,
+                      _fileIcon(),
                       color: Theme.of(context).colorScheme.primary,
                     ),
                     const SizedBox(width: 8),
@@ -92,7 +97,13 @@ class OfferCardWidget extends StatelessWidget {
                         .clamp(0.0, 1.0),
                   ),
                 ],
-                if (task?.localPath != null &&
+                if (onOpenPreview != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '点按预览',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ] else if (task?.localPath != null &&
                     state == TransferTaskState.done) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -115,9 +126,21 @@ class OfferCardWidget extends StatelessWidget {
               ],
             ),
           ),
+          ),
         ),
       ),
     );
+  }
+
+  IconData _fileIcon() {
+    final name = task?.fileName ?? '';
+    final i = name.lastIndexOf('.');
+    final ext = i < 0 ? '' : name.substring(i + 1).toLowerCase();
+    const images = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'};
+    const videos = {'mp4', 'mkv', 'avi', 'mov', 'webm', '3gp'};
+    if (images.contains(ext)) return Icons.image_outlined;
+    if (videos.contains(ext)) return Icons.videocam_outlined;
+    return Icons.insert_drive_file_outlined;
   }
 
   String _statusLabel(TransferTaskState state, {required bool mine}) {

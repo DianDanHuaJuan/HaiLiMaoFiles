@@ -8,9 +8,21 @@ import '../common/app_logger.dart';
 const discoveryMulticastAddress = '239.255.255.250';
 const discoveryPort = 5245;
 
-/// announce 心跳间隔与离线判定（3×心跳，LocalSend/Syncthing 同族参数收紧版）。
+/// announce 心跳间隔与离线判定（3×心跳，仅用于附近未配对）。
 const announceInterval = Duration(seconds: 5);
 const offlineTimeout = Duration(seconds: 15);
+
+/// 已配对在线宽限：无成功 ping 超过此时长才扫地（不以组播超时钉死）。
+const pairedOnlineGrace = Duration(seconds: 45);
+
+/// 前台组播 ensure 最多尝试次数（含第一次）。
+const discoveryEnsureMaxAttempts = 3;
+
+/// 前台组播失败后的重试间隔（第 2、3 次尝试之前）。
+const discoveryEnsureRetryDelays = <Duration>[
+  Duration(milliseconds: 500),
+  Duration(seconds: 2),
+];
 
 /// 同一指纹单播回声最短间隔（防风暴）。
 const unicastReplyMinInterval = Duration(seconds: 2);
@@ -132,6 +144,7 @@ class DiscoveryService {
   RawDatagramSocket? _socket;
   Timer? _heartbeat;
   bool _starting = false;
+  bool _announceEnabled = true;
 
   /// fingerprint → 上次单播回声时刻（毫秒）。
   final Map<String, int> _lastUnicastReplyMs = {};
@@ -141,12 +154,30 @@ class DiscoveryService {
 
   bool get isRunning => _socket != null;
 
-  Future<void> start() async {
-    if (_socket != null || _starting) return;
+  /// 是否对外宣告（false=隐身：仍收组播，不发 announce/回声）。
+  bool get announceEnabled => _announceEnabled;
+
+  void setAnnounceEnabled(bool enabled) {
+    if (_announceEnabled == enabled) return;
+    _announceEnabled = enabled;
+    if (enabled) {
+      _sendMulticastAnnounce();
+    }
+  }
+
+  /// 加入组播。已在跑且 [rebuild] 为 false 时直接成功。
+  /// 返回是否已 listen + 心跳就绪。
+  Future<bool> start({bool rebuild = false}) async {
+    if (rebuild) {
+      await stop();
+    }
+    if (_socket != null) return true;
+    if (_starting) return false;
     _starting = true;
+    RawDatagramSocket? socket;
     try {
       await _lock.acquire();
-      final socket = await _socketFactory(
+      socket = await _socketFactory(
         InternetAddress.anyIPv4,
         discoveryPort,
       ).timeout(const Duration(seconds: 5));
@@ -154,10 +185,10 @@ class DiscoveryService {
         InternetAddress(discoveryMulticastAddress),
       );
       _socket = socket;
-
       socket.listen((event) {
-        if (event != RawSocketEvent.read) return;
-        final datagram = socket.receive();
+        final live = _socket;
+        if (live == null || event != RawSocketEvent.read) return;
+        final datagram = live.receive();
         if (datagram == null) return;
         final raw = utf8.decode(datagram.data, allowMalformed: true);
         final payload = AnnouncePayload.decode(raw);
@@ -178,6 +209,8 @@ class DiscoveryService {
           _maybeUnicastReply(to: datagram.address);
         }
       });
+      _socket = socket;
+      socket = null;
 
       _sendMulticastAnnounce();
       _heartbeat =
@@ -187,9 +220,19 @@ class DiscoveryService {
         '(${announceInterval.inSeconds}s / offline ${offlineTimeout.inSeconds}s)',
         scope: 'discovery',
       );
+      socket = null;
+      return true;
     } catch (error) {
       AppLogger.log('Discovery start failed: $error', scope: 'discovery');
+      final leftover = _socket ?? socket;
+      _socket = null;
+      if (leftover != null) {
+        try {
+          leftover.close();
+        } catch (_) {}
+      }
       await _lock.release();
+      return false;
     } finally {
       _starting = false;
     }
@@ -213,6 +256,7 @@ class DiscoveryService {
   }
 
   void _sendMulticastAnnounce() {
+    if (!_announceEnabled) return;
     final socket = _socket;
     if (socket == null) return;
     final payload = self();
@@ -229,6 +273,7 @@ class DiscoveryService {
 
   /// LocalSend 风格：对组播宣告立刻单播回声（wantReply=false，防环）。
   void _maybeUnicastReply({required InternetAddress to}) {
+    if (!_announceEnabled) return;
     final socket = _socket;
     if (socket == null) return;
     final payload = self();

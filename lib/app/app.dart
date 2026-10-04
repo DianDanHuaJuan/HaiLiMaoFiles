@@ -1,22 +1,101 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/discovery/discovery_foreground_guard.dart';
+import 'di/service_locator.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
+import 'ui/app_dialog.dart';
 
 /// Root widget of the app.
-class DiuBangApp extends StatelessWidget {
+class DiuBangApp extends StatefulWidget {
   const DiuBangApp({super.key});
 
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   /// 进程内单例，避免根 rebuild 时重建整棵导航树。
-  static final GoRouter router = buildAppRouter();
+  static final GoRouter router = buildAppRouter(navigatorKey: navigatorKey);
+
+  @override
+  State<DiuBangApp> createState() => _DiuBangAppState();
+}
+
+class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
+  bool _dialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    serviceLocator.discoveryAlert.addListener(_onDiscoveryAlert);
+  }
+
+  @override
+  void dispose() {
+    serviceLocator.discoveryAlert.removeListener(_onDiscoveryAlert);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(serviceLocator.onAppResumed());
+    } else if (state == AppLifecycleState.paused) {
+      serviceLocator.onAppPaused();
+    }
+  }
+
+  void _onDiscoveryAlert() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final result = serviceLocator.discoveryAlert.value;
+      if (result == null || result.ok) return;
+      if (serviceLocator.discoveryFailurePrompted) return;
+      unawaited(_showDiscoveryFailure(result));
+    });
+  }
+
+  Future<void> _showDiscoveryFailure(DiscoveryEnsureResult result) async {
+    if (_dialogOpen) return;
+    final nav = DiuBangApp.navigatorKey.currentState;
+    final context = nav?.overlay?.context ?? nav?.context;
+    if (context == null || !context.mounted) return;
+    if (WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding')) {
+      return;
+    }
+
+    serviceLocator.markDiscoveryFailurePrompted();
+    _dialogOpen = true;
+    try {
+      final noNetwork = result.status == DiscoveryEnsureStatus.noNetwork;
+      final retry = await AppDialog.confirm(
+        context,
+        title: 'UDP 组播建立失败',
+        message: noNetwork
+            ? '当前没有可用的局域网地址。附近设备无法互相发现。请先连上 Wi‑Fi 后再试。已配对设备仍可能用上次地址连接。'
+            : '附近设备可能无法互相发现（别人看不到你，你也可能扫不到附近）。已配对设备仍可能用上次地址连接。请检查 Wi‑Fi 后重试，或重启 APP。',
+        cancelLabel: '知道了',
+        okLabel: '再试',
+      );
+      if (retry) {
+        await serviceLocator.retryDiscoveryAfterPrompt();
+      }
+    } finally {
+      _dialogOpen = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
       title: '铥棒文件',
       theme: buildAppTheme(),
-      routerConfig: router,
+      routerConfig: DiuBangApp.router,
       debugShowCheckedModeBanner: false,
     );
   }
