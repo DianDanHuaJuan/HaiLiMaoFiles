@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/common/resume_diag_log.dart'; // RESUME-DIAG
 import '../core/discovery/discovery_foreground_guard.dart';
 import 'di/service_locator.dart';
 import 'router/app_router.dart';
@@ -42,6 +43,7 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    ResumeDiag.log('lifecycle.raw', {'state': state.name}); // RESUME-DIAG
     if (state == AppLifecycleState.resumed) {
       unawaited(serviceLocator.onAppResumed());
     } else if (state == AppLifecycleState.paused) {

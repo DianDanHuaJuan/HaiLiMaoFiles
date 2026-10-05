@@ -137,7 +137,6 @@ class _DevicesPageState extends State<DevicesPage> {
       if (result.ok) {
         serviceLocator.discoveryService().announceNow();
       }
-      await serviceLocator.probePairedPeersOnDevicesVisible();
       // 给组播回声一点时间再结束刷新指示
       await Future<void>.delayed(const Duration(milliseconds: 800));
     } catch (_) {
@@ -416,12 +415,16 @@ class _RemoteDeviceTile extends StatelessWidget {
     }
     final peer = data.peer!;
     if (data.online == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('设备离线，无法进入')),
+      unawaited(
+        AppDialog.alert(
+          context,
+          title: '设备不在线',
+          message: '对端设备当前不在线，无法进入。请确认对方 APP 在前台且已连上同一 Wi‑Fi。',
+        ),
       );
       return;
     }
-    openPairedPeer(context, peer.fingerprint);
+    unawaited(openPairedPeer(context, peer.fingerprint));
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {

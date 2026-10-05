@@ -1158,12 +1158,16 @@ class _PeerListTile extends StatelessWidget {
     return InkWell(
       onTap: () {
         if (!isOnline) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('设备离线，无法进入')));
+          unawaited(
+            AppDialog.alert(
+              context,
+              title: '设备不在线',
+              message: '对端设备当前不在线，无法进入。请确认对方 APP 在前台且已连上同一 Wi‑Fi。',
+            ),
+          );
           return;
         }
-        openPairedPeer(context, peer.fingerprint);
+        unawaited(openPairedPeer(context, peer.fingerprint));
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

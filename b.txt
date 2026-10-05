@@ -1,0 +1,55 @@
+I/flutter (18364): RESUME-DIAG #44 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #45 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=true
+I/flutter (18364): RESUME-DIAG #46 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #47 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #48 peer.dio.ping.end fp=c10ffbfe status=200 ms=286
+I/flutter (18364): RESUME-DIAG #49 peer.httpPing.end fp=c10ffbfe ok=true status=200 ms=298
+I/flutter (18364): RESUME-DIAG #50 peer.probeOne.end fp=c10ffbfe ok=true streak=0
+I/flutter (18364): RESUME-DIAG #51 peer.online.reachable fp=c10ffbfe addr=192.168.3.117:5244 wasInTable=true
+I/flutter (18364): RESUME-DIAG #52 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #53 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=true
+I/flutter (18364): RESUME-DIAG #54 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #55 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #56 peer.dio.ping.fail fp=c10ffbfe reason=timeout type=connectionTimeout ms=2028
+I/flutter (18364): [dial] dial failed: timeout details={"scope":"dial","fp":"c10ffbfe","uri":"https://192.168.3.117:5244/api/v1/ping","type":"connectionTimeout","status":null}
+I/flutter (18364): RESUME-DIAG #57 peer.httpPing.end fp=c10ffbfe ok=false status=null ms=2043
+I/flutter (18364): RESUME-DIAG #58 peer.probeOne.end fp=c10ffbfe ok=false streak=0
+I/flutter (18364): RESUME-DIAG #59 peer.online.sweep fps=c10ffbfe
+I/flutter (18364): RESUME-DIAG #60 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #61 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=false
+I/flutter (18364): RESUME-DIAG #62 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #63 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #64 peer.dio.ping.fail fp=c10ffbfe reason=timeout type=connectionTimeout ms=2005
+I/flutter (18364): [dial] dial failed: timeout details={"scope":"dial","fp":"c10ffbfe","uri":"https://192.168.3.117:5244/api/v1/ping","type":"connectionTimeout","status":null}
+I/flutter (18364): RESUME-DIAG #65 peer.httpPing.end fp=c10ffbfe ok=false status=null ms=2018
+I/flutter (18364): RESUME-DIAG #66 peer.probeOne.end fp=c10ffbfe ok=false streak=1
+I/flutter (18364): RESUME-DIAG #67 host.ping.recv from=c10ffbfe fromName=OnePlus PJF110
+I/flutter (18364): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+I/flutter (18364): RESUME-DIAG #68 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #69 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=false
+I/flutter (18364): RESUME-DIAG #70 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #71 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #72 peer.dio.ping.end fp=c10ffbfe status=200 ms=252
+I/flutter (18364): RESUME-DIAG #73 peer.httpPing.end fp=c10ffbfe ok=true status=200 ms=272
+I/flutter (18364): RESUME-DIAG #74 peer.probeOne.end fp=c10ffbfe ok=true streak=0
+I/flutter (18364): RESUME-DIAG #75 peer.online.reachable fp=c10ffbfe addr=192.168.3.117:5244 wasInTable=false
+I/flutter (18364): RESUME-DIAG #76 host.ping.recv from=c10ffbfe fromName=OnePlus PJF110
+I/flutter (18364): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+I/flutter (18364): RESUME-DIAG #77 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #78 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=true
+I/flutter (18364): RESUME-DIAG #79 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #80 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #81 peer.dio.ping.end fp=c10ffbfe status=200 ms=145
+I/flutter (18364): RESUME-DIAG #82 peer.httpPing.end fp=c10ffbfe ok=true status=200 ms=155
+I/flutter (18364): RESUME-DIAG #83 peer.probeOne.end fp=c10ffbfe ok=true streak=0
+I/flutter (18364): RESUME-DIAG #84 peer.online.reachable fp=c10ffbfe addr=192.168.3.117:5244 wasInTable=true
+I/flutter (18364): RESUME-DIAG #85 host.ping.recv from=c10ffbfe fromName=OnePlus PJF110
+I/flutter (18364): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+I/flutter (18364): RESUME-DIAG #86 peer.probeAll.periodic
+I/flutter (18364): RESUME-DIAG #87 peer.probeOne.begin fp=c10ffbfe addr=192.168.3.117:5244 force=true wasOnline=true
+I/flutter (18364): RESUME-DIAG #88 peer.httpPing.begin fp=c10ffbfe
+I/flutter (18364): RESUME-DIAG #89 peer.dio.ping.begin fp=c10ffbfe uri=https://192.168.3.117:5244/api/v1/ping cachedDio=true connectMs=2000 recvMs=2000
+I/flutter (18364): RESUME-DIAG #90 peer.dio.ping.end fp=c10ffbfe status=200 ms=148
+I/flutter (18364): RESUME-DIAG #91 peer.httpPing.end fp=c10ffbfe ok=true status=200 ms=161
+I/flutter (18364): RESUME-DIAG #92 peer.probeOne.end fp=c10ffbfe ok=true streak=0
+I/flutter (18364): RESUME-DIAG #93 peer.online.reachable fp=c10ffbfe addr=192.168.3.117:5244 wasInTable=true

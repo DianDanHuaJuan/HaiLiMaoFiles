@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth/peer_fingerprint_middleware.dart';
 import '../../core/common/app_logger.dart';
+import '../../core/common/resume_diag_log.dart'; // RESUME-DIAG
 import '../../core/common/key_value_store.dart';
 import '../../core/database/app_database.dart';
 import '../../core/device/device_file_service.dart';
@@ -14,7 +15,6 @@ import '../../core/device/local_basics.dart';
 import '../../core/discovery/discovery_foreground_guard.dart';
 import '../../core/discovery/discovery_service.dart';
 import '../../core/storage/local_system_stats.dart';
-import '../../core/discovery/paired_peer_probe.dart';
 import '../../core/discovery/peer_registry.dart';
 import '../../core/discovery/platform_multicast_lock.dart';
 import '../../core/host/http_host_service.dart';
@@ -98,8 +98,6 @@ class ServiceLocator {
   DiscoveryService? _discoveryService;
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
-  PeerApiClient? _probeApiClient;
-  PairedPeerProbe? _pairedPeerProbe;
   StorageRootStore? _storageRootStore;
   ShareWriter? _shareWriter;
   ShareReader? _shareReader;
@@ -125,7 +123,6 @@ class ServiceLocator {
   LocalPickFacade? _localPickFacade;
   NasTransferService? _nasTransferService;
   Timer? _sweepTimer;
-  Timer? _foregroundPingTimer;
   StreamSubscription<AnnouncePayload>? _announceSubscription;
   DiscoveryForegroundGuard? _discoveryGuard;
   bool _discoveryBindingsReady = false;
@@ -416,7 +413,6 @@ class ServiceLocator {
         onFingerprintSuperseded: (from, to) {
           peerRegistry().markUnreachable(from);
           peerApiClient().invalidate(from);
-          _probeApiClient?.invalidate(from);
           AppLogger.log(
             'fingerprint superseded',
             scope: 'identity',
@@ -674,11 +670,6 @@ class ServiceLocator {
     try {
       final result = await ensureDiscovery(rebuild: false);
       _publishDiscoveryResult(result);
-      _armForegroundPingTimer();
-      if (result.ok) {
-        pairedPeerProbe().clearFailureCooldown();
-        unawaited(pairedPeerProbe().probeAllKnown(pairedPeers.value));
-      }
     } catch (error, st) {
       AppLogger.log(
         'deferred: discovery FAILED',
@@ -783,54 +774,13 @@ class ServiceLocator {
     } catch (_) {}
   }
 
-  /// 设备页按需探活（短超时，避免离线机拖死整批）。
-  PeerApiClient _probePeerApiClient() {
-    final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
-    final cached = _probeApiClient;
-    if (cached == null || cached.selfFingerprint != fp) {
-      _probeApiClient = PeerApiClient(
-        peerRepository: peerRepository,
-        selfFingerprint: fp,
-        connectTimeout: const Duration(seconds: 2),
-        receiveTimeout: const Duration(seconds: 2),
-      );
-    }
-    return _probeApiClient!;
-  }
-
-  /// 切到设备 Tab 时触发的按需 ping（非后台常驻）。
-  PairedPeerProbe pairedPeerProbe() {
-    return _pairedPeerProbe ??= PairedPeerProbe(
-      ping: (fingerprint) async {
-        final response =
-            await _probePeerApiClient().get(fingerprint, '/api/v1/ping');
-        return response != null;
-      },
-      peerRegistry: peerRegistry,
-    );
-  }
-
-  /// 配对成功收尾（双边对称）：刷新列表、暂态在线、组播、单点探活。
+  /// 配对成功收尾：刷新列表、组播宣告（在线靠 UDP announce）。
   Future<void> onPairingSettled(Peer peer) async {
     await refreshPairedPeers();
     await peerRegistry().reloadPaired();
-    // 附近列表靠组播进表；配对后在线改由 ping 决定。
-    peerRegistry().markUnreachable(peer.fingerprint);
     unawaited(ensureTransferStack());
     discoveryService().announceNow();
-
-    final address = peer.lastSeenAddress;
-    if (address != null && address.isNotEmpty) {
-      peerRegistry().markReachable(
-        fingerprint: peer.fingerprint,
-        name: peer.name,
-        model: peer.model,
-        address: address,
-      );
-      unawaited(pairedPeerProbe().probeOne(peer, force: true));
-    }
     peerApiClient().invalidate(peer.fingerprint);
-    _probeApiClient?.invalidate(peer.fingerprint);
   }
 
   /// 解除配对：删 peers 行 + 清拨号缓存 + 离线视图。
@@ -841,12 +791,6 @@ class ServiceLocator {
     await peerRegistry().reloadPaired();
     peerRegistry().markUnreachable(fingerprint);
     peerApiClient().invalidate(fingerprint);
-    _probeApiClient?.invalidate(fingerprint);
-  }
-
-  /// 设备 Tab 可见：对 peers 表做节流探活。
-  Future<void> probePairedPeersOnDevicesVisible() async {
-    await pairedPeerProbe().probeVisible(pairedPeers.value);
   }
 
   DiscoveryForegroundGuard _discoveryForegroundGuard() {
@@ -879,7 +823,7 @@ class ServiceLocator {
       unawaited(_syncPairedAddress(payload));
     });
     _sweepTimer?.cancel();
-    _sweepTimer = Timer.periodic(announceInterval, (_) {
+    _sweepTimer = Timer.periodic(presenceSweepInterval, (_) {
       registry.sweepExpired();
     });
     _discoveryBindingsReady = true;
@@ -895,6 +839,12 @@ class ServiceLocator {
       _addressFuture = Future.value(hostAddress);
     }
     final result = await _discoveryForegroundGuard().ensure(rebuild: rebuild);
+    ResumeDiag.log('nas.ensureDiscovery', {
+      'rebuild': rebuild,
+      'ok': result.ok,
+      'status': result.status.name,
+      'addr': hostAddress,
+    });
     if (result.ok) {
       discoveryService().announceNow();
     }
@@ -906,30 +856,38 @@ class ServiceLocator {
       ensureDiscovery(rebuild: false);
 
   void onAppPaused() {
-    _foregroundPingTimer?.cancel();
-    _foregroundPingTimer = null;
+    ResumeDiag.markPaused(); // RESUME-DIAG
+    ResumeDiag.log('nas.paused', {
+      'nas': isNasServiceEnabled,
+      'hostUp': _hostService?.isRunning,
+      'discoveryUp': _discoveryService?.isRunning,
+      'paired': pairedPeers.value.length,
+    });
     _discoveryFailurePrompted = false;
   }
 
-  /// 回到前台：拆再建组播 + 强制探活。弹窗由 UI 根据 [discoveryAlert] 决定。
+  /// 回到前台：拆再建组播。弹窗由 UI 根据 [discoveryAlert] 决定。
   Future<DiscoveryEnsureResult> onAppResumed() async {
+    ResumeDiag.markResumed(); // RESUME-DIAG
+    ResumeDiag.log('nas.resume.begin', {
+      'nas': isNasServiceEnabled,
+      'hostUp': _hostService?.isRunning,
+      'discoveryUp': _discoveryService?.isRunning,
+      'addr': hostAddress,
+      'paired': pairedPeers.value.length,
+      'online': peerRegistry().onlinePaired.length,
+    });
+    final sw = Stopwatch()..start();
     final result = await ensureDiscovery(rebuild: true);
+    ResumeDiag.log('nas.resume.discoveryDone', {
+      'ok': result.ok,
+      'status': result.status.name,
+      'ms': sw.elapsedMilliseconds,
+      'discoveryUp': discoveryService().isRunning,
+    });
     _publishDiscoveryResult(result);
-    final probe = pairedPeerProbe();
-    probe.clearFailureCooldown();
-    unawaited(probe.probeAllKnown(pairedPeers.value));
-    _armForegroundPingTimer();
+    ResumeDiag.log('nas.resume.end', {'ms': sw.elapsedMilliseconds});
     return result;
-  }
-
-  void _armForegroundPingTimer() {
-    _foregroundPingTimer?.cancel();
-    _foregroundPingTimer = Timer.periodic(
-      const Duration(seconds: 25),
-      (_) {
-        unawaited(pairedPeerProbe().probeAllKnown(pairedPeers.value));
-      },
-    );
   }
 
   void _publishDiscoveryResult(DiscoveryEnsureResult result) {
@@ -955,7 +913,7 @@ class ServiceLocator {
     return result;
   }
 
-  /// 已配对设备 announce 到达时回写 lastSeenAddress（ping/互传拨号用）。
+  /// 已配对设备 announce 到达时回写 lastSeenAddress（拨号用）。
   Future<void> _syncPairedAddress(AnnouncePayload payload) async {
     try {
       final repo = await peerRepository();
@@ -964,14 +922,14 @@ class ServiceLocator {
       final address = PeerAddress.format(payload.host, payload.port);
       if (address == null) return;
       if (existing.lastSeenAddress == address) return;
+      ResumeDiag.log('peer.announce.addrChange', {
+        'fp': ResumeDiag.shortFp(payload.fingerprint),
+        'from': existing.lastSeenAddress,
+        'to': address,
+      });
       await repo.updateLastSeenAddress(payload.fingerprint, address);
       await refreshPairedPeers();
       peerApiClient().invalidate(payload.fingerprint);
-      _probeApiClient?.invalidate(payload.fingerprint);
-      final updated = await repo.findByFingerprint(payload.fingerprint);
-      if (updated != null) {
-        unawaited(pairedPeerProbe().probeOne(updated, force: true));
-      }
     } catch (_) {}
   }
 
@@ -979,8 +937,6 @@ class ServiceLocator {
   Future<void> stopDiscovery() async {
     _sweepTimer?.cancel();
     _sweepTimer = null;
-    _foregroundPingTimer?.cancel();
-    _foregroundPingTimer = null;
     await _announceSubscription?.cancel();
     _announceSubscription = null;
     _discoveryBindingsReady = false;

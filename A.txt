@@ -1,0 +1,29 @@
+D/VRI[MainActivity](32323): onFocusEvent false
+I/flutter (32323): RESUME-DIAG #24 lifecycle.raw state=inactive
+D/VRI[MainActivity](32323): dispatchAppVisibility visible:false mUpcomingWindowFocus:false
+D/VRI[MainActivity](32323): visibilityChanged oldVisibility=true newVisibility=false
+I/SurfaceView(32323): 26539069 surfaceDestroyed
+D/BufferQueueProducer(32323): [194f43d SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:7e4300000001,api:1,p:32323,c:32323) disconnect: api 1
+D/BufferQueueProducer(32323): [194f43d SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:7e4300000001,api:0,p:-1,c:32323) disconnect: api -1
+D/BLASTBufferQueue(32323): [194f43d SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1](f:0,a:1) destructor()
+D/BufferQueueConsumer(32323): [194f43d SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:7e4300000001,api:0,p:-1,c:32323) disconnect
+D/SurfaceView(32323): 139855776positionLost mSurfaceControl is null return;
+D/HWUI    (32323): RenderProxy::destroy: this=0xb400006ee37f2600, mContext=0xb400006e92efd080
+D/HWUI    (32323): SkiaOpenGLPipeline::setSurface: this=0xb400006e92b1b840, surface=NULL
+D/BufferQueueProducer(32323): [VRI[MainActivity]#0(BLAST Consumer)0](id:7e4300000000,api:1,p:32323,c:32323) disconnect: api 1
+D/ViewRootImplExtImpl(32323): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=false, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](32323): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+D/BLASTBufferQueue(32323): [VRI[MainActivity]#0](f:0,a:1) destructor()
+D/BufferQueueConsumer(32323): [VRI[MainActivity]#0(BLAST Consumer)0](id:7e4300000000,api:0,p:-1,c:32323) disconnect
+D/VRI[MainActivity](32323): setWindowStopped stopped:true
+I/flutter (32323): RESUME-DIAG #25 lifecycle.raw state=hidden
+I/flutter (32323): RESUME-DIAG #26 lifecycle.raw state=paused
+I/flutter (32323): RESUME-DIAG #27 lifecycle.paused
+I/flutter (32323): RESUME-DIAG #28 nas.paused nas=true hostUp=true discoveryUp=true paired=1
+D/OplusScrollToTopManager(32323): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{4b87c88 I.E...... R.....ID 0,0-1080,2414 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+D/HWUI    (32323): RenderThread::destroyRenderingContext: this=0xb400006eede78700
+D/HWUI    (32323): SkiaOpenGLPipeline::onContextDestroyed: this=0xb400006e92b1b840
+D/HWUI    (32323): EglManager::destroy: mEglDisplay=0xb400006f5969bd00, mEglContext=0xb400006f5972ac00, mCurrentSurface=0x0
+I/flutter (32323): RESUME-DIAG #29 host.ping.recv from=4fd92ab2 fromName=OPPO PHJ110
+I/flutter (32323): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+Lost connection to device.

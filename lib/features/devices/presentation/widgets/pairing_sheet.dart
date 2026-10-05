@@ -54,7 +54,11 @@ Future<void> showPairingSheet(
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('配对成功：$peerName')),
               );
-              await openPairedPeer(context, peerFp);
+              await openPairedPeer(
+                context,
+                peerFp,
+                requireOnline: false,
+              );
             });
           }
         },

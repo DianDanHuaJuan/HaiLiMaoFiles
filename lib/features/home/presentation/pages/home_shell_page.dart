@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -38,9 +36,6 @@ class HomeShellPage extends StatelessWidget {
             initialLocation: index == navigationShell.currentIndex,
           );
           _applyTabVisibility(index);
-          if (index == 1) {
-            unawaited(serviceLocator.probePairedPeersOnDevicesVisible());
-          }
         },
       ),
     );

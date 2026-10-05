@@ -241,6 +241,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   final NasVideoSession _video = NasVideoSession();
   GalleryOriginalDownloadState _original =
       GalleryOriginalDownloadState.idle;
+  bool _originalFrameReady = false;
   static const _loadPreview = LoadPreviewUseCase();
   static const _viewOriginalUc = ViewOriginalUseCase();
   final _saveOriginalUc = SaveOriginalUseCase();
@@ -417,10 +418,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       if (!mounted) return;
       setState(() {
         _original = next;
-        if (next.hasLocalPath) {
-          _previewPath = next.localPath;
-          _previewBytes = null;
-        }
+        _originalFrameReady = false;
       });
     } catch (e) {
       if (!mounted) return;
@@ -590,46 +588,43 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       child: Stack(
         fit: StackFit.expand,
         children: [
+          _buildImagePreviewLayer(),
           if (showOriginal)
-            ExtendedImage.file(
-              originalFile,
-              fit: BoxFit.contain,
-              mode: ExtendedImageMode.gesture,
-              initGestureConfigHandler: (_) => GestureConfig(
-                minScale: 1,
-                maxScale: 4,
-                animationMinScale: 0.8,
-                animationMaxScale: 4.5,
-                inPageView: true,
+            IgnorePointer(
+              ignoring: !_originalFrameReady,
+              child: AnimatedOpacity(
+                opacity: _originalFrameReady ? 1 : 0,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                child: ExtendedImage.file(
+                  originalFile,
+                  fit: BoxFit.contain,
+                  enableLoadState: true,
+                  mode: ExtendedImageMode.gesture,
+                  initGestureConfigHandler: (_) => GestureConfig(
+                    minScale: 1,
+                    maxScale: 4,
+                    animationMinScale: 0.8,
+                    animationMaxScale: 4.5,
+                    inPageView: true,
+                  ),
+                  loadStateChanged: (state) {
+                    if (state.extendedImageLoadState == LoadState.completed &&
+                        !_originalFrameReady) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          setState(() => _originalFrameReady = true);
+                        }
+                      });
+                    }
+                    return null;
+                  },
+                ),
               ),
             )
-          else if (_previewPath != null)
-            ExtendedImage.file(
-              File(_previewPath!),
-              fit: BoxFit.contain,
-              mode: ExtendedImageMode.gesture,
-              initGestureConfigHandler: (_) => GestureConfig(
-                minScale: 1,
-                maxScale: 4,
-                animationMinScale: 0.8,
-                animationMaxScale: 4.5,
-                inPageView: true,
-              ),
-            )
-          else if (_previewBytes != null)
-            ExtendedImage.memory(
-              _previewBytes!,
-              fit: BoxFit.contain,
-              mode: ExtendedImageMode.gesture,
-              initGestureConfigHandler: (_) => GestureConfig(
-                minScale: 1,
-                maxScale: 4,
-                animationMinScale: 0.8,
-                animationMaxScale: 4.5,
-                inPageView: true,
-              ),
-            )
-          else
+          else if (_previewPath == null &&
+              _previewBytes == null &&
+              widget.thumbnail == null)
             _buildPlaceholder(showSpinner: _loading),
           Positioned(
             bottom: 32 + bottomSafe,
@@ -648,6 +643,41 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
         ],
       ),
     );
+  }
+
+  Widget _buildImagePreviewLayer() {
+    if (_previewPath != null) {
+      return ExtendedImage.file(
+        File(_previewPath!),
+        fit: BoxFit.contain,
+        mode: ExtendedImageMode.gesture,
+        initGestureConfigHandler: (_) => GestureConfig(
+          minScale: 1,
+          maxScale: 4,
+          animationMinScale: 0.8,
+          animationMaxScale: 4.5,
+          inPageView: true,
+        ),
+      );
+    }
+    if (_previewBytes != null) {
+      return ExtendedImage.memory(
+        _previewBytes!,
+        fit: BoxFit.contain,
+        mode: ExtendedImageMode.gesture,
+        initGestureConfigHandler: (_) => GestureConfig(
+          minScale: 1,
+          maxScale: 4,
+          animationMinScale: 0.8,
+          animationMaxScale: 4.5,
+          inPageView: true,
+        ),
+      );
+    }
+    if (widget.thumbnail != null) {
+      return Image.memory(widget.thumbnail!, fit: BoxFit.contain);
+    }
+    return const SizedBox.shrink();
   }
 
   Widget _buildPlaceholder({required bool showSpinner}) {

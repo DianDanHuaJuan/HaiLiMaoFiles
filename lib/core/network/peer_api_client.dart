@@ -6,6 +6,7 @@ import 'package:dio/io.dart';
 
 import '../auth/request_signer.dart';
 import '../common/app_logger.dart';
+import '../common/resume_diag_log.dart'; // RESUME-DIAG
 import '../identity/peer.dart';
 import '../identity/peer_repository.dart';
 import '../identity/tls_certificate_builder.dart';
@@ -51,6 +52,7 @@ class PeerApiClient {
     String fingerprint,
     String path, {
     Map<String, dynamic>? query,
+    Duration? connectTimeout,
     Duration? receiveTimeout,
   }) =>
       _request(
@@ -58,6 +60,7 @@ class PeerApiClient {
         'GET',
         path,
         queryParameters: query,
+        connectTimeout: connectTimeout,
         receiveTimeout: receiveTimeout,
       );
 
@@ -274,6 +277,7 @@ class PeerApiClient {
     String path, {
     Object? data,
     Map<String, dynamic>? queryParameters,
+    Duration? connectTimeout,
     Duration? receiveTimeout,
   }) async {
     final repository = await _peerRepository();
@@ -303,6 +307,20 @@ class PeerApiClient {
       return null;
     }
 
+    final uri = parsed.toHttpsUri(path);
+    final isPing = path.contains('ping');
+    final cachedDio =
+        _dio != null || _dioByFingerprint.containsKey(peer.fingerprint);
+    if (isPing) {
+      ResumeDiag.log('peer.dio.ping.begin', {
+        'fp': ResumeDiag.shortFp(fingerprint),
+        'uri': uri.toString(),
+        'cachedDio': cachedDio,
+        'connectMs': (connectTimeout ?? _connectTimeout).inMilliseconds,
+        'recvMs': (receiveTimeout ?? _receiveTimeout).inMilliseconds,
+      });
+    }
+    final dioSw = Stopwatch()..start();
     final dio = _dioFor(peer);
     final savedReceive = dio.options.receiveTimeout;
     if (receiveTimeout != null) {
@@ -317,7 +335,6 @@ class PeerApiClient {
     if (data != null) {
       headers['content-type'] = 'application/json';
     }
-    final uri = parsed.toHttpsUri(path);
     try {
       final response = await dio.request<dynamic>(
         uri.toString(),
@@ -326,17 +343,34 @@ class PeerApiClient {
         options: Options(
           method: method,
           headers: headers,
+          connectTimeout: connectTimeout,
+          receiveTimeout: receiveTimeout,
           // 放行业务层常见状态，由调用方区分 503/401，避免一律当成「不可达」。
           validateStatus: (status) =>
               status != null && status >= 200 && status < 600,
         ),
       );
+      if (isPing) {
+        ResumeDiag.log('peer.dio.ping.end', {
+          'fp': ResumeDiag.shortFp(fingerprint),
+          'status': response.statusCode,
+          'ms': dioSw.elapsedMilliseconds,
+        });
+      }
       return PeerApiResponse(
         statusCode: response.statusCode ?? 0,
         data: response.data,
       );
     } on DioException catch (error) {
       final reason = _classifyDialFailure(error);
+      if (isPing) {
+        ResumeDiag.log('peer.dio.ping.fail', {
+          'fp': ResumeDiag.shortFp(fingerprint),
+          'reason': reason,
+          'type': error.type.name,
+          'ms': dioSw.elapsedMilliseconds,
+        });
+      }
       AppLogger.log(
         'dial failed: $reason',
         scope: 'dial',
@@ -382,11 +416,15 @@ class PeerApiClient {
 
     final dio = Dio();
     dio.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient()
-        ..badCertificateCallback = (cert, _, _) {
-          // 与 Device ID / QR 同一套：CertificateFingerprint
-          return CertificateFingerprint.fromDer(cert.der) == peer.fingerprint;
-        },
+      createHttpClient: () {
+        ResumeDiag.log('peer.dio.newHttpClient', {
+          'fp': ResumeDiag.shortFp(peer.fingerprint),
+        });
+        return HttpClient()
+          ..badCertificateCallback = (cert, _, _) {
+            return CertificateFingerprint.fromDer(cert.der) == peer.fingerprint;
+          };
+      },
     );
     dio.options
       ..connectTimeout = _connectTimeout

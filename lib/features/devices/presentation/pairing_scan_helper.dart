@@ -58,7 +58,11 @@ Future<void> pairByScanningQr(BuildContext context) async {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('配对成功：${result.peerName}')),
     );
-    await openPairedPeer(context, result.peerFingerprint);
+    await openPairedPeer(
+      context,
+      result.peerFingerprint,
+      requireOnline: false,
+    );
   } else if (result is PairingFlowFailed) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(result.message)),

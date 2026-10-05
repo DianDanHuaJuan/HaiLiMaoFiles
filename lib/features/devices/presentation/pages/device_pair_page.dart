@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/discovery/peer_registry.dart';
@@ -110,15 +109,17 @@ class _DevicePairViewState extends State<_DevicePairView> {
       listener: (context, state) async {
         if (state is PairingFlowSuccess) {
           final messenger = ScaffoldMessenger.of(context);
-          final router = GoRouter.of(context);
-          final path = await peerLandingPath(state.peerFingerprint);
           messenger.showSnackBar(
             SnackBar(content: Text('配对成功：${state.peerName}')),
           );
           if (!context.mounted) return;
-          // 先关掉配对页（MaterialPageRoute），再进 chat/files
           Navigator.of(context).pop();
-          router.go(path);
+          if (!context.mounted) return;
+          await openPairedPeer(
+            context,
+            state.peerFingerprint,
+            requireOnline: false,
+          );
         }
       },
       builder: (context, state) {

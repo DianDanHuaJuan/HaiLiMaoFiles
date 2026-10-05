@@ -169,7 +169,7 @@ class PairingHostService {
   /// 监听端口（每次展码读取，支持概览改端口即时生效）。
   final int Function() port;
 
-  /// enroll 落表后钩子（刷新 UI / 暂态在线 / 探活）。
+  /// enroll 落表后钩子（刷新 UI / 组播宣告）。
   final Future<void> Function(Peer peer)? onPeerWritten;
 
   final PairingTicketRegistry _ticketRegistry;
@@ -361,7 +361,7 @@ class PairingHostService {
       stableIdHash: request.stableIdHash,
     );
     await peerRepository.upsert(peer);
-    // 收尾不阻塞 enroll HTTP 应答（避免 PBKDF2+探活拖垮客户端超时）
+    // 收尾不阻塞 enroll HTTP 应答（避免 PBKDF2 拖垮客户端超时）
     final hook = onPeerWritten;
     if (hook != null) {
       unawaited(Future(() => hook(peer)));
