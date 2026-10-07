@@ -88,6 +88,24 @@ class PeerApiClient {
     required List<int> bytes,
     Map<String, dynamic>? query,
     String contentType = 'application/octet-stream',
+  }) =>
+      putStream(
+        fingerprint,
+        path,
+        stream: Stream<List<int>>.value(bytes),
+        contentLength: bytes.length,
+        query: query,
+        contentType: contentType,
+      );
+
+  /// PUT 流式上传（大文件备份）。
+  Future<PeerApiResponse?> putStream(
+    String fingerprint,
+    String path, {
+    required Stream<List<int>> stream,
+    int? contentLength,
+    Map<String, dynamic>? query,
+    String contentType = 'application/octet-stream',
   }) async {
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
@@ -96,15 +114,19 @@ class PeerApiClient {
     if (parsed == null || selfFingerprint.isEmpty) return null;
     final dio = _dioFor(peer);
     dio.options.receiveTimeout = const Duration(minutes: 30);
+    dio.options.sendTimeout = const Duration(minutes: 30);
     final headers = _signer
         .sign(fingerprint: selfFingerprint, secret: peer.secret)
         .toMap();
     headers['content-type'] = contentType;
+    if (contentLength != null) {
+      headers['content-length'] = '$contentLength';
+    }
     final uri = parsed.toHttpsUri(path);
     try {
       final response = await dio.put<dynamic>(
         uri.toString(),
-        data: bytes,
+        data: stream,
         queryParameters: query,
         options: Options(
           headers: headers,
@@ -113,10 +135,13 @@ class PeerApiClient {
               status != null && status >= 200 && status < 300,
         ),
       );
-      return PeerApiResponse(statusCode: response.statusCode ?? 200, data: response.data);
+      return PeerApiResponse(
+        statusCode: response.statusCode ?? 200,
+        data: response.data,
+      );
     } on DioException catch (error) {
       AppLogger.log(
-        'putBytes failed: ${_classifyDialFailure(error)}',
+        'putStream failed: ${_classifyDialFailure(error)}',
         scope: 'dial',
         details: {'status': error.response?.statusCode},
       );

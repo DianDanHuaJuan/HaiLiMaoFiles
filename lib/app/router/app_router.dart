@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/backup/presentation/pages/backup_page.dart';
 import '../../features/devices/presentation/pages/device_chat_page.dart';
 import '../../features/devices/presentation/pages/device_files_page.dart';
 import '../../features/devices/presentation/pages/devices_page.dart';
@@ -88,6 +89,10 @@ GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
       GoRoute(
         path: RoutePaths.transfers,
         builder: (context, state) => const TransfersPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.backupPlans,
+        builder: (context, state) => const BackupPage(),
       ),
       GoRoute(
         path: RoutePaths.previewVideo,

@@ -27,43 +27,6 @@ class DashboardHandler {
       };
 }
 
-/// POST /api/v1/backup/preflight  {sizeBytes}
-class BackupPreflightHandler {
-  static const path = NasApiPaths.backupPreflight;
-
-  BackupPreflightHandler({
-    required this.freeBytesForCurrentRoot,
-    required this.reserveBytes,
-  });
-
-  final Future<int?> Function() freeBytesForCurrentRoot;
-  final int reserveBytes;
-
-  Handler get handler => (Request request) async {
-        final peer = request.context[peerKey] as Peer?;
-        if (peer == null) return Response.unauthorized('peer required');
-        Map<String, dynamic> body;
-        try {
-          body =
-              jsonDecode(await request.readAsString()) as Map<String, dynamic>;
-        } catch (_) {
-          return Response.badRequest(body: 'invalid json');
-        }
-        final sizeBytes = (body['sizeBytes'] as num?)?.toInt() ?? 0;
-        final free = await freeBytesForCurrentRoot();
-        final ok = free != null && free > sizeBytes + reserveBytes;
-        return Response.ok(
-          jsonEncode({
-            'ok': ok,
-            'freeBytes': free,
-            'reserveBytes': reserveBytes,
-            'needBytes': sizeBytes,
-          }),
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      };
-}
-
 /// GET /api/v1/preview/hls?rootId=&name=
 class PreviewHlsHandler {
   static const path = NasApiPaths.previewHls;

@@ -14,6 +14,8 @@ abstract final class NasApiPaths {
   static const deviceProfile = '/api/v1/device/profile';
   static const dashboard = '/api/v1/dashboard';
   static const backupPreflight = '/api/v1/backup/preflight';
+  static const backupExists = '/api/v1/backup/exists';
+  static const backupUpload = '/api/v1/backup/upload';
   static const previewHls = '/api/v1/preview/hls';
 }
 

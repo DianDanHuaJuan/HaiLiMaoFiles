@@ -95,9 +95,9 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 10),
             SettingsEntryTile(
               icon: Icons.backup_outlined,
-              title: '自动备份',
-              subtitle: '建设中',
-              onTap: () => _comingSoon(context, '备份功能建设中'),
+              title: '文件备份',
+              subtitle: '立即备份图片与视频到 NAS 设备',
+              onTap: () => context.push(RoutePaths.backupPlans),
             ),
             const SizedBox(height: 24),
             const _GroupLabel('网络'),

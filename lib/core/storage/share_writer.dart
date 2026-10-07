@@ -34,13 +34,15 @@ class ShareWriter {
 
   static const _statsChannel = MethodChannel('com.diubangwenjian/system_stats');
 
-  /// 将 [bytes] 写入当前共享根；重名自动加后缀（`name (1).ext`）。
+  /// 将 [bytes] 写入当前共享根；重名自动加后缀。
   ///
   /// [relativeDir] 为根下相对子目录（如 `inbox/abcd`），禁止 `..` / 绝对路径。
+  /// [numericCollisionSuffix] 为 true 时用 `name1.ext`（备份定案）；默认 `name (1).ext`。
   Future<ShareWriteResult> writeBytes({
     required String preferredFileName,
     required List<int> bytes,
     String relativeDir = '',
+    bool numericCollisionSuffix = false,
   }) async {
     final root = await _roots.ensureCurrent();
     if (root.revoked) {
@@ -59,7 +61,11 @@ class ShareWriter {
     await _ensureSpace(root.uriOrPath, bytes.length);
 
     final dir = await _resolveWriteDir(root.uriOrPath, relativeDir);
-    final uniqueName = await _uniqueName(dir, preferredFileName);
+    final uniqueName = await _uniqueName(
+      dir,
+      preferredFileName,
+      numericSuffix: numericCollisionSuffix,
+    );
     final file = File(p.join(dir.path, uniqueName));
     try {
       await file.writeAsBytes(bytes, flush: true);
@@ -91,6 +97,7 @@ class ShareWriter {
     int? expectedLength,
     String? appendToPath,
     String relativeDir = '',
+    bool numericCollisionSuffix = false,
   }) async {
     final root = await _roots.ensureCurrent();
     if (root.revoked || root.kind != StorageRootKind.path) {
@@ -119,7 +126,11 @@ class ShareWriter {
     }
 
     final dir = await _resolveWriteDir(root.uriOrPath, relativeDir);
-    final uniqueName = await _uniqueName(dir, preferredFileName);
+    final uniqueName = await _uniqueName(
+      dir,
+      preferredFileName,
+      numericSuffix: numericCollisionSuffix,
+    );
     final file = File(p.join(dir.path, uniqueName));
     final sink = file.openWrite();
     return (
@@ -205,7 +216,11 @@ class ShareWriter {
         e.osError?.errorCode == 28;
   }
 
-  Future<String> _uniqueName(Directory dir, String preferred) async {
+  Future<String> _uniqueName(
+    Directory dir,
+    String preferred, {
+    bool numericSuffix = false,
+  }) async {
     final base = p.basename(preferred).trim();
     final safe = base.isEmpty ? 'file' : base;
     final candidate = File(p.join(dir.path, safe));
@@ -214,9 +229,10 @@ class ShareWriter {
     final stem = p.basenameWithoutExtension(safe);
     final ext = p.extension(safe);
     for (var i = 1; i < 10000; i++) {
-      final name = '$stem ($i)$ext';
+      final name = numericSuffix ? '$stem$i$ext' : '$stem ($i)$ext';
       if (!await File(p.join(dir.path, name)).exists()) return name;
     }
-    return '$stem (${DateTime.now().millisecondsSinceEpoch})$ext';
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    return numericSuffix ? '$stem$stamp$ext' : '$stem ($stamp)$ext';
   }
 }

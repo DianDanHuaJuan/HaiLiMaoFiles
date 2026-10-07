@@ -1,12 +1,14 @@
 import '../../../core/common/app_logger.dart';
 import '../../../core/host/http_host_service.dart';
 import '../../../core/identity/device_identity_service.dart';
+import '../../../core/storage/backup_receive_service.dart';
 import '../../../core/storage/inbox_catalog_service.dart';
 import '../../../core/storage/local_system_stats.dart';
 import '../../../core/storage/media_library_service.dart';
 import '../../../core/storage/share_reader.dart';
 import '../../../core/storage/storage_constants.dart';
 import '../../../core/storage/storage_root_store.dart';
+import '../../../features/nas/data/api/handlers/backup_handlers.dart';
 import '../../../features/nas/data/api/handlers/dashboard_handlers.dart';
 import '../../../features/nas/data/api/handlers/file_list_handler.dart';
 import '../../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
@@ -26,6 +28,7 @@ void mountNasHostRoutes({
   required ThumbnailService thumbnailService,
   required MediaLibraryService mediaLibrary,
   required InboxCatalogService inboxCatalog,
+  required BackupReceiveService backupReceive,
   required DashboardPayloadBuilder dashboardBuilder,
   required DeviceIdentityService deviceIdentity,
   required StorageRootStore storageRootStore,
@@ -123,6 +126,14 @@ void mountNasHostRoutes({
       },
       reserveBytes: StorageConstants.reserveBytes,
     ).handler,
+  );
+  router.post(
+    BackupExistsHandler.path,
+    BackupExistsHandler(receive: backupReceive).handler,
+  );
+  router.put(
+    BackupUploadHandler.path,
+    BackupUploadHandler(receive: backupReceive).handler,
   );
   router.get(
     PreviewHlsHandler.path,
