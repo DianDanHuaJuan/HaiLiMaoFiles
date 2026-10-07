@@ -50,6 +50,10 @@ void mountNasHostRoutes({
   }
 
   router.get(
+    StorageVolumesHandler.path,
+    StorageVolumesHandler().handler,
+  );
+  router.get(
     FileListHandler.path,
     FileListHandler(
       shareReader: shareReader,

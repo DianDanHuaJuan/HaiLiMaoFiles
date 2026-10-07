@@ -6,6 +6,7 @@ import 'media_library_service.dart';
 import 'media_scanner.dart';
 import 'share_writer.dart';
 import 'storage_constants.dart';
+import 'storage_path_policy.dart';
 import 'storage_root_store.dart';
 
 /// 对端写入编目：落当前共享根下 `inbox/<peerFingerprint>/`，并触发 MediaStore 扫描。
@@ -83,7 +84,10 @@ class InboxCatalogService {
   Future<void> notifyWritten(String absolutePath) => _afterWrite(absolutePath);
 
   Future<void> _afterWrite(String absolutePath) async {
-    await _scanner.scanPath(absolutePath);
-    _mediaLibrary?.invalidateCache();
+    // 外置卷写入不扫进系统媒体库（定案隔离）。
+    if (await shouldScanIntoMediaStore(absolutePath)) {
+      await _scanner.scanPath(absolutePath);
+      _mediaLibrary?.invalidateCache();
+    }
   }
 }

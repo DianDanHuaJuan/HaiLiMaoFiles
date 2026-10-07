@@ -8,10 +8,16 @@ import '../../../../core/file_provider/file_provider.dart';
 import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/file_provider/local_file_provider.dart';
 import '../../../../core/file_provider/remote_peer_file_provider.dart';
+import '../../../../core/protocol/nas_api_paths.dart';
+import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
 import '../../../../core/storage/storage_root.dart';
+import '../../../../core/storage/storage_volumes.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/file_browse_facade.dart';
+
+/// 本机文件页视角：系统媒体库（+共享区文档） / 外置文件夹。
+enum LocalBrowseSurface { local, external }
 
 class DeviceFilesState {
   const DeviceFilesState({
@@ -23,6 +29,9 @@ class DeviceFilesState {
     this.path = '',
     this.category = FileCategoryFilter.photo,
     this.source = ShareSourceFilter.current,
+    this.surface = LocalBrowseSurface.local,
+    this.externalVolumes = const [],
+    this.externalVolumePath,
     this.gridMode = true,
     this.selectionMode = false,
     this.selected = const {},
@@ -40,6 +49,9 @@ class DeviceFilesState {
   final String path;
   final FileCategoryFilter category;
   final ShareSourceFilter source;
+  final LocalBrowseSurface surface;
+  final List<StorageVolumeInfo> externalVolumes;
+  final String? externalVolumePath;
   final bool gridMode;
   final bool selectionMode;
   final Set<String> selected;
@@ -48,6 +60,8 @@ class DeviceFilesState {
   final String? error;
   final bool busy;
 
+  bool get isExternalSurface => surface == LocalBrowseSurface.external;
+
   List<FileEntry> get mediaEntries => entries
       .where((e) => !e.isDirectory && (e.isImage || e.isVideo))
       .toList(growable: false);
@@ -55,8 +69,10 @@ class DeviceFilesState {
   List<String> get breadcrumbSegments =>
       path.isEmpty ? const [] : path.split('/').where((s) => s.isNotEmpty).toList();
 
-  List<FileEntry> get visibleEntries =>
-      entries.where(category.matches).toList();
+  /// 外置模式不过滤分类；本机仍按分类。
+  List<FileEntry> get visibleEntries => isExternalSurface
+      ? entries
+      : entries.where(category.matches).toList();
 
   DeviceFilesState copyWith({
     bool? loading,
@@ -67,6 +83,9 @@ class DeviceFilesState {
     String? path,
     FileCategoryFilter? category,
     ShareSourceFilter? source,
+    LocalBrowseSurface? surface,
+    List<StorageVolumeInfo>? externalVolumes,
+    Object? externalVolumePath = _sentinel,
     bool? gridMode,
     bool? selectionMode,
     Set<String>? selected,
@@ -85,6 +104,11 @@ class DeviceFilesState {
         path: path ?? this.path,
         category: category ?? this.category,
         source: source ?? this.source,
+        surface: surface ?? this.surface,
+        externalVolumes: externalVolumes ?? this.externalVolumes,
+        externalVolumePath: identical(externalVolumePath, _sentinel)
+            ? this.externalVolumePath
+            : externalVolumePath as String?,
         gridMode: gridMode ?? this.gridMode,
         selectionMode: selectionMode ?? this.selectionMode,
         selected: selected ?? this.selected,
@@ -94,6 +118,8 @@ class DeviceFilesState {
         busy: busy ?? this.busy,
       );
 }
+
+const Object _sentinel = Object();
 
 class DeviceFilesCubit extends Cubit<DeviceFilesState>
     implements FileBrowseFacade {
@@ -111,6 +137,21 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   late final FileProvider _provider;
   List<StorageRoot> _localRoots = const [];
+  final ExternalVolumeBrowser _externalBrowser = ExternalVolumeBrowser();
+  String? _loadedPeerName;
+
+  /// AppBar 标题：本机按视角；对端用设备名。
+  String get appBarTitle {
+    if (isSelf) {
+      return state.isExternalSurface ? '外置存储' : '系统存储';
+    }
+    final name = peerTitle?.trim().isNotEmpty == true
+        ? peerTitle!.trim()
+        : (_loadedPeerName?.trim().isNotEmpty == true
+            ? _loadedPeerName!.trim()
+            : null);
+    return name ?? '设备';
+  }
 
   @override
   Listenable get thumbCacheListenable => FileThumbnailLoader.instance.cache;
@@ -196,6 +237,13 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         peerFingerprint: id,
         api: serviceLocator.peerApiClient(),
       );
+      try {
+        final repo = await serviceLocator.peerRepository();
+        final peer = await repo.findByFingerprint(id);
+        _loadedPeerName = peer?.name;
+        // 触发重建，使 AppBar 立刻显示设备名。
+        emit(state.copyWith());
+      } catch (_) {}
     }
     await refresh();
   }
@@ -211,7 +259,11 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       ),
     );
     try {
-      if (isSelf) {
+      if (state.isExternalSurface) {
+        await _probeExternalVolumes();
+        await _refreshExternal();
+      } else if (isSelf) {
+        await _probeExternalVolumes();
         await _refreshLocal(reset: true);
       } else {
         await _refreshRemote(reset: true);
@@ -219,6 +271,251 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     } catch (e) {
       emit(state.copyWith(loading: false, loadingMore: false, error: '$e'));
     }
+  }
+
+  Future<void> _probeExternalVolumes() async {
+    final vols = isSelf
+        ? await _externalBrowser.listExternalVolumes()
+        : await _listRemoteExternalVolumes();
+    emit(state.copyWith(externalVolumes: vols));
+    final selected = state.externalVolumePath;
+    if (selected != null &&
+        selected.isNotEmpty &&
+        !vols.any((v) => v.path == selected)) {
+      // 拔盘：退回系统存储。
+      emit(
+        state.copyWith(
+          surface: LocalBrowseSurface.local,
+          externalVolumePath: null,
+          path: '',
+          rootId: '',
+          error: vols.isEmpty ? '外置存储已移除' : null,
+        ),
+      );
+    }
+  }
+
+  Future<List<StorageVolumeInfo>> _listRemoteExternalVolumes() async {
+    final id = peerId;
+    if (id == null || id.isEmpty) return const [];
+    final response = await serviceLocator.peerApiClient().get(
+          id,
+          NasApiPaths.storageVolumes,
+          receiveTimeout: const Duration(seconds: 20),
+        );
+    if (response == null || response.statusCode != 200) {
+      throw Exception(
+        response?.statusCode == 503
+            ? '对端未开启 NAS'
+            : '无法获取对端外置存储（请确认对端已更新）',
+      );
+    }
+    final data = response.data;
+    final map = data is Map
+        ? Map<String, dynamic>.from(data)
+        : <String, dynamic>{};
+    final items = map['items'] as List<dynamic>? ?? const [];
+    return items
+        .whereType<Map>()
+        .map((e) => StorageVolumeInfo.fromMap(e))
+        .where((v) => v.path.isNotEmpty && !v.isPrimary)
+        .toList(growable: false);
+  }
+
+  Future<void> setSurface(LocalBrowseSurface surface) async {
+    if (surface == LocalBrowseSurface.external) {
+      if (isSelf) {
+        // 列外置卷通常需要全部文件访问。
+        try {
+          await serviceLocator.permissionService().requestAllStorageForNas();
+        } catch (_) {}
+      }
+      try {
+        await _probeExternalVolumes();
+      } catch (e) {
+        emit(state.copyWith(error: '$e'));
+        return;
+      }
+      if (state.externalVolumes.isEmpty) {
+        emit(
+          state.copyWith(
+            error: isSelf
+                ? '未检测到外置存储。请插入 OTG U 盘，并确认已授予「所有文件访问」后点刷新。'
+                : '对端未检测到外置存储。请确认对端已插入 OTG 并授予文件访问权限。',
+          ),
+        );
+        return;
+      }
+      final vols = state.externalVolumes;
+      if (vols.length == 1) {
+        final only = vols.first;
+        emit(
+          state.copyWith(
+            surface: LocalBrowseSurface.external,
+            externalVolumePath: only.path,
+            path: '',
+            rootId: _externalBrowser.rootIdFor(only.path),
+            rootDisplayName:
+                only.description.isEmpty ? '外置存储' : only.description,
+            selectionMode: false,
+            selected: {},
+            hasMore: false,
+            clearError: true,
+          ),
+        );
+      } else {
+        // 多卷：先列卷，再点入。
+        emit(
+          state.copyWith(
+            surface: LocalBrowseSurface.external,
+            externalVolumePath: null,
+            path: '',
+            rootId: '',
+            rootDisplayName: '外置存储',
+            selectionMode: false,
+            selected: {},
+            hasMore: false,
+            clearError: true,
+          ),
+        );
+      }
+    } else {
+      emit(
+        state.copyWith(
+          surface: LocalBrowseSurface.local,
+          externalVolumePath: null,
+          path: '',
+          rootId: '',
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+          clearError: true,
+        ),
+      );
+    }
+    await refresh();
+  }
+
+  Future<void> selectExternalVolume(StorageVolumeInfo volume) async {
+    emit(
+      state.copyWith(
+        surface: LocalBrowseSurface.external,
+        externalVolumePath: volume.path,
+        path: '',
+        rootId: _externalBrowser.rootIdFor(volume.path),
+        rootDisplayName:
+            volume.description.isEmpty ? '外置存储' : volume.description,
+        selectionMode: false,
+        selected: {},
+        hasMore: false,
+        clearError: true,
+      ),
+    );
+    await refresh();
+  }
+
+  Future<void> _refreshExternal() async {
+    final vols = state.externalVolumes;
+    if (vols.isEmpty) {
+      emit(
+        state.copyWith(
+          loading: false,
+          entries: const [],
+          surface: LocalBrowseSurface.local,
+          externalVolumePath: null,
+          error: '外置存储已移除',
+        ),
+      );
+      return;
+    }
+
+    var volPath = state.externalVolumePath;
+    if (volPath == null || volPath.isEmpty) {
+      volPath = vols.first.path;
+    }
+    if (isSelf && !await _externalBrowser.isVolumeMounted(volPath)) {
+      emit(
+        state.copyWith(
+          loading: false,
+          entries: const [],
+          surface: LocalBrowseSurface.local,
+          externalVolumePath: null,
+          error: '外置存储已移除',
+        ),
+      );
+      return;
+    }
+
+    final label = vols
+        .firstWhere(
+          (v) => v.path == volPath,
+          orElse: () => vols.first,
+        )
+        .description;
+
+    // 多卷且尚未进入具体路径：根层列出各卷，便于选择。
+    if (vols.length > 1 &&
+        state.path.isEmpty &&
+        (state.externalVolumePath == null ||
+            state.externalVolumePath!.isEmpty)) {
+      final volumeEntries = [
+        for (final v in vols)
+          FileEntry(
+            name: v.description.isEmpty ? v.path : v.description,
+            relativePath: '',
+            rootId: _externalBrowser.rootIdFor(v.path),
+            rootDisplayName: '外置存储',
+            isDirectory: true,
+            sizeBytes: 0,
+            modifiedAtMs: 0,
+            absolutePath: v.path,
+          ),
+      ];
+      emit(
+        state.copyWith(
+          loading: false,
+          loadingMore: false,
+          entries: volumeEntries,
+          rootId: '',
+          rootDisplayName: '外置存储',
+          externalVolumePath: null,
+          hasMore: false,
+          total: volumeEntries.length,
+          clearError: true,
+        ),
+      );
+      return;
+    }
+
+    final List<FileEntry> entries;
+    if (isSelf) {
+      entries = await _externalBrowser.listDirectory(
+        volumePath: volPath,
+        volumeLabel: label.isEmpty ? '外置存储' : label,
+        relativePath: state.path,
+      );
+    } else {
+      final remote = _provider as RemotePeerFileProvider;
+      final page = await remote.listPage(
+        rootId: _externalBrowser.rootIdFor(volPath),
+        path: state.path,
+        limit: 0,
+      );
+      entries = page.items;
+    }
+    emit(
+      state.copyWith(
+        loading: false,
+        loadingMore: false,
+        entries: entries,
+        rootId: _externalBrowser.rootIdFor(volPath),
+        rootDisplayName: label.isEmpty ? '外置存储' : label,
+        externalVolumePath: volPath,
+        hasMore: false,
+        total: entries.length,
+        clearError: true,
+      ),
+    );
   }
 
   Future<void> loadMore() async {
@@ -475,6 +772,25 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   Future<void> openEntry(FileEntry entry) async {
     if (!entry.isDirectory) return;
+    if (state.isExternalSurface) {
+      final volPath = _externalBrowser.volumePathFromRootId(entry.rootId);
+      // 多卷列表点入某一卷。
+      if (volPath != null &&
+          entry.relativePath.isEmpty &&
+          state.externalVolumePath == null) {
+        StorageVolumeInfo? vol;
+        for (final v in state.externalVolumes) {
+          if (v.path == volPath) {
+            vol = v;
+            break;
+          }
+        }
+        if (vol != null) {
+          await selectExternalVolume(vol);
+          return;
+        }
+      }
+    }
     emit(
       state.copyWith(
         rootId: entry.rootId,
@@ -489,7 +805,26 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   }
 
   Future<void> goUp() async {
-    if (state.path.isEmpty) return;
+    if (state.path.isEmpty) {
+      // 外置多卷：在卷根再返回 → 卷列表。
+      if (state.isExternalSurface &&
+          state.externalVolumePath != null &&
+          state.externalVolumes.length > 1) {
+        emit(
+          state.copyWith(
+            externalVolumePath: null,
+            path: '',
+            rootId: '',
+            rootDisplayName: '外置存储',
+            selectionMode: false,
+            selected: {},
+            hasMore: false,
+          ),
+        );
+        await refresh();
+      }
+      return;
+    }
     final parts = state.breadcrumbSegments;
     final parent = parts.length <= 1
         ? ''
@@ -500,7 +835,28 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   Future<void> goBreadcrumb(int index) async {
     if (index < 0) {
-      emit(state.copyWith(path: '', selectionMode: false, selected: {}, hasMore: false));
+      if (state.isExternalSurface && state.externalVolumes.length > 1) {
+        emit(
+          state.copyWith(
+            externalVolumePath: null,
+            path: '',
+            rootId: '',
+            rootDisplayName: '外置存储',
+            selectionMode: false,
+            selected: {},
+            hasMore: false,
+          ),
+        );
+      } else {
+        emit(
+          state.copyWith(
+            path: '',
+            selectionMode: false,
+            selected: {},
+            hasMore: false,
+          ),
+        );
+      }
     } else {
       final parts = state.breadcrumbSegments.take(index + 1).join('/');
       emit(state.copyWith(path: parts, selectionMode: false, selected: {}, hasMore: false));
@@ -522,6 +878,17 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         final bool ok;
         if (isSelf && rootId == MediaLibraryService.rootId) {
           ok = await serviceLocator.mediaLibraryService().deleteByRelativePath(rel);
+        } else if (isSelf &&
+            state.isExternalSurface &&
+            rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+          final vol = _externalBrowser.volumePathFromRootId(rootId) ??
+              state.externalVolumePath;
+          ok = vol == null
+              ? false
+              : await _externalBrowser.deleteEntry(
+                  volumePath: vol,
+                  relativePath: rel,
+                );
         } else {
           ok = await _provider.delete(rootId: rootId, relativePath: rel);
         }

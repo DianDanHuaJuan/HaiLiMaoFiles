@@ -89,7 +89,7 @@ class MediaLibraryService {
             channel ?? const MethodChannel('com.diubangwenjian/mediastore');
 
   static const rootId = 'library';
-  static const rootDisplayName = '原机媒体';
+  static const rootDisplayName = '系统存储';
 
   final MethodChannel _channel;
 

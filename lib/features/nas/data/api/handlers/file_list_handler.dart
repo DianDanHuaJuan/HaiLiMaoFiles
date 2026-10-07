@@ -7,15 +7,59 @@ import 'package:shelf/shelf.dart';
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
+import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../share_path_resolver.dart';
 
+/// GET /api/v1/storage/volumes —— 非主卷（OTG/SD）列表。
+class StorageVolumesHandler {
+  static const path = NasApiPaths.storageVolumes;
+
+  StorageVolumesHandler({ExternalVolumeBrowser? browser})
+      : _browser = browser ?? ExternalVolumeBrowser();
+
+  final ExternalVolumeBrowser _browser;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        try {
+          final vols = await _browser.listExternalVolumes();
+          return Response.ok(
+            jsonEncode({
+              'count': vols.length,
+              'items': [
+                for (final v in vols)
+                  {
+                    'path': v.path,
+                    'description': v.description,
+                    'isPrimary': v.isPrimary,
+                    'isRemovable': v.isRemovable,
+                    'writable': v.writable,
+                    'state': v.state,
+                  },
+              ],
+            }),
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        } catch (e) {
+          return Response.internalServerError(
+            body: 'list volumes failed: $e',
+            headers: {'content-type': 'text/plain; charset=utf-8'},
+          );
+        }
+      };
+}
+
 /// GET /api/v1/files?rootId=&path=
 ///
 /// - `rootId` 空或 `library`：MediaStore 媒体（path 可选 image|video|audio）
 /// - `rootId=fs`：当前共享根目录树
+/// - `rootId=extvol:…`：外置卷文件夹浏览
 class FileListHandler {
   static const path = NasApiPaths.files;
 
@@ -23,11 +67,13 @@ class FileListHandler {
     required this.shareReader,
     required this.resolver,
     required this.mediaLibrary,
-  });
+    ExternalVolumeBrowser? externalBrowser,
+  }) : externalBrowser = externalBrowser ?? ExternalVolumeBrowser();
 
   final ShareReader shareReader;
   final SharePathResolver resolver;
   final MediaLibraryService mediaLibrary;
+  final ExternalVolumeBrowser externalBrowser;
 
   Handler get handler => (Request request) async {
         try {
@@ -43,6 +89,7 @@ class FileListHandler {
               rootId != MediaLibraryService.rootId &&
               rootId.isNotEmpty &&
               rootId != 'library' &&
+              !rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix) &&
               SharePathResolver.isUnsafeName(relPath)) {
             return Response.forbidden('invalid path');
           }
@@ -55,6 +102,10 @@ class FileListHandler {
           // 默认对外媒体墙；文件树请显式 rootId=fs。
           if (rootId.isEmpty || rootId == MediaLibraryService.rootId) {
             return _libraryResponse(relPath, offset: offset, limit: limit);
+          }
+
+          if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+            return _externalResponse(rootId, relPath);
           }
 
           if (rootId == 'fs') {
@@ -93,6 +144,53 @@ class FileListHandler {
           );
         }
       };
+
+  Future<Response> _externalResponse(String rootId, String relPath) async {
+    final volPath = externalBrowser.volumePathFromRootId(rootId);
+    if (volPath == null || volPath.isEmpty) {
+      return Response.badRequest(body: 'invalid external rootId');
+    }
+    if (!await externalBrowser.isVolumeMounted(volPath)) {
+      return Response.notFound('external volume not mounted');
+    }
+    if (relPath.isNotEmpty &&
+        (relPath.contains('..') || relPath.startsWith('/'))) {
+      return Response.forbidden('invalid path');
+    }
+    final vols = await externalBrowser.listExternalVolumes();
+    var label = '外置存储';
+    for (final v in vols) {
+      if (v.path == volPath && v.description.isNotEmpty) {
+        label = v.description;
+        break;
+      }
+    }
+    final entries = await externalBrowser.listDirectory(
+      volumePath: volPath,
+      volumeLabel: label.isEmpty ? '外置存储' : label,
+      relativePath: relPath,
+    );
+    return Response.ok(
+      jsonEncode({
+        'rootId': rootId,
+        'path': relPath,
+        'count': entries.length,
+        'items': [
+          for (final e in entries)
+            {
+              'name': e.name,
+              'relativePath': e.relativePath,
+              'isDirectory': e.isDirectory,
+              'sizeBytes': e.sizeBytes,
+              'modifiedAtMs': e.modifiedAtMs,
+              'rootId': e.rootId,
+              'rootDisplayName': e.rootDisplayName,
+            },
+        ],
+      }),
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
 
   Future<Response> _libraryResponse(
     String pathFilter, {
@@ -176,10 +274,12 @@ class FileContentHandler {
   FileContentHandler({
     required this.resolver,
     required this.mediaLibrary,
-  });
+    ExternalVolumeBrowser? externalBrowser,
+  }) : externalBrowser = externalBrowser ?? ExternalVolumeBrowser();
 
   final SharePathResolver resolver;
   final MediaLibraryService mediaLibrary;
+  final ExternalVolumeBrowser externalBrowser;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -196,6 +296,28 @@ class FileContentHandler {
         }
         if (rootId == MediaLibraryService.rootId) {
           return _libraryContent(request, rel);
+        }
+        if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+          final volPath = externalBrowser.volumePathFromRootId(rootId);
+          if (volPath == null) {
+            return Response.badRequest(body: 'invalid external rootId');
+          }
+          final file = await externalBrowser.resolveFile(
+            volumePath: volPath,
+            relativePath: rel,
+          );
+          if (file == null) {
+            return Response.notFound('file not found');
+          }
+          final length = await file.length();
+          final name = p.basename(file.path);
+          return fileRangeResponse(
+            request: request,
+            file: file,
+            length: length,
+            fileName: name,
+            mimeType: guessMime(name),
+          );
         }
         if (SharePathResolver.isUnsafeName(rel)) {
           return Response.forbidden('invalid path');

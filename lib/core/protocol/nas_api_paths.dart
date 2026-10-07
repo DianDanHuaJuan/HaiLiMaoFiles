@@ -6,6 +6,7 @@ abstract final class NasApiPaths {
   static const filesContent = '/api/v1/files/content';
   static const filesUpload = '/api/v1/files/upload';
   static const filesBatchDelete = '/api/v1/files/batch-delete';
+  static const storageVolumes = '/api/v1/storage/volumes';
 
   static const thumbnail = '/api/v1/thumbnail';
   static const thumbnailsBatch = '/api/v1/thumbnails/batch';

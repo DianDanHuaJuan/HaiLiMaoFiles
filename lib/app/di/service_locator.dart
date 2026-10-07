@@ -37,6 +37,7 @@ import '../../core/storage/media_library_service.dart';
 import '../../core/storage/share_reader.dart';
 import '../../core/storage/share_writer.dart';
 import '../../core/storage/storage_root_store.dart';
+import '../../core/storage/switch_share_root.dart';
 import '../../core/task/transfer_task_store.dart';
 import '../../core/transfer/nas_transfer_service.dart';
 import '../../features/devices/application/offer_accept_service.dart';
@@ -99,6 +100,7 @@ class ServiceLocator {
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
   StorageRootStore? _storageRootStore;
+  SwitchShareRoot? _switchShareRoot;
   ShareWriter? _shareWriter;
   ShareReader? _shareReader;
   MediaLibraryService? _mediaLibraryService;
@@ -298,6 +300,12 @@ class ServiceLocator {
   /// 共享根持久化（阶段 2.6a）。
   StorageRootStore storageRootStore() {
     return _storageRootStore ??= StorageRootStore(keyValueStore: keyValueStore);
+  }
+
+  /// 切换共享写根（路径 / OTG；设置页入口）。
+  SwitchShareRoot switchShareRoot() {
+    return _switchShareRoot ??=
+        SwitchShareRoot(rootStore: storageRootStore());
   }
 
   ShareWriter shareWriter() {

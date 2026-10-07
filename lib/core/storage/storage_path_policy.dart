@@ -1,0 +1,55 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'storage_volumes.dart';
+
+/// 路径是否落在可移动外置卷（OTG / 外置 SD）上。
+///
+/// 定案：外置内容不得登记进系统媒体库。
+Future<bool> isRemovableStoragePath(
+  String absolutePath, {
+  StorageVolumes? volumes,
+}) async {
+  final norm = _norm(absolutePath);
+  if (norm.isEmpty) return false;
+
+  // 内置模拟盘明确排除。
+  if (norm.contains('/storage/emulated/') ||
+      norm.contains('/data/user/') ||
+      norm.contains('/data/data/')) {
+    return false;
+  }
+
+  if (!kIsWeb && Platform.isAndroid) {
+    final list = await (volumes ?? StorageVolumes()).list();
+    for (final v in list) {
+      if (!v.isExternal) continue;
+      final vp = _norm(v.path);
+      if (vp.isEmpty) continue;
+      if (norm == vp || norm.startsWith('$vp/')) return true;
+    }
+  }
+
+  // 卷枚举失败时的保守启发式：/storage/<uuid>/… 且非 emulated。
+  final match = RegExp(r'^/storage/([^/]+)/').firstMatch(norm);
+  if (match != null) {
+    final seg = match.group(1)!;
+    if (seg != 'emulated' && seg != 'self') return true;
+  }
+  return false;
+}
+
+/// 写入后是否允许通知系统媒体库收录。
+Future<bool> shouldScanIntoMediaStore(
+  String absolutePath, {
+  StorageVolumes? volumes,
+}) async {
+  if (await isRemovableStoragePath(absolutePath, volumes: volumes)) {
+    return false;
+  }
+  return true;
+}
+
+String _norm(String path) =>
+    path.trim().replaceAll('\\', '/').replaceAll(RegExp(r'/+'), '/');

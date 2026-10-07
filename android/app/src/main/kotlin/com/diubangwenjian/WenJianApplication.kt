@@ -5,6 +5,7 @@ import android.content.Context
 import com.diubangwenjian.bridge.IdentityKeyStoreBridge
 import com.diubangwenjian.bridge.MediaStoreBridge
 import com.diubangwenjian.bridge.MulticastLockBridge
+import com.diubangwenjian.bridge.StorageVolumesBridge
 import com.diubangwenjian.bridge.SystemStatsBridge
 import com.diubangwenjian.bridge.ThumbnailBridge
 import com.diubangwenjian.bridge.TransferKeepAliveBridge
@@ -23,6 +24,7 @@ class WenJianApplication : Application() {
         IdentityKeyStoreBridge.register(flutterEngine)
         MulticastLockBridge.register(flutterEngine)
         SystemStatsBridge.register(flutterEngine)
+        StorageVolumesBridge.register(flutterEngine)
         TransferKeepAliveBridge.register(flutterEngine)
         ThumbnailBridge.register(flutterEngine)
         MediaStoreBridge.register(flutterEngine)

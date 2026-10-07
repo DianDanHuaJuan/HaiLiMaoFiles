@@ -5,6 +5,7 @@ Middleware nasRouteGuard({
   required bool Function() isEnabled,
   Set<String> guardedPrefixes = const {
     '/api/v1/files',
+    '/api/v1/storage',
     '/api/v1/thumbnail',
     '/api/v1/thumbnails',
     '/api/v1/dashboard',
