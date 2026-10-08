@@ -9,6 +9,7 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../common/widgets/section_header.dart';
 import '../pairing_scan_helper.dart';
 import '../peer_landing.dart';
 import 'device_pair_page.dart';
@@ -173,61 +174,33 @@ class _DevicesPageState extends State<DevicesPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '设备',
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineMedium
-                              ?.copyWith(fontSize: 28),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _searching
-                              ? '正在刷新附近设备…'
-                              : '局域网中的设备 · 下拉刷新',
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: const Color(0xFF8B867C),
-                                    fontSize: 13,
-                                  ),
-                        ),
-                      ],
-                    ),
+              SectionHeader(
+                title: '设备',
+                trailing: IconButton(
+                  tooltip: '扫码添加',
+                  onPressed: () => unawaited(_openQuickScan(context)),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: '扫码添加',
-                    onPressed: () => unawaited(_openQuickScan(context)),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    icon: Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: const Color(0xFF1A1918),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.add,
-                        size: 18,
-                        color: Color(0xFF1A1918),
+                  icon: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFF1A1918),
+                        width: 1.5,
                       ),
                     ),
+                    child: const Icon(
+                      Icons.add,
+                      size: 18,
+                      color: Color(0xFF1A1918),
+                    ),
                   ),
-                ],
+                ),
               ),
               const SizedBox(height: 16),
               Container(

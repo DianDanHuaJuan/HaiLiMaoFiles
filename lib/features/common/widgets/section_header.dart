@@ -1,51 +1,39 @@
 import 'package:flutter/material.dart';
 
-/// 页内大标题 / 分组小标题（对齐旧客户端节奏）。
+/// 三导航页顶栏标题：居中、适中字号；可选右侧操作（如设备页「+」）。
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
     required this.title,
-    this.subtitle,
     this.trailing,
-    this.large = false,
   });
 
   final String title;
-  final String? subtitle;
   final Widget? trailing;
-  final bool large;
+
+  static const double titleSize = 20;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: large
-                    ? theme.textTheme.headlineMedium?.copyWith(fontSize: 28)
-                    : theme.textTheme.titleLarge?.copyWith(fontSize: 20),
-              ),
-              if (subtitle != null && subtitle!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  subtitle!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF8B867C),
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ],
+    final style = Theme.of(context).textTheme.titleLarge?.copyWith(
+          fontSize: titleSize,
+          fontWeight: FontWeight.w400,
+        );
+    if (trailing == null) {
+      return Text(title, textAlign: TextAlign.center, style: style);
+    }
+    return SizedBox(
+      height: 36,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text(title, textAlign: TextAlign.center, style: style),
+          Align(
+            alignment: Alignment.centerRight,
+            child: trailing!,
           ),
-        ),
-        if (trailing != null) trailing!,
-      ],
+        ],
+      ),
     );
   }
 }

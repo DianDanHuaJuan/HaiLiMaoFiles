@@ -17,7 +17,9 @@ import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
+import '../../../common/widgets/section_header.dart';
 import '../../../devices/presentation/peer_landing.dart';
+import '../../../devices/presentation/widgets/pairing_sheet.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
 import '../cubits/overview_cubit.dart';
 
@@ -47,11 +49,50 @@ class _OverviewView extends StatelessWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
             children: [
-              Text(
-                '设备信息',
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineMedium?.copyWith(fontSize: 28),
+              SectionHeader(
+                title: '概览',
+                trailing: PopupMenuButton<String>(
+                  tooltip: '配对',
+                  padding: EdgeInsets.zero,
+                  offset: const Offset(0, 36),
+                  onSelected: (value) {
+                    if (value == 'scan') {
+                      unawaited(
+                        showPairingSheet(
+                          context,
+                          preferredMode: PairingSheetMode.scan,
+                        ),
+                      );
+                    } else if (value == 'qr') {
+                      unawaited(
+                        showPairingSheet(
+                          context,
+                          preferredMode: PairingSheetMode.qrShow,
+                        ),
+                      );
+                    }
+                  },
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'scan', child: Text('扫码')),
+                    PopupMenuItem(value: 'qr', child: Text('展示配对码')),
+                  ],
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFF1A1918),
+                        width: 1.25,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.add,
+                      size: 14,
+                      color: Color(0xFF1A1918),
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(height: 16),
               const _LocalHeroCard(),
@@ -78,7 +119,7 @@ BoxDecoration get _surfaceCard => BoxDecoration(
   ],
 );
 
-/// 上框：身份头 + IP/配对胶囊 + NAS 窄条 + 次要环形指标。
+/// 本机信息栏：展示名/品牌/型号；可点 NAS 与局域网 IP。
 class _LocalHeroCard extends StatefulWidget {
   const _LocalHeroCard();
 
@@ -97,78 +138,50 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text(
+                '本机信息',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1A1918),
+                ),
+              ),
+              const SizedBox(height: 14),
               FutureBuilder<DeviceIdentity>(
                 future: overview.identityFuture,
                 builder: (context, snapshot) {
                   final identity = snapshot.data;
-                  final name = identity?.deviceName ?? '…';
-                  final brand = identity?.brand.trim() ?? '';
-                  final model = identity?.model.trim() ?? '';
-                  final subtitle = [
-                    if (brand.isNotEmpty) brand,
-                    if (model.isNotEmpty) model,
-                  ].join(' · ');
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => _promptRename(context, identity),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                name,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.4,
-                                    ),
-                              ),
-                              if (subtitle.isNotEmpty) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  subtitle,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        fontSize: 13,
-                                        color: const Color(0xFF8B867C),
-                                      ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.only(top: 4),
-                          child: Icon(
-                            Icons.edit_outlined,
-                            size: 16,
-                            color: Color(0xFFB0ADA6),
-                          ),
-                        ),
-                      ],
-                    ),
+                  return Column(
+                    children: [
+                      _InfoDisplayRow(
+                        icon: Icons.badge_outlined,
+                        label: '本机名',
+                        value: identity?.deviceName.trim().isNotEmpty == true
+                            ? identity!.deviceName.trim()
+                            : '—',
+                        valueColor: const Color(0xFF3D8A5A),
+                      ),
+                      const SizedBox(height: 16),
+                      _InfoDisplayRow(
+                        icon: Icons.business_outlined,
+                        label: '品牌',
+                        value: identity?.brand.trim().isNotEmpty == true
+                            ? identity!.brand.trim()
+                            : '—',
+                      ),
+                      const SizedBox(height: 16),
+                      _InfoDisplayRow(
+                        icon: Icons.phone_android_outlined,
+                        label: '型号',
+                        value: identity?.model.trim().isNotEmpty == true
+                            ? identity!.model.trim()
+                            : '—',
+                      ),
+                    ],
                   );
                 },
               ),
               const SizedBox(height: 16),
-              const _NasServiceChip(),
-              const SizedBox(height: 8),
-              FutureBuilder<String>(
-                future: overview.pairingPasswordFuture,
-                builder: (context, snapshot) {
-                  final password = snapshot.data ?? '';
-                  return _ActionChip(
-                    icon: Icons.link_rounded,
-                    label: '连接',
-                    onTap: () => _showPairingSheet(context, password),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
               ValueListenableBuilder<String>(
                 valueListenable: serviceLocator.hostAddressListenable,
                 builder: (context, address, _) {
@@ -189,6 +202,8 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                   );
                 },
               ),
+              const SizedBox(height: 16),
+              const _NasServiceChip(),
               const SizedBox(height: 18),
               const Divider(height: 1, color: Color(0xFFE7E3DA)),
               const SizedBox(height: 18),
@@ -238,34 +253,60 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
     );
   }
 
-  Future<void> _promptRename(
-    BuildContext context,
-    DeviceIdentity? identity,
-  ) async {
-    final newName = await AppDialog.prompt(
-      context,
-      title: '修改设备名',
-      initial: identity?.deviceName,
-      hint: '新名称',
-    );
-    if (newName == null || newName.isEmpty) return;
-    if (!context.mounted) return;
-    await context.read<OverviewCubit>().renameDevice(newName);
-  }
-
-  Future<void> _showPairingSheet(BuildContext context, String password) {
-    return AppSheet.show<void>(
-      context: context,
-      heightFactor: 0.54,
-      builder: (_) => _OverviewPairingSheetBody(password: password),
-    );
-  }
-
   Future<void> _showLocalAddressPicker(BuildContext context) {
     return AppSheet.show<void>(
       context: context,
       heightFactor: 0.52,
       builder: (_) => const _LocalAddressSheetBody(),
+    );
+  }
+}
+
+/// 本机信息栏只读行：无灰底；左图标+标签，值靠右。
+class _InfoDisplayRow extends StatelessWidget {
+  const _InfoDisplayRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.valueColor = const Color(0xFF1A1918),
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: const Color(0xFF3D8A5A)),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13,
+              color: Color(0xFF8B867C),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -846,7 +887,7 @@ class _ActionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFFF5F4F1),
+      color: const Color(0xFFFAF9F7),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),

@@ -44,11 +44,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 112),
           children: [
-            const SectionHeader(
-              title: '设置',
-              subtitle: '本机、传输与安全',
-              large: true,
-            ),
+            const SectionHeader(title: '设置'),
             const SizedBox(height: 24),
             const _GroupLabel('本机'),
             const SizedBox(height: 10),
