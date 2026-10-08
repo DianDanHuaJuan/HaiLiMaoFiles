@@ -24,9 +24,12 @@ class PairingFlowIdle extends PairingFlowState {
 
 /// 二维码展示态（等待被扫；payload 生成完成后进入）。
 class PairingFlowQrShow extends PairingFlowState {
-  const PairingFlowQrShow(this.payload);
+  const PairingFlowQrShow(this.payload, {required this.password});
 
   final PairingPayload payload;
+
+  /// 本机配对密码（扫码备选，对方可手输接入）。
+  final String password;
 }
 
 /// 执行中（相机取景 / 密码提交 / 载荷生成）。
@@ -88,6 +91,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
       }
       final host = await _hostService;
       final payload = await host.buildQrPayload();
+      final password = await host.pairingPassword();
       AppLogger.log(
         'QR show ready',
         scope: 'pairing',
@@ -98,7 +102,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
           'ticket': payload.ticket.substring(0, 8),
         },
       );
-      emit(PairingFlowQrShow(payload));
+      emit(PairingFlowQrShow(payload, password: password));
     } catch (error) {
       AppLogger.log('QR show failed', scope: 'pairing', error: error);
       emit(const PairingFlowFailed('二维码生成失败，请重试'));

@@ -12,6 +12,7 @@ abstract final class AppDialog {
   }) async {
     final result = await showDialog<bool>(
       context: context,
+      useRootNavigator: true, // 盖在 AppSheet 底栏之上，互不顶掉
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),
@@ -46,6 +47,7 @@ abstract final class AppDialog {
     final controller = TextEditingController(text: initial ?? '');
     return showDialog<String>(
       context: context,
+      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: TextField(
@@ -78,6 +80,7 @@ abstract final class AppDialog {
   }) {
     return showDialog<void>(
       context: context,
+      useRootNavigator: true,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
         content: Text(message),

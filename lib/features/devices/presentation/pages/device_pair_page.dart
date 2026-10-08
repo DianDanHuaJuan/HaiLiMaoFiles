@@ -54,7 +54,7 @@ class _DevicePairViewState extends State<_DevicePairView> {
   }
 
   Future<void> _openScanner() async {
-    final raw = await Navigator.of(context).push<String>(
+    final raw = await Navigator.of(context, rootNavigator: true).push<String>(
       MaterialPageRoute(builder: (_) => const PairingQrScannerPage()),
     );
     if (!mounted || raw == null || raw.isEmpty) return;

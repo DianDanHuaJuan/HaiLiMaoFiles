@@ -16,7 +16,7 @@ abstract final class AppSheet {
     required WidgetBuilder builder,
     double heightFactor = 0.52,
   }) {
-    final factor = heightFactor.clamp(0.22, 0.85);
+    final factor = heightFactor.clamp(0.22, 0.92);
     return showModalBottomSheet<T>(
       context: context,
       useRootNavigator: true,

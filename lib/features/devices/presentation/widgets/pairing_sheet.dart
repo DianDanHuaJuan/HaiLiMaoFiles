@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/ui/app_sheet.dart';
+import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../cubits/pairing_flow_cubit.dart';
 import '../peer_landing.dart';
@@ -22,7 +23,8 @@ Future<void> showPairingSheet(
 }) {
   return AppSheet.show<void>(
     context: context,
-    heightFactor: 0.62, // 覆盖扫码取景/QR 展示的最大内容量
+    // 连接码：二维码 + 配对密码 + 刷新，略高于 NAS 档。
+    heightFactor: preferredMode == PairingSheetMode.qrShow ? 0.52 : 0.62,
     builder: (sheetContext) => BlocProvider(
       create: (_) {
         final cubit = PairingFlowCubit(
@@ -65,6 +67,7 @@ Future<void> showPairingSheet(
         child: PairingSheetBody(
           prefillHost: prefillHost,
           prefillPort: prefillPort,
+          preferredMode: preferredMode,
         ),
       ),
     ),
@@ -76,10 +79,12 @@ class PairingSheetBody extends StatefulWidget {
     super.key,
     this.prefillHost,
     this.prefillPort,
+    this.preferredMode = PairingSheetMode.menu,
   });
 
   final String? prefillHost;
   final int? prefillPort;
+  final PairingSheetMode preferredMode;
 
   @override
   State<PairingSheetBody> createState() => _PairingSheetBodyState();
@@ -114,9 +119,14 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
       child: BlocBuilder<PairingFlowCubit, PairingFlowState>(
         builder: (context, state) => switch (state) {
           PairingFlowIdle() => _buildIdle(context),
-          PairingFlowQrShow(:final payload) => _buildQrShow(context, payload),
+          PairingFlowQrShow(:final payload, :final password) =>
+            _buildQrShow(context, payload, password),
           PairingFlowRunning(:final mode) => switch (mode) {
-              PairingMode.qrShow => _buildSpinner('生成二维码…'),
+              PairingMode.qrShow => const AppSheetBody(
+                  title: '连接码',
+                  loading: true,
+                  child: SizedBox.shrink(),
+                ),
               PairingMode.scan => _buildScan(context),
               PairingMode.password => _buildPasswordForm(context),
             },
@@ -166,52 +176,73 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
     );
   }
 
-  Widget _buildQrShow(BuildContext context, PairingPayload payload) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
+  Widget _buildQrShow(
+    BuildContext context,
+    PairingPayload payload,
+    String password,
+  ) {
+    return AppSheetBody(
+      title: '连接码',
+      footer: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('我的二维码', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Text(
-            '让对方在设备页「扫一扫」此码',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+          Material(
+            color: const Color(0xFFF5F4F1),
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.key_outlined,
+                    size: 20,
+                    color: Color(0xFF3D8A5A),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    '配对密码',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF8B867C),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    password.isEmpty ? '…' : password,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 2,
+                      color: Color(0xFF1A1918),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            child: QrImageView(
-              data: payload.encode(),
-              size: 220,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton(
-            onPressed: () => context.read<PairingFlowCubit>().backToIdle(),
-            child: const Text('返回'),
           ),
           const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => context.read<PairingFlowCubit>().startQrShow(),
+            icon: const Icon(Icons.refresh, size: 18),
+            label: const Text('刷新'),
+          ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSpinner(String message) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(message),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final side = (constraints.maxWidth < constraints.maxHeight
+                  ? constraints.maxWidth
+                  : constraints.maxHeight)
+              .clamp(120.0, 220.0);
+          return Center(
+            child: QrImageView(
+              data: payload.encode(),
+              size: side,
+              backgroundColor: Colors.white,
+            ),
+          );
+        },
       ),
     );
   }
@@ -332,32 +363,19 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
   }
 
   Widget _buildFailed(BuildContext context, String message) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.error_outline, size: 48, color: Colors.red),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              OutlinedButton(
-                onPressed: () => context.read<PairingFlowCubit>().backToIdle(),
-                child: const Text('返回'),
-              ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: () => context.read<PairingFlowCubit>().retry(),
-                child: const Text('重试'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
+    final fromQr =
+        widget.preferredMode == PairingSheetMode.qrShow;
+    return AppSheetBody(
+      title: fromQr ? '连接码' : '添加设备',
+      errorText: message,
+      onRetry: () {
+        if (fromQr) {
+          context.read<PairingFlowCubit>().startQrShow();
+        } else {
+          context.read<PairingFlowCubit>().retry();
+        }
+      },
+      child: const SizedBox.shrink(),
     );
   }
 

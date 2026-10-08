@@ -18,6 +18,7 @@ import '../../../../core/identity/peer.dart';
 import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../common/widgets/section_header.dart';
+import '../../../devices/presentation/pairing_scan_helper.dart';
 import '../../../devices/presentation/peer_landing.dart';
 import '../../../devices/presentation/widgets/pairing_sheet.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
@@ -49,50 +50,9 @@ class _OverviewView extends StatelessWidget {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
             children: [
-              SectionHeader(
+              const SectionHeader(
                 title: '概览',
-                trailing: PopupMenuButton<String>(
-                  tooltip: '配对',
-                  padding: EdgeInsets.zero,
-                  offset: const Offset(0, 36),
-                  onSelected: (value) {
-                    if (value == 'scan') {
-                      unawaited(
-                        showPairingSheet(
-                          context,
-                          preferredMode: PairingSheetMode.scan,
-                        ),
-                      );
-                    } else if (value == 'qr') {
-                      unawaited(
-                        showPairingSheet(
-                          context,
-                          preferredMode: PairingSheetMode.qrShow,
-                        ),
-                      );
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'scan', child: Text('扫码')),
-                    PopupMenuItem(value: 'qr', child: Text('展示配对码')),
-                  ],
-                  child: Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFF1A1918),
-                        width: 1.25,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.add,
-                      size: 14,
-                      color: Color(0xFF1A1918),
-                    ),
-                  ),
-                ),
+                trailing: _OverviewPairMenuButton(),
               ),
               const SizedBox(height: 16),
               const _LocalHeroCard(),
@@ -104,6 +64,232 @@ class _OverviewView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 概览标题右侧「+」：仿微信即时气泡（无动画、顶角、分隔项）。
+class _OverviewPairMenuButton extends StatefulWidget {
+  const _OverviewPairMenuButton();
+
+  @override
+  State<_OverviewPairMenuButton> createState() =>
+      _OverviewPairMenuButtonState();
+}
+
+class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
+  final GlobalKey _anchorKey = GlobalKey();
+  OverlayEntry? _entry;
+
+  static const _menuWidth = 152.0;
+  /// 贴近本机信息可点行的浅底，不用微信黑底。
+  static const _menuColor = Color(0xFFFAF9F7);
+  static const _dividerColor = Color(0xFFE7E3DA);
+  static const _fgColor = Color(0xFF1A1918);
+  static const _iconColor = Color(0xFF3D8A5A);
+  static const _arrowH = 7.0;
+  static const _arrowW = 14.0;
+
+  @override
+  void dispose() {
+    _dismiss();
+    super.dispose();
+  }
+
+  void _dismiss() {
+    _entry?.remove();
+    _entry = null;
+  }
+
+  void _toggle() {
+    if (_entry != null) {
+      _dismiss();
+      return;
+    }
+    _show();
+  }
+
+  void _show() {
+    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlayState = Overlay.maybeOf(context);
+    if (box == null || !box.hasSize || overlayState == null) return;
+
+    final origin = box.localToGlobal(Offset.zero);
+    final btnSize = box.size;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final btnCenterX = origin.dx + btnSize.width / 2;
+    // 菜单右缘对齐加号右缘（仿微信）。
+    var menuLeft = origin.dx + btnSize.width - _menuWidth;
+    menuLeft = menuLeft.clamp(8.0, screenW - _menuWidth - 8);
+    final menuTop = origin.dy + btnSize.height + 4;
+    final arrowLeft = (btnCenterX - menuLeft - _arrowW / 2)
+        .clamp(10.0, _menuWidth - _arrowW - 10);
+
+    _entry = OverlayEntry(
+      builder: (ctx) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _dismiss,
+              ),
+            ),
+            Positioned(
+              left: menuLeft,
+              top: menuTop,
+              child: Material(
+                color: Colors.transparent,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(left: arrowLeft),
+                      child: CustomPaint(
+                        size: const Size(_arrowW, _arrowH),
+                        painter: const _MenuUpArrowPainter(color: _menuColor),
+                      ),
+                    ),
+                    Container(
+                      width: _menuWidth,
+                      decoration: BoxDecoration(
+                        color: _menuColor,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _dividerColor),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.08),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _menuItem(
+                            // 与项目根目录 扫码02.svg 同构：四角框 + 中间扫描线
+                            icon: Icons.qr_code_scanner,
+                            label: '扫码连接',
+                            onTap: () {
+                              _dismiss();
+                              unawaited(pairByScanningQr(context));
+                            },
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: _dividerColor,
+                          ),
+                          _menuItem(
+                            icon: Icons.qr_code_2_outlined,
+                            label: '连接码',
+                            onTap: () {
+                              _dismiss();
+                              unawaited(
+                                showPairingSheet(
+                                  context,
+                                  preferredMode: PairingSheetMode.qrShow,
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    overlayState.insert(_entry!);
+  }
+
+  Widget _menuItem({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 48,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: _iconColor),
+              const SizedBox(width: 12),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 15,
+                  color: _fgColor,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 视觉 22×22，点击区约 36×36，略大于图标本身。
+    return GestureDetector(
+      onTap: _toggle,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: Center(
+          child: Container(
+            key: _anchorKey,
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0xFF1A1918),
+                width: 1.25,
+              ),
+            ),
+            child: const Icon(
+              Icons.add,
+              size: 14,
+              color: Color(0xFF1A1918),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuUpArrowPainter extends CustomPainter {
+  const _MenuUpArrowPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width / 2, 0)
+      ..lineTo(0, size.height)
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MenuUpArrowPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// 白底信息卡（与奶油脚手架形成对比）。
@@ -146,7 +332,7 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                   color: Color(0xFF1A1918),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 22),
               FutureBuilder<DeviceIdentity>(
                 future: overview.identityFuture,
                 builder: (context, snapshot) {
@@ -315,57 +501,58 @@ class _InfoDisplayRow extends StatelessWidget {
 class _NasServiceChip extends StatelessWidget {
   const _NasServiceChip();
 
+  /// 开启时在底栏之上申请权限，不关闭 NAS 弹窗。
+  ///
+  /// 依据：运行时权限（相册/视频）是 Activity 级系统对话框，叠在 Flutter 路由之上；
+  /// `manageExternalStorage` 会跳转系统设置页，返回后 ModalBottomSheet 仍在栈上。
+  /// 先前为避让而主动 pop 底栏是多余的。应用内确认框用 rootNavigator 盖在底栏上。
   Future<void> _setEnabled(
     BuildContext context,
     NasControlCubit cubit,
     bool value,
   ) async {
-    if (value && cubit.state.needsFirstConfirm) {
-      final ok = await AppDialog.confirm(
+    if (!value) {
+      await cubit.setEnabled(false);
+      return;
+    }
+
+    final perm =
+        await serviceLocator.permissionService().requestAllStorageForNas();
+    if (!context.mounted) return;
+    if (!perm.manageExternalOk) {
+      final goSettings = await AppDialog.confirm(
         context,
-        title: '开启 NAS 文件共享？',
+        title: '需要全部文件访问权限',
         message:
-            '开启后，已配对设备可浏览本机相册（MediaStore）并下载；'
-            '对方上传的文件会落入共享根下 inbox/<设备>/，写入后尽量被系统相册收录。'
-            '文档等非媒体仍可通过共享目录访问。'
-            '将申请相册、视频与全部文件访问权限。聊天互传不受影响；可随时关闭。',
-        okLabel: '开启',
+            '为完整共享本机文件，请在系统设置中允许「所有文件访问 / 文件与媒体」。'
+            '也可稍后在设置中授权。',
+        okLabel: '去设置',
+        cancelLabel: '仍然开启',
       );
-      if (!ok) return;
+      if (goSettings) {
+        await serviceLocator.permissionService().openAppSettings();
+        if (!context.mounted) return;
+      }
+    } else if (!perm.mediaOk) {
+      await AppDialog.alert(
+        context,
+        title: '媒体权限未授予',
+        message: '未获得相册/视频权限，对端可能看不到媒体文件。可在系统设置中开启后重试。',
+      );
+      if (!context.mounted) return;
+    }
+
+    if (cubit.state.needsFirstConfirm) {
       await cubit.ackFirstConfirm();
     }
-    if (value) {
-      final perm =
-          await serviceLocator.permissionService().requestAllStorageForNas();
-      if (!context.mounted) return;
-      if (!perm.manageExternalOk) {
-        final goSettings = await AppDialog.confirm(
-          context,
-          title: '需要全部文件访问权限',
-          message:
-              '为完整共享本机文件，请在系统设置中允许「所有文件访问 / 文件与媒体」。'
-              '也可稍后在设置中授权。',
-          okLabel: '去设置',
-          cancelLabel: '仍然开启',
-        );
-        if (goSettings) {
-          await serviceLocator.permissionService().openAppSettings();
-          if (!context.mounted) return;
-        }
-      } else if (!perm.mediaOk && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('未获得相册/视频权限，对端可能看不到媒体文件')),
-        );
-      }
-    }
-    await cubit.setEnabled(value);
+    await cubit.setEnabled(true);
   }
 
   Future<void> _showNasDetailSheet(BuildContext context) {
     final cubit = serviceLocator.nasControlCubit();
     return AppSheet.show<void>(
       context: context,
-      heightFactor: 0.55,
+      heightFactor: 0.42,
       builder: (sheetContext) {
         return BlocProvider.value(
           value: cubit,
@@ -373,7 +560,6 @@ class _NasServiceChip extends StatelessWidget {
             builder: (context, state) {
               return AppSheetBody(
                 title: 'NAS 服务',
-                subtitle: '开关 · 端口 · 配对密码（即时生效）',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -393,16 +579,24 @@ class _NasServiceChip extends StatelessWidget {
                               color: Color(0xFF3D8A5A),
                             ),
                             const SizedBox(width: 12),
-                            Expanded(
+                            const Expanded(
                               child: Text(
-                                state.enabled ? '启用 NAS · 已开启' : '启用 NAS · 已关闭',
-                                style: const TextStyle(
+                                'NAS服务',
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   color: Color(0xFF1A1918),
                                 ),
                               ),
                             ),
+                            Text(
+                              state.enabled ? '开启' : '关闭',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Color(0xFF8B867C),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             Switch.adaptive(
                               value: state.enabled,
                               onChanged: (value) =>
@@ -412,8 +606,6 @@ class _NasServiceChip extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const _NasPortRow(),
                     const SizedBox(height: 12),
                     const _NasPasswordRow(),
                   ],
@@ -438,85 +630,6 @@ class _NasServiceChip extends StatelessWidget {
             onTap: () => _showNasDetailSheet(context),
           );
         },
-      ),
-    );
-  }
-}
-
-class _NasPortRow extends StatefulWidget {
-  const _NasPortRow();
-
-  @override
-  State<_NasPortRow> createState() => _NasPortRowState();
-}
-
-class _NasPortRowState extends State<_NasPortRow> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller =
-        TextEditingController(text: '${serviceLocator.hostPort}');
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _apply() async {
-    final port = int.tryParse(_controller.text.trim());
-    if (port == null || port < 1024 || port > 65535) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('端口需在 1024–65535')),
-      );
-      return;
-    }
-    try {
-      await serviceLocator.setHostPort(port);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('端口已改为 $port')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('改端口失败: $e')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFF5F4F1),
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-        child: Row(
-          children: [
-            const Icon(Icons.lan_outlined, size: 22, color: Color(0xFF3D8A5A)),
-            const SizedBox(width: 12),
-            const Text('端口', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                ),
-              ),
-            ),
-            TextButton(onPressed: _apply, child: const Text('应用')),
-          ],
-        ),
       ),
     );
   }
@@ -566,37 +679,25 @@ class _NasPasswordRowState extends State<_NasPasswordRow> {
         padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
         child: Row(
           children: [
-            const Icon(Icons.password_outlined,
-                size: 22, color: Color(0xFF3D8A5A)),
+            const Icon(Icons.key_outlined, size: 22, color: Color(0xFF3D8A5A)),
+            const SizedBox(width: 12),
+            const Text('配对密码', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('配对密码',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    _password,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                ],
+              child: Text(
+                _password,
+                textAlign: TextAlign.end,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  letterSpacing: 1.2,
+                ),
               ),
             ),
             IconButton(
-              tooltip: '复制',
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: _password));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制配对密码')),
-                );
-              },
-              icon: const Icon(Icons.copy_outlined, size: 20),
+              tooltip: '刷新',
+              onPressed: _regenerate,
+              icon: const Icon(Icons.refresh, size: 20),
             ),
-            TextButton(onPressed: _regenerate, child: const Text('重生')),
           ],
         ),
       ),
@@ -829,8 +930,8 @@ class _LocalAddressSheetBodyState extends State<_LocalAddressSheetBody> {
     final selected = serviceLocator.hostAddress;
     final candidates = _candidates;
     return AppSheetBody(
-      title: '选择局域网地址',
-      subtitle: '二维码与附近发现将使用所选 IP。长按胶囊可复制。',
+      title: '本机IP地址',
+      subtitle: '多网卡设备可能会有多个本机IP，请选择合适的地址。',
       loading: _loading,
       errorText: _error != null ? '检测失败：$_error' : null,
       onRetry: () => unawaited(_reload()),

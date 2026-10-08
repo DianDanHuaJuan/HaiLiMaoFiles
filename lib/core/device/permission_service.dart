@@ -33,9 +33,24 @@ class PermissionService {
 
   /// NAS 开启前申请媒体 + 全部文件访问。
   Future<NasStoragePermissionResult> requestAllStorageForNas() async {
-    final photos = await requestPhotosPermission();
-    final videos = await requestVideosPermission();
-    await requestStoragePermission();
+    // 合并申请，减少多次系统弹窗被后续流程打断的概率。
+    var photos = false;
+    var videos = false;
+    if (!kIsWeb && Platform.isAndroid) {
+      final results = await requestMultiplePermissions([
+        permission_handler.Permission.photos,
+        permission_handler.Permission.videos,
+        permission_handler.Permission.storage,
+      ]);
+      final photoStatus = results[permission_handler.Permission.photos];
+      final videoStatus = results[permission_handler.Permission.videos];
+      photos = photoStatus?.isGranted == true || photoStatus?.isLimited == true;
+      videos = videoStatus?.isGranted == true || videoStatus?.isLimited == true;
+    } else {
+      photos = await requestPhotosPermission();
+      videos = await requestVideosPermission();
+      await requestStoragePermission();
+    }
 
     var manageGranted = true;
     if (!kIsWeb && Platform.isAndroid) {

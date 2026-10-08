@@ -8,7 +8,8 @@ import 'peer_landing.dart';
 
 /// 右上角「+」：全屏扫码 → 直接 enroll → 落地 chat/files。
 Future<void> pairByScanningQr(BuildContext context) async {
-  final raw = await Navigator.of(context).push<String>(
+  // rootNavigator：盖住三 Tab 壳底栏，真正全屏扫码。
+  final raw = await Navigator.of(context, rootNavigator: true).push<String>(
     MaterialPageRoute(builder: (_) => const PairingQrScannerPage()),
   );
   if (!context.mounted || raw == null || raw.isEmpty) return;

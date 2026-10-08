@@ -15,7 +15,12 @@ class _PairingQrScannerPageState extends State<PairingQrScannerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('扫描连接二维码')),
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('扫码连接'),
+      ),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -30,22 +35,16 @@ class _PairingQrScannerPageState extends State<PairingQrScannerPage> {
               Navigator.of(context).pop(raw);
             },
           ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 24,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text(
-                  '请扫描对方概览页「连接」二维码完成配对。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white),
-                ),
+          const Positioned(
+            left: 24,
+            right: 24,
+            bottom: 36,
+            child: Text(
+              '请将摄像头对准对方的连接码',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Color(0xFFB8B8B8),
+                fontSize: 14,
               ),
             ),
           ),
