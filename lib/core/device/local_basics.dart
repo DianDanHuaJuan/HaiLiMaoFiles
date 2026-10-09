@@ -100,15 +100,20 @@ class LocalBasics extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (wantStats) {
         final next = await _readStats();
-        final hasData =
-            next.memTotalBytes > 0 || next.storageTotalBytes > 0;
+        final hasData = next.memTotalBytes > 0 ||
+            next.storageTotalBytes > 0 ||
+            next.externalTotalBytes > 0;
         final hadData = this.stats.memTotalBytes > 0 ||
-            this.stats.storageTotalBytes > 0;
+            this.stats.storageTotalBytes > 0 ||
+            this.stats.externalTotalBytes > 0;
         if (hasData || !hadData) {
           if (next.memAvailBytes != this.stats.memAvailBytes ||
               next.memTotalBytes != this.stats.memTotalBytes ||
               next.storageAvailBytes != this.stats.storageAvailBytes ||
-              next.storageTotalBytes != this.stats.storageTotalBytes) {
+              next.storageTotalBytes != this.stats.storageTotalBytes ||
+              next.externalAvailBytes != this.stats.externalAvailBytes ||
+              next.externalTotalBytes != this.stats.externalTotalBytes ||
+              next.externalLabel != this.stats.externalLabel) {
             this.stats = next;
             statsChanged = true;
           }

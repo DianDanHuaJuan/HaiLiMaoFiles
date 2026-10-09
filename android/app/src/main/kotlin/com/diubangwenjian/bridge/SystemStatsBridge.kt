@@ -26,6 +26,14 @@ object SystemStatsBridge {
                         }
                         result.success(freeBytes(path))
                     }
+                    "getPathStats" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrBlank()) {
+                            result.error("bad_args", "path required", null)
+                            return@setMethodCallHandler
+                        }
+                        result.success(pathStats(path))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -37,6 +45,20 @@ object SystemStatsBridge {
             stat.availableBlocksLong * stat.blockSizeLong
         } catch (_: Exception) {
             -1L
+        }
+    }
+
+    /** 任意已挂载路径的总容量 / 可用（OTG、SD 等）。失败返回 0。 */
+    private fun pathStats(path: String): Map<String, Long> {
+        return try {
+            val stat = StatFs(path)
+            val block = stat.blockSizeLong
+            mapOf(
+                "total" to stat.blockCountLong * block,
+                "avail" to stat.availableBlocksLong * block,
+            )
+        } catch (_: Exception) {
+            mapOf("total" to 0L, "avail" to 0L)
         }
     }
 

@@ -397,6 +397,7 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                 listenable: serviceLocator.localBasics,
                 builder: (context, _) {
                   final stats = serviceLocator.localBasics.stats;
+                  final gap = stats.hasExternal ? 10.0 : 16.0;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Row(
@@ -414,7 +415,7 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                                 : '—/—',
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        SizedBox(width: gap),
                         Expanded(
                           child: _CompactMetric(
                             title: '存储',
@@ -427,6 +428,19 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
                                 : '—/—',
                           ),
                         ),
+                        if (stats.hasExternal) ...[
+                          SizedBox(width: gap),
+                          Expanded(
+                            child: _CompactMetric(
+                              title: '外置',
+                              progress: stats.externalUsedRatio,
+                              percentLabel:
+                                  '${(stats.externalUsedRatio * 100).round()}%',
+                              sizeLabel:
+                                  '${_formatBytes(stats.externalUsedBytes)}/${_formatBytes(stats.externalTotalBytes)}',
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   );
