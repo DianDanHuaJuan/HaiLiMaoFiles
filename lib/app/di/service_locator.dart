@@ -30,6 +30,8 @@ import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
+import '../../core/realtime/peer_runtime_store.dart';
+import '../../core/realtime/peer_status_service.dart';
 import '../../core/realtime/realtime_connection_registry.dart';
 import '../../core/realtime/realtime_hub.dart';
 import '../../core/realtime/realtime_session_service.dart';
@@ -123,6 +125,9 @@ class ServiceLocator {
   RealtimeConnectionRegistry? _realtimeRegistry;
   RealtimeHub? _realtimeHub;
   RealtimeSessionService? _realtimeSession;
+  PeerRuntimeStore? _peerRuntimeStore;
+  PeerStatusService? _peerStatusService;
+  LocalSystemStatsSource? _localSystemStatsSource;
   Future<OfferAcceptService>? _offerAcceptFuture;
   OfferAcceptService? _offerAcceptService;
   LocalBasics? _localBasics;
@@ -158,7 +163,7 @@ class ServiceLocator {
     // 地址探测放到 runDeferredStartup（首帧后），不挡 DI
     _localBasics ??= LocalBasics(
       refreshAddress: refreshLocalAddress,
-      readStats: () => LocalSystemStatsSource().read(),
+      readStats: () => localSystemStatsSource().read(),
       currentAddress: () => hostAddress,
       onAddressChanged: () {
         _discoveryService?.announceNow();
@@ -290,7 +295,7 @@ class ServiceLocator {
     hostAddressListenable.value = address;
   }
 
-  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + identity stable_id v5 + backup v6。
+  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + stable_id v5 + backup v6 + brand v7。
   Future<Database> sqlite() {
     return _sqliteFuture ??= () async {
       final appDb = AppDatabase(migrations: [
@@ -299,6 +304,7 @@ class ServiceLocator {
         ...chatMigrations,
         identity.identityStableIdMigration,
         ...backupMigrations,
+        identity.identityBrandMigration,
       ]);
       return appDb.database;
     }();
@@ -368,6 +374,28 @@ class ServiceLocator {
     return _realtimeRegistry ??= RealtimeConnectionRegistry();
   }
 
+  LocalSystemStatsSource localSystemStatsSource() {
+    return _localSystemStatsSource ??= LocalSystemStatsSource();
+  }
+
+  PeerRuntimeStore peerRuntimeStore() {
+    return _peerRuntimeStore ??= PeerRuntimeStore();
+  }
+
+  PeerStatusService peerStatusService() {
+    // 先确保 session 实例存在，再挂 status（避免循环构造）。
+    realtimeSession();
+    return _peerStatusService ??= PeerStatusService(
+      runtimeStore: peerRuntimeStore(),
+      hubRegistry: realtimeRegistry(),
+      session: () => _realtimeSession!,
+      identityService: deviceIdentityService,
+      statsSource: localSystemStatsSource(),
+      peerRepository: peerRepository,
+      onPeerStaticUpdated: refreshPairedPeers,
+    )..start();
+  }
+
   RealtimeSessionService realtimeSession() {
     final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
     final cached = _realtimeSession;
@@ -376,7 +404,17 @@ class ServiceLocator {
       _realtimeSession = RealtimeSessionService(
         peerRepository: peerRepository,
         selfFingerprint: fp,
+        onPeerConnected: (peerFp) {
+          // 避免 ?. 丢掉首帧：回调时确保 status 服务已挂上
+          peerStatusService().onPeerConnected(peerFp);
+        },
+        onPeerDisconnected: (peerFp) {
+          _peerStatusService?.onPeerDisconnected(peerFp);
+        },
       );
+      // 指纹轮换后重建 status 订阅（session 已赋值，可立刻重建）
+      _peerStatusService?.dispose();
+      _peerStatusService = null;
     }
     return _realtimeSession!;
   }
@@ -385,9 +423,12 @@ class ServiceLocator {
     return _realtimeHub ??= RealtimeHub(
       registry: realtimeRegistry(),
       onEvent: (fp, event) async {
+        await peerStatusService().handleInbound(fp, event);
         final svc = await offerAcceptService();
         await svc.handleInboundEvent(fp, event);
       },
+      onPeerConnected: (fp) => peerStatusService().onPeerConnected(fp),
+      onPeerDisconnected: (fp) => peerStatusService().onPeerDisconnected(fp),
     );
   }
 
@@ -426,6 +467,7 @@ class ServiceLocator {
       return PeerRepository(
         db: () => sqlite,
         onFingerprintSuperseded: (from, to) {
+          peerRuntimeStore().clear(from);
           peerRegistry().markUnreachable(from);
           peerApiClient().invalidate(from);
           AppLogger.log(
@@ -471,6 +513,7 @@ class ServiceLocator {
           return (
             fingerprint: i.fingerprint,
             name: i.deviceName,
+            brand: i.brand,
             model: i.model,
             stableIdHash: sid,
           );
@@ -593,7 +636,7 @@ class ServiceLocator {
 
   DashboardPayloadBuilder dashboardPayloadBuilder() =>
       _dashboardBuilder ??= DashboardPayloadBuilder(
-        readStats: () => LocalSystemStatsSource().read(),
+        readStats: () => localSystemStatsSource().read(),
         rootStore: storageRootStore(),
       );
 
@@ -725,6 +768,7 @@ class ServiceLocator {
           version: 1,
           fingerprint: (fp != null && fp != 'unavailable') ? fp : '',
           name: identity?.deviceName ?? '未知设备',
+          brand: identity?.brand ?? '',
           model: identity?.model ?? 'unknown',
           host: hostAddress,
           port: _hostPort,
@@ -813,6 +857,7 @@ class ServiceLocator {
   Future<void> revokePeer(String fingerprint) async {
     final repo = await peerRepository();
     await repo.revoke(fingerprint);
+    peerRuntimeStore().clear(fingerprint);
     await refreshPairedPeers();
     await peerRegistry().reloadPaired();
     peerRegistry().markUnreachable(fingerprint);
@@ -847,6 +892,9 @@ class ServiceLocator {
     _announceSubscription = discovery.announceStream.listen((payload) {
       registry.onAnnounce(payload);
       unawaited(_syncPairedAddress(payload));
+      if (payload.brand.trim().isNotEmpty) {
+        unawaited(_fillPairedBrandFromAnnounce(payload));
+      }
     });
     _sweepTimer?.cancel();
     _sweepTimer = Timer.periodic(presenceSweepInterval, (_) {
@@ -942,6 +990,15 @@ class ServiceLocator {
   }
 
   /// 已配对设备 announce 到达时回写 lastSeenAddress（拨号用）。
+  Future<void> _fillPairedBrandFromAnnounce(AnnouncePayload payload) async {
+    try {
+      final repo = await peerRepository();
+      final changed =
+          await repo.fillBrandIfEmpty(payload.fingerprint, payload.brand);
+      if (changed) await refreshPairedPeers();
+    } catch (_) {}
+  }
+
   Future<void> _syncPairedAddress(AnnouncePayload payload) async {
     try {
       final repo = await peerRepository();

@@ -24,6 +24,7 @@ void main() {
       await migration.up(database);
     }
     await identity.identityStableIdMigration.up(database);
+    await identity.identityBrandMigration.up(database);
     return database;
   }
 

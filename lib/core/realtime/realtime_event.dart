@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-/// 实时事件类型（P2P 互传 + 聊天）。
+/// 实时事件类型（P2P 互传 + 聊天 + peer.status）。
 enum RealtimeEventType {
   ping,
   pong,
@@ -8,6 +8,8 @@ enum RealtimeEventType {
   offer,
   accept,
   receipt,
+  peerStatus,
+  peerStatusGet,
   unknown;
 
   static RealtimeEventType fromWire(String value) {
@@ -24,6 +26,10 @@ enum RealtimeEventType {
         return RealtimeEventType.accept;
       case 'receipt':
         return RealtimeEventType.receipt;
+      case 'peer.status':
+        return RealtimeEventType.peerStatus;
+      case 'peer.status.get':
+        return RealtimeEventType.peerStatusGet;
       default:
         return RealtimeEventType.unknown;
     }
@@ -43,6 +49,10 @@ enum RealtimeEventType {
         return 'accept';
       case RealtimeEventType.receipt:
         return 'receipt';
+      case RealtimeEventType.peerStatus:
+        return 'peer.status';
+      case RealtimeEventType.peerStatusGet:
+        return 'peer.status.get';
       case RealtimeEventType.unknown:
         return 'unknown';
     }

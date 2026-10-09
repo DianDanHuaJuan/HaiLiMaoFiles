@@ -285,6 +285,7 @@ class _DeviceRowData {
     final address = online?.address ?? peer.lastSeenAddress ?? '地址未知';
     final bits = <String>[
       '已配对',
+      if (peer.brand.trim().isNotEmpty) peer.brand.trim(),
       if (peer.model.isNotEmpty) peer.model,
       address,
       if (online == null) '离线',
@@ -303,6 +304,7 @@ class _DeviceRowData {
   factory _DeviceRowData.discovered(OnlinePeer device) {
     final bits = <String>[
       '新发现',
+      if (device.brand.trim().isNotEmpty) device.brand.trim(),
       if (device.model.isNotEmpty) device.model,
       device.address,
     ];

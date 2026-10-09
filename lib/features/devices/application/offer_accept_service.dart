@@ -265,6 +265,8 @@ class OfferAcceptService {
         return;
       case RealtimeEventType.ping:
       case RealtimeEventType.pong:
+      case RealtimeEventType.peerStatus:
+      case RealtimeEventType.peerStatusGet:
       case RealtimeEventType.unknown:
         return;
     }

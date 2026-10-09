@@ -58,6 +58,13 @@ class PeerRepository implements PeerWriter {
     );
   }
 
+  /// v7：品牌（announce / enroll / WS 首帧；持久 Static）。
+  Future<void> addBrandColumn(Database database) async {
+    await database.execute(
+      "ALTER TABLE $table ADD COLUMN brand TEXT NOT NULL DEFAULT ''",
+    );
+  }
+
   /// upsert：enroll 成功后写入；若 [Peer.stableIdHash] 命中旧行则合并。
   @override
   Future<void> upsert(Peer peer) async {
@@ -69,7 +76,11 @@ class PeerRepository implements PeerWriter {
       final existing = await findByStableIdHash(sid);
       if (existing != null && existing.fingerprint != peer.fingerprint) {
         superseded = existing.fingerprint;
-        toWrite = peer.copyWith(pairedAt: existing.pairedAt);
+        toWrite = peer.copyWith(
+          pairedAt: existing.pairedAt,
+          brand: peer.brand.trim().isNotEmpty ? peer.brand : existing.brand,
+          model: peer.model.trim().isNotEmpty ? peer.model : existing.model,
+        );
         await revoke(existing.fingerprint);
         await _remapRelatedTables(
           fromFingerprint: existing.fingerprint,
@@ -84,6 +95,13 @@ class PeerRepository implements PeerWriter {
           },
         );
       }
+    }
+
+    final previous = await findByFingerprint(toWrite.fingerprint);
+    if (previous != null &&
+        toWrite.brand.trim().isEmpty &&
+        previous.brand.trim().isNotEmpty) {
+      toWrite = toWrite.copyWith(brand: previous.brand);
     }
 
     await db().insert(
@@ -133,6 +151,36 @@ class PeerRepository implements PeerWriter {
       where: 'fingerprint = ?',
       whereArgs: [fingerprint],
     );
+  }
+
+  /// 仅当库内 brand 为空时写入（announce / WS 首帧补全）。返回是否写入。
+  Future<bool> fillBrandIfEmpty(String fingerprint, String brand) async {
+    final b = brand.trim();
+    if (b.isEmpty) return false;
+    final existing = await findByFingerprint(fingerprint);
+    if (existing == null || existing.brand.trim().isNotEmpty) return false;
+    await db().update(
+      table,
+      {'brand': b},
+      where: 'fingerprint = ?',
+      whereArgs: [fingerprint],
+    );
+    return true;
+  }
+
+  /// 仅当库内 model 为空时写入。返回是否写入。
+  Future<bool> fillModelIfEmpty(String fingerprint, String model) async {
+    final m = model.trim();
+    if (m.isEmpty) return false;
+    final existing = await findByFingerprint(fingerprint);
+    if (existing == null || existing.model.trim().isNotEmpty) return false;
+    await db().update(
+      table,
+      {'model': m},
+      where: 'fingerprint = ?',
+      whereArgs: [fingerprint],
+    );
+    return true;
   }
 
   /// 更新最近地址（announce / enroll 回写）。

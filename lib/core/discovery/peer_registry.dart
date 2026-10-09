@@ -14,11 +14,13 @@ class OnlinePeer {
     required this.model,
     required this.address,
     required this.lastSeenMillis,
+    this.brand = '',
     this.nasService = false,
   });
 
   final String fingerprint;
   final String name;
+  final String brand;
   final String model;
 
   /// host:port（announce 携带；仅作拨号地址线索）。
@@ -37,6 +39,7 @@ class OnlinePeer {
       OnlinePeer(
         fingerprint: fingerprint,
         name: name,
+        brand: brand,
         model: model,
         address: address ?? this.address,
         lastSeenMillis: millis,
@@ -89,6 +92,7 @@ class PeerRegistry {
     final next = OnlinePeer(
       fingerprint: payload.fingerprint,
       name: payload.name,
+      brand: payload.brand,
       model: payload.model,
       address: address,
       lastSeenMillis: now,
@@ -98,6 +102,7 @@ class PeerRegistry {
     final meaningful = existing == null ||
         existing.address != next.address ||
         existing.name != next.name ||
+        existing.brand != next.brand ||
         existing.model != next.model ||
         existing.nasService != next.nasService;
     if (existing == null) {
@@ -125,12 +130,14 @@ class PeerRegistry {
     required String name,
     required String model,
     required String address,
+    String brand = '',
     bool? nasService,
   }) {
     final existing = _online[fingerprint];
     _online[fingerprint] = OnlinePeer(
       fingerprint: fingerprint,
       name: name,
+      brand: brand.isNotEmpty ? brand : (existing?.brand ?? ''),
       model: model,
       address: address,
       lastSeenMillis: _now(),

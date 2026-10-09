@@ -37,6 +37,7 @@ class AnnouncePayload {
     required this.model,
     required this.host,
     required this.port,
+    this.brand = '',
     this.wantReply = true,
     this.pend = false,
     this.nas = false,
@@ -45,6 +46,7 @@ class AnnouncePayload {
   final int version;
   final String fingerprint;
   final String name;
+  final String brand;
   final String model;
   final String host;
   final int port;
@@ -62,6 +64,7 @@ class AnnouncePayload {
         'v': version,
         'fp': fingerprint,
         'name': name,
+        'brand': brand,
         'model': model,
         'host': host,
         'port': port,
@@ -80,6 +83,7 @@ class AnnouncePayload {
         version: 1,
         fingerprint: json['fp'] as String,
         name: json['name'] as String,
+        brand: json['brand'] as String? ?? '',
         model: json['model'] as String,
         host: json['host'] as String,
         port: json['port'] as int,
@@ -102,6 +106,7 @@ class AnnouncePayload {
         version: version,
         fingerprint: fingerprint,
         name: name,
+        brand: brand,
         model: model,
         host: host ?? this.host,
         port: port,

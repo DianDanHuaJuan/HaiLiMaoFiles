@@ -15,17 +15,23 @@ typedef RealtimeInboundHandler = Future<void> Function(
   RealtimeEvent event,
 );
 
+typedef RealtimePeerLifecycle = void Function(String peerFingerprint);
+
 /// 被连接侧 realtime hub（挂 `/ws`，随宿主常驻）。
 class RealtimeHub {
   RealtimeHub({
     required this.registry,
     this.onEvent,
+    this.onPeerConnected,
+    this.onPeerDisconnected,
   });
 
   static const path = '/ws';
 
   final RealtimeConnectionRegistry registry;
   final RealtimeInboundHandler? onEvent;
+  final RealtimePeerLifecycle? onPeerConnected;
+  final RealtimePeerLifecycle? onPeerDisconnected;
 
   Handler get handler {
     return (Request request) async {
@@ -51,6 +57,7 @@ class RealtimeHub {
       scope: 'realtime',
       details: {'fp': peerFingerprint.substring(0, 8)},
     );
+    onPeerConnected?.call(peerFingerprint);
 
     channel.stream.listen(
       (message) async {
@@ -73,13 +80,17 @@ class RealtimeHub {
       },
       onDone: () {
         registry.remove(peerFingerprint);
+        onPeerDisconnected?.call(peerFingerprint);
         AppLogger.log(
           'ws disconnected',
           scope: 'realtime',
           details: {'fp': peerFingerprint.substring(0, 8)},
         );
       },
-      onError: (_) => registry.remove(peerFingerprint),
+      onError: (_) {
+        registry.remove(peerFingerprint);
+        onPeerDisconnected?.call(peerFingerprint);
+      },
       cancelOnError: true,
     );
   }

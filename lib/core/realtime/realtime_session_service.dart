@@ -17,6 +17,8 @@ class RealtimeSessionService {
     required this.selfFingerprint,
     RequestSigner signer = const RequestSigner(),
     this.idleTimeout = const Duration(minutes: 5),
+    this.onPeerConnected,
+    this.onPeerDisconnected,
   })  : _peerRepository = peerRepository,
         _signer = signer;
 
@@ -24,6 +26,8 @@ class RealtimeSessionService {
   final String selfFingerprint;
   final RequestSigner _signer;
   final Duration idleTimeout;
+  final void Function(String fingerprint)? onPeerConnected;
+  final void Function(String fingerprint)? onPeerDisconnected;
 
   IOWebSocketChannel? _channel;
   String? _peerFingerprint;
@@ -84,8 +88,10 @@ class RealtimeSessionService {
           }
         },
         onDone: () {
+          final fp = _peerFingerprint;
           _channel = null;
           _peerFingerprint = null;
+          if (fp != null) onPeerDisconnected?.call(fp);
         },
         onError: (e) {
           AppLogger.log('ws client error: $e', scope: 'realtime');
@@ -94,6 +100,7 @@ class RealtimeSessionService {
         cancelOnError: true,
       );
       _touchIdle();
+      onPeerConnected?.call(fingerprint);
       AppLogger.log(
         'ws client connected',
         scope: 'realtime',
@@ -120,6 +127,7 @@ class RealtimeSessionService {
   }
 
   Future<void> disconnect() async {
+    final fp = _peerFingerprint;
     _idleTimer?.cancel();
     _idleTimer = null;
     await _sub?.cancel();
@@ -129,6 +137,7 @@ class RealtimeSessionService {
     } catch (_) {}
     _channel = null;
     _peerFingerprint = null;
+    if (fp != null) onPeerDisconnected?.call(fp);
   }
 
   void _touchIdle() {

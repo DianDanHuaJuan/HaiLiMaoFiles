@@ -16,7 +16,9 @@ import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/network/local_ipv4.dart';
+import '../../../../core/network/peer_address.dart';
 import '../../../../core/pairing/pairing_payload.dart';
+import '../../../../core/realtime/peer_runtime.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../devices/presentation/pairing_scan_helper.dart';
 import '../../../devices/presentation/peer_landing.dart';
@@ -24,7 +26,7 @@ import '../../../devices/presentation/widgets/pairing_sheet.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
 import '../cubits/overview_cubit.dart';
 
-/// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 白底已连接列表。
+/// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 伙伴设备列表。
 class OverviewPage extends StatelessWidget {
   const OverviewPage({super.key});
 
@@ -57,7 +59,7 @@ class _OverviewView extends StatelessWidget {
               const SizedBox(height: 16),
               const _LocalHeroCard(),
               const SizedBox(height: 14),
-              const _ConnectedListCard(),
+              const _PartnerDevicesCard(),
             ],
           ),
         ),
@@ -1086,19 +1088,24 @@ String _formatBytes(int bytes) {
       : '${gb.toStringAsFixed(1)}GB';
 }
 
-/// 下框：白底列表；仅概览可见时订阅，标题+列表同一套快照。
-class _ConnectedListCard extends StatefulWidget {
-  const _ConnectedListCard();
+/// 伙伴设备：已配对列表；排序 已连接 → 在线 → 离线。
+enum _PartnerLinkState { connected, online, offline }
+
+class _PartnerDevicesCard extends StatefulWidget {
+  const _PartnerDevicesCard();
 
   @override
-  State<_ConnectedListCard> createState() => _ConnectedListCardState();
+  State<_PartnerDevicesCard> createState() => _PartnerDevicesCardState();
 }
 
-class _ConnectedListCardState extends State<_ConnectedListCard> {
+class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
   List<Peer> _peers = const [];
   List<OnlinePeer> _online = const [];
   StreamSubscription<List<OnlinePeer>>? _onlineSub;
   bool _listening = false;
+
+  /// 用户手动折叠/展开；未记录时：已连接默认展开，其余默认收起。
+  final Map<String, bool> _expandedOverride = {};
 
   @override
   void initState() {
@@ -1115,8 +1122,7 @@ class _ConnectedListCardState extends State<_ConnectedListCard> {
   }
 
   void _onVisibility() {
-    final visible = serviceLocator.overviewVisible.value;
-    if (visible) {
+    if (serviceLocator.overviewVisible.value) {
       _startListening();
     } else {
       _stopListening();
@@ -1127,14 +1133,10 @@ class _ConnectedListCardState extends State<_ConnectedListCard> {
     if (_listening) return;
     _listening = true;
     _peers = List.unmodifiable(serviceLocator.pairedPeers.value);
-    _online = List.unmodifiable(
-      serviceLocator.peerRegistry().onlinePaired,
-    );
+    _online = List.unmodifiable(serviceLocator.peerRegistry().onlinePaired);
     serviceLocator.pairedPeers.addListener(_onPeers);
-    _onlineSub = serviceLocator
-        .peerRegistry()
-        .onlinePairedStream
-        .listen(_onOnline);
+    _onlineSub =
+        serviceLocator.peerRegistry().onlinePairedStream.listen(_onOnline);
     if (mounted) setState(() {});
   }
 
@@ -1160,158 +1162,418 @@ class _ConnectedListCardState extends State<_ConnectedListCard> {
     });
   }
 
+  _PartnerLinkState _linkState(String fingerprint, OnlinePeer? online) {
+    final session = serviceLocator.realtimeSession();
+    final outbound =
+        session.isConnected && session.connectedPeer == fingerprint;
+    final inbound = serviceLocator.realtimeRegistry().get(fingerprint) != null;
+    if (outbound || inbound) return _PartnerLinkState.connected;
+    if (online != null) return _PartnerLinkState.online;
+    return _PartnerLinkState.offline;
+  }
+
+  bool _isExpanded(String fp, _PartnerLinkState state) {
+    return _expandedOverride[fp] ?? (state == _PartnerLinkState.connected);
+  }
+
+  void _toggleExpanded(String fp, _PartnerLinkState state) {
+    final next = !_isExpanded(fp, state);
+    setState(() {
+      _expandedOverride[fp] = next;
+    });
+    if (next && state == _PartnerLinkState.connected) {
+      unawaited(serviceLocator.peerStatusService().requestStatus(fp));
+    }
+  }
+
+  List<Peer> _sortedPeers(Map<String, OnlinePeer> onlineByFp) {
+    final list = List<Peer>.from(_peers);
+    int rank(Peer p) {
+      switch (_linkState(p.fingerprint, onlineByFp[p.fingerprint])) {
+        case _PartnerLinkState.connected:
+          return 0;
+        case _PartnerLinkState.online:
+          return 1;
+        case _PartnerLinkState.offline:
+          return 2;
+      }
+    }
+
+    list.sort((a, b) {
+      final c = rank(a).compareTo(rank(b));
+      if (c != 0) return c;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return list;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final peers = _peers;
-    final online = _online;
-    final onlineByFp = {for (final o in online) o.fingerprint: o};
+    final onlineByFp = {for (final o in _online) o.fingerprint: o};
+    final peers = _sortedPeers(onlineByFp);
     final onlineCount = peers
-        .where((p) => onlineByFp.containsKey(p.fingerprint))
+        .where(
+          (p) =>
+              _linkState(p.fingerprint, onlineByFp[p.fingerprint]) !=
+              _PartnerLinkState.offline,
+        )
         .length;
 
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+          child: Row(
+            children: [
+              Text(
+                '伙伴设备',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const Spacer(),
+              if (peers.isNotEmpty)
+                Text(
+                  '在线 $onlineCount',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        fontSize: 12,
+                        color: const Color(0xFF3D8A5A),
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+            ],
+          ),
+        ),
+        if (peers.isEmpty)
+          Container(
+            decoration: _surfaceCard,
+            child: InkWell(
+              onTap: () => context.go(RoutePaths.devices),
+              borderRadius: BorderRadius.circular(18),
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(20, 18, 20, 18),
+                child: Text(
+                  '暂无已配对设备',
+                  style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
+                ),
+              ),
+            ),
+          )
+        else
+          for (var i = 0; i < peers.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _PartnerDeviceTile(
+              peer: peers[i],
+              online: onlineByFp[peers[i].fingerprint],
+              linkState: _linkState(
+                peers[i].fingerprint,
+                onlineByFp[peers[i].fingerprint],
+              ),
+              expanded: _isExpanded(
+                peers[i].fingerprint,
+                _linkState(
+                  peers[i].fingerprint,
+                  onlineByFp[peers[i].fingerprint],
+                ),
+              ),
+              onToggle: () => _toggleExpanded(
+                peers[i].fingerprint,
+                _linkState(
+                  peers[i].fingerprint,
+                  onlineByFp[peers[i].fingerprint],
+                ),
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+}
+
+class _PartnerDeviceTile extends StatelessWidget {
+  const _PartnerDeviceTile({
+    required this.peer,
+    required this.linkState,
+    required this.expanded,
+    required this.onToggle,
+    this.online,
+  });
+
+  final Peer peer;
+  final OnlinePeer? online;
+  final _PartnerLinkState linkState;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  String get _statusLabel => switch (linkState) {
+        _PartnerLinkState.connected => '已连接',
+        _PartnerLinkState.online => '在线',
+        _PartnerLinkState.offline => '离线',
+      };
+
+  BoxDecoration get _cardDecoration {
+    switch (linkState) {
+      case _PartnerLinkState.connected:
+        return BoxDecoration(
+          color: const Color(0xFFF0F9F0),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFC5E0C8)),
+        );
+      case _PartnerLinkState.online:
+        return BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF3D8A5A), width: 1.25),
+        );
+      case _PartnerLinkState.offline:
+        return BoxDecoration(
+          color: const Color(0xFFF0EFEC),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF1A1918), width: 1),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawAddress = online?.address ?? peer.lastSeenAddress;
+    final address = PeerAddress.tryParse(rawAddress)?.host ??
+        (rawAddress?.isNotEmpty == true ? rawAddress! : '地址未知');
+    final canOpen = linkState != _PartnerLinkState.offline;
+
     return Container(
-      decoration: _surfaceCard,
+      decoration: _cardDecoration,
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
-            child: Row(
-              children: [
-                Text(
-                  '已连接设备',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-                const Spacer(),
-                if (peers.isNotEmpty)
-                  Text(
-                    '在线 $onlineCount',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          fontSize: 12,
-                          color: const Color(0xFF3D8A5A),
-                          fontWeight: FontWeight.w600,
+          InkWell(
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          peer.name.trim().isEmpty ? '未命名设备' : peer.name.trim(),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: linkState == _PartnerLinkState.offline
+                                ? const Color(0xFF6E6B64)
+                                : const Color(0xFF1A1918),
+                          ),
                         ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            _statusLabel,
+                            if (peer.brand.trim().isNotEmpty) peer.brand.trim(),
+                            if (peer.model.isNotEmpty) peer.model,
+                            address,
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: linkState == _PartnerLinkState.offline
+                                ? const Color(0xFF9E9B94)
+                                : const Color(0xFF8B867C),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
+                  if (canOpen)
+                    IconButton(
+                      tooltip: '打开',
+                      onPressed: () => unawaited(
+                        openPairedPeer(context, peer.fingerprint),
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                      color: const Color(0xFF3D8A5A),
+                    ),
+                  Icon(
+                    expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 22,
+                    color: const Color(0xFF8B867C),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
             ),
           ),
-          if (peers.isEmpty)
-            InkWell(
-              onTap: () => context.go(RoutePaths.devices),
-              child: const Padding(
-                padding: EdgeInsets.fromLTRB(20, 4, 20, 16),
-                child: Text(
-                  '暂无',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
-                ),
-              ),
-            )
-          else
-            for (var i = 0; i < peers.length; i++) ...[
-              if (i > 0)
-                const Divider(
-                  height: 1,
-                  indent: 56,
-                  color: Color(0xFFE7E3DA),
-                ),
-              _PeerListTile(
-                peer: peers[i],
-                online: onlineByFp[peers[i].fingerprint],
-              ),
-            ],
+          if (expanded) ...[
+            const Divider(height: 1, color: Color(0xFFE7E3DA)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 14),
+              child: _PartnerDetailBody(peer: peer, online: online),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-class _PeerListTile extends StatelessWidget {
-  const _PeerListTile({required this.peer, this.online});
+/// 伙伴详情：结构对齐本机信息，全部只读不可点。
+class _PartnerDetailBody extends StatelessWidget {
+  const _PartnerDetailBody({required this.peer, this.online});
 
   final Peer peer;
   final OnlinePeer? online;
 
   @override
   Widget build(BuildContext context) {
-    final isOnline = online != null;
-    final address = online?.address ?? peer.lastSeenAddress ?? '地址未知';
+    final name = peer.name.trim().isEmpty ? '—' : peer.name.trim();
+    final brand = peer.brand.trim().isNotEmpty
+        ? peer.brand.trim()
+        : (online?.brand.trim().isNotEmpty == true
+            ? online!.brand.trim()
+            : '—');
+    final model = peer.model.trim().isEmpty ? '—' : peer.model.trim();
+    final address = online?.address ?? peer.lastSeenAddress;
+    final parsed = PeerAddress.tryParse(address);
+    final ip = parsed?.host.isNotEmpty == true
+        ? parsed!.host
+        : (address != null && address.isNotEmpty ? address : '—');
+    final nasLabel = online == null
+        ? '未知'
+        : (online!.nasService ? '已开启' : '已关闭');
 
-    return InkWell(
-      onTap: () {
-        if (!isOnline) {
-          unawaited(
-            AppDialog.alert(
-              context,
-              title: '设备不在线',
-              message: '对端设备当前不在线，无法进入。请确认对方 APP 在前台且已连上同一 Wi‑Fi。',
-            ),
-          );
-          return;
-        }
-        unawaited(openPairedPeer(context, peer.fingerprint));
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _InfoDisplayRow(
+          icon: Icons.badge_outlined,
+          label: '设备名',
+          value: name,
+          valueColor: const Color(0xFF3D8A5A),
+        ),
+        const SizedBox(height: 14),
+        _InfoDisplayRow(
+          icon: Icons.business_outlined,
+          label: '品牌',
+          value: brand,
+        ),
+        const SizedBox(height: 14),
+        _InfoDisplayRow(
+          icon: Icons.phone_android_outlined,
+          label: '型号',
+          value: model,
+        ),
+        const SizedBox(height: 14),
+        _InfoDisplayRow(
+          icon: Icons.wifi_outlined,
+          label: '局域网',
+          value: ip,
+        ),
+        const SizedBox(height: 14),
+        _InfoDisplayRow(
+          icon: Icons.dns_outlined,
+          label: 'NAS服务',
+          value: nasLabel,
+        ),
+        const SizedBox(height: 14),
+        _PartnerRuntimeSection(fingerprint: peer.fingerprint),
+      ],
+    );
+  }
+}
+
+/// 动态区：仅订阅 Runtime，不拖累品牌/型号行。
+class _PartnerRuntimeSection extends StatelessWidget {
+  const _PartnerRuntimeSection({required this.fingerprint});
+
+  final String fingerprint;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<PeerRuntime?>(
+      valueListenable:
+          serviceLocator.peerRuntimeStore().listenable(fingerprint),
+      builder: (context, runtime, _) {
+        final bat = runtime?.batteryPercent;
+        final charging = runtime?.isCharging == true;
+        final batteryLabel = bat == null
+            ? '—'
+            : '${bat.clamp(0, 100)}%${charging ? ' · 充电中' : ''}';
+
+        final memTotal = runtime?.memTotalBytes ?? 0;
+        final memAvail = runtime?.memAvailBytes ?? 0;
+        final memUsed = memTotal > 0 ? (memTotal - memAvail).clamp(0, memTotal) : 0;
+        final storageTotal = runtime?.storageTotalBytes ?? 0;
+        final storageAvail = runtime?.storageAvailBytes ?? 0;
+        final storageUsed = storageTotal > 0
+            ? (storageTotal - storageAvail).clamp(0, storageTotal)
+            : 0;
+        final extPresent = runtime?.externalPresent == true;
+        final extTotal = runtime?.externalTotalBytes ?? 0;
+        final extAvail = runtime?.externalAvailBytes ?? 0;
+        final extUsed =
+            extTotal > 0 ? (extTotal - extAvail).clamp(0, extTotal) : 0;
+
+        final gap = extPresent && extTotal > 0 ? 10.0 : 16.0;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isOnline
-                    ? const Color(0xFF3D8A5A)
-                    : const Color(0xFFD0CDC6),
-              ),
+            _InfoDisplayRow(
+              icon: Icons.battery_std_outlined,
+              label: '电量',
+              value: batteryLabel,
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    peer.name,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: isOnline
-                          ? const Color(0xFF1A1918)
-                          : const Color(0xFF9E9E9E),
-                    ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _CompactMetric(
+                    title: '内存',
+                    progress: memTotal > 0 ? memUsed / memTotal : 0,
+                    percentLabel: memTotal > 0
+                        ? '${((memUsed / memTotal) * 100).round()}%'
+                        : '—',
+                    sizeLabel: memTotal > 0
+                        ? '${_formatBytes(memUsed)}/${_formatBytes(memTotal)}'
+                        : '—/—',
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    [
-                      if (peer.model.isNotEmpty) peer.model,
-                      address,
-                      if (!isOnline) '离线',
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isOnline
-                          ? const Color(0xFF8B867C)
-                          : const Color(0xFFB0ADA6),
+                ),
+                SizedBox(width: gap),
+                Expanded(
+                  child: _CompactMetric(
+                    title: '存储',
+                    progress: storageTotal > 0 ? storageUsed / storageTotal : 0,
+                    percentLabel: storageTotal > 0
+                        ? '${((storageUsed / storageTotal) * 100).round()}%'
+                        : '—',
+                    sizeLabel: storageTotal > 0
+                        ? '${_formatBytes(storageUsed)}/${_formatBytes(storageTotal)}'
+                        : '—/—',
+                  ),
+                ),
+                if (extPresent && extTotal > 0) ...[
+                  SizedBox(width: gap),
+                  Expanded(
+                    child: _CompactMetric(
+                      title: '外置',
+                      progress: extUsed / extTotal,
+                      percentLabel: '${((extUsed / extTotal) * 100).round()}%',
+                      sizeLabel:
+                          '${_formatBytes(extUsed)}/${_formatBytes(extTotal)}',
                     ),
                   ),
                 ],
-              ),
-            ),
-            Icon(
-              Icons.chevron_right,
-              size: 20,
-              color: isOnline
-                  ? const Color(0xFF8B867C)
-                  : const Color(0xFFD0CDC6),
+              ],
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 }

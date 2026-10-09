@@ -6,26 +6,35 @@ import 'package:diubangwenjian/core/identity/peer.dart';
 
 void main() {
   group('AnnouncePayload 编解码', () {
-    test('encode/decode 往返一致（含 wantReply）', () {
+    test('encode/decode 往返一致（含 wantReply / brand）', () {
       final payload = AnnouncePayload(
         version: 1,
         fingerprint: 'ab' * 32,
         name: '红米 K60',
+        brand: 'Redmi',
         model: 'K60',
         host: '192.168.1.10',
         port: 5244,
         wantReply: true,
       );
       final decoded = AnnouncePayload.decode(
-        '{"v":1,"fp":"${'ab' * 32}","name":"红米 K60","model":"K60",'
-        '"host":"192.168.1.10","port":5244,"r":1}',
+        '{"v":1,"fp":"${'ab' * 32}","name":"红米 K60","brand":"Redmi",'
+        '"model":"K60","host":"192.168.1.10","port":5244,"r":1}',
       );
       expect(decoded, isNotNull);
       expect(decoded!.fingerprint, payload.fingerprint);
       expect(decoded.name, payload.name);
+      expect(decoded.brand, 'Redmi');
       expect(decoded.host, payload.host);
       expect(decoded.port, payload.port);
       expect(decoded.wantReply, isTrue);
+    });
+
+    test('缺省 brand 兼容旧包', () {
+      final legacy = AnnouncePayload.decode(
+        '{"v":1,"fp":"x","name":"n","model":"m","host":"h","port":1}',
+      );
+      expect(legacy!.brand, '');
     });
 
     test('r=0 → 回声包不再触发回声；缺省 r 视为需要回声', () {

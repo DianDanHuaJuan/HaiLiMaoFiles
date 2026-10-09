@@ -36,6 +36,7 @@ class OverviewCubit extends Cubit<OverviewState> {
     await Future.wait([
       state.identityFuture,
       serviceLocator.localBasics.refresh(),
+      serviceLocator.peerStatusService().requestStatusFromConnectedPeers(),
     ]);
   }
 

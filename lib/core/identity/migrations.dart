@@ -29,6 +29,13 @@ const identityStableIdMigration = SchemaMigration(
   up: _addPeerStableIdHash,
 );
 
+/// peers.brand；schema v7（backup v6 之后）。
+const identityBrandMigration = SchemaMigration(
+  version: 7,
+  feature: 'identity',
+  up: _addPeerBrand,
+);
+
 Future<void> _createPeers(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.createTable(db);
@@ -42,4 +49,9 @@ Future<void> _addPeerSecret(Database db) async {
 Future<void> _addPeerStableIdHash(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.addStableIdHashColumn(db);
+}
+
+Future<void> _addPeerBrand(Database db) async {
+  final repository = PeerRepository(db: () => db);
+  await repository.addBrandColumn(db);
 }

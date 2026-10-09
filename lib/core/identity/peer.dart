@@ -6,6 +6,7 @@ class Peer {
     required this.model,
     required this.pairedAt,
     required this.secret,
+    this.brand = '',
     this.lastSeenAddress,
     this.stableIdHash,
   });
@@ -19,6 +20,9 @@ class Peer {
 
   /// 显示名（配对时带入，可改名）。
   final String name;
+
+  /// 品牌（announce / enroll / WS 首帧写入；持久化）。
+  final String brand;
 
   /// 设备型号（配对时带入）。
   final String model;
@@ -34,6 +38,8 @@ class Peer {
 
   Peer copyWith({
     String? name,
+    String? brand,
+    String? model,
     String? lastSeenAddress,
     String? secret,
     int? pairedAt,
@@ -43,7 +49,8 @@ class Peer {
       Peer(
         fingerprint: fingerprint,
         name: name ?? this.name,
-        model: model,
+        brand: brand ?? this.brand,
+        model: model ?? this.model,
         pairedAt: pairedAt ?? this.pairedAt,
         secret: secret ?? this.secret,
         lastSeenAddress: lastSeenAddress ?? this.lastSeenAddress,
@@ -54,6 +61,7 @@ class Peer {
   Map<String, Object?> toMap() => {
         'fingerprint': fingerprint,
         'name': name,
+        'brand': brand,
         'model': model,
         'paired_at': pairedAt,
         'last_seen_address': lastSeenAddress,
@@ -64,6 +72,7 @@ class Peer {
   static Peer fromMap(Map<String, Object?> map) => Peer(
         fingerprint: map['fingerprint']! as String,
         name: map['name']! as String,
+        brand: map['brand'] as String? ?? '',
         model: map['model']! as String,
         pairedAt: map['paired_at']! as int,
         secret: map['secret'] as String? ?? '',

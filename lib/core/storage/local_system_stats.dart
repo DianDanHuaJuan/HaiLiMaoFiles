@@ -13,6 +13,8 @@ class LocalSystemStats {
     this.externalTotalBytes = 0,
     this.externalAvailBytes = 0,
     this.externalLabel = '',
+    this.batteryPercent = 0,
+    this.isCharging = false,
   });
 
   final int memTotalBytes;
@@ -28,6 +30,11 @@ class LocalSystemStats {
 
   /// 外置卷显示名（系统 description）。
   final String externalLabel;
+
+  /// 电量 0–100。
+  final int batteryPercent;
+
+  final bool isCharging;
 
   bool get hasExternal => externalTotalBytes > 0;
 
@@ -54,6 +61,8 @@ class LocalSystemStats {
     memAvailBytes: 0,
     storageTotalBytes: 0,
     storageAvailBytes: 0,
+    batteryPercent: 0,
+    isCharging: false,
   );
 }
 
@@ -84,6 +93,8 @@ class LocalSystemStatsSource {
         externalTotalBytes: external.$1,
         externalAvailBytes: external.$2,
         externalLabel: external.$3,
+        batteryPercent: _asInt(raw['batteryPercent']).clamp(0, 100),
+        isCharging: raw['isCharging'] == true,
       );
     } catch (_) {
       return LocalSystemStats.empty;

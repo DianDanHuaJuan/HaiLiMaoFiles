@@ -35,6 +35,7 @@ class EnrollRequest {
     required this.fingerprint,
     required this.deviceName,
     required this.model,
+    this.brand = '',
     this.listenPort,
     this.stableIdHash,
   });
@@ -46,6 +47,7 @@ class EnrollRequest {
   final String fingerprint;
 
   final String deviceName;
+  final String brand;
   final String model;
 
   /// 发起方常驻宿主监听端口（被扫方写 lastSeenAddress 用）。
@@ -58,6 +60,7 @@ class EnrollRequest {
         'ticket': ticket,
         'fp': fingerprint,
         'name': deviceName,
+        'brand': brand,
         'model': model,
         'listenPort': listenPort,
         if (stableIdHash != null && stableIdHash!.isNotEmpty)
@@ -70,6 +73,7 @@ class EnrollRequest {
       ticket: json['ticket'] as String? ?? '',
       fingerprint: json['fp'] as String,
       deviceName: json['name'] as String,
+      brand: json['brand'] as String? ?? '',
       model: json['model'] as String,
       listenPort: (json['listenPort'] as num?)?.toInt(),
       stableIdHash: (sid != null && sid.isNotEmpty) ? sid : null,
@@ -84,11 +88,13 @@ class EnrollResponse {
     required this.deviceName,
     required this.model,
     required this.secret,
+    this.brand = '',
     this.stableIdHash,
   });
 
   final String fingerprint;
   final String deviceName;
+  final String brand;
   final String model;
 
   /// 配对时签发的 Bearer 共享密钥（hex 64 字符），仅在加密应答通道内回传。
@@ -100,6 +106,7 @@ class EnrollResponse {
   Map<String, Object?> toJson() => {
         'fp': fingerprint,
         'name': deviceName,
+        'brand': brand,
         'model': model,
         'secret': secret,
         if (stableIdHash != null && stableIdHash!.isNotEmpty)
@@ -111,6 +118,7 @@ class EnrollResponse {
     return EnrollResponse(
       fingerprint: json['fp'] as String,
       deviceName: json['name'] as String,
+      brand: json['brand'] as String? ?? '',
       model: json['model'] as String,
       secret: json['secret'] as String? ?? '',
       stableIdHash: (sid != null && sid.isNotEmpty) ? sid : null,
@@ -149,6 +157,7 @@ typedef LocalIdentityProvider = Future<
     ({
       String fingerprint,
       String name,
+      String brand,
       String model,
       String stableIdHash,
     })> Function();
@@ -395,6 +404,7 @@ class PairingHostService {
     final peer = Peer(
       fingerprint: request.fingerprint,
       name: request.deviceName,
+      brand: request.brand,
       model: request.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: secret,
@@ -410,6 +420,7 @@ class PairingHostService {
     return EnrollResponse(
       fingerprint: self.fingerprint,
       deviceName: self.name,
+      brand: self.brand,
       model: self.model,
       secret: secret,
       stableIdHash: self.stableIdHash,
@@ -438,6 +449,7 @@ class PairingClientService {
     required String deviceName,
     required String model,
     required int listenPort,
+    String brand = '',
     String? stableIdHash,
   }) async {
     final key = await _crypto.deriveKeyFromPassword(password);
@@ -447,6 +459,7 @@ class PairingClientService {
         ticket: '',
         fingerprint: fingerprint,
         deviceName: deviceName,
+        brand: brand,
         model: model,
         listenPort: listenPort,
         stableIdHash: stableIdHash,
@@ -461,6 +474,7 @@ class PairingClientService {
     required String deviceName,
     required String model,
     required int listenPort,
+    String brand = '',
     String? stableIdHash,
   }) async {
     final clientKeyPair = await _crypto.generateEphemeralKeyPair();
@@ -477,6 +491,7 @@ class PairingClientService {
         ticket: payload.ticket,
         fingerprint: fingerprint,
         deviceName: deviceName,
+        brand: brand,
         model: model,
         listenPort: listenPort,
         stableIdHash: stableIdHash,
@@ -506,6 +521,7 @@ class PairingClientService {
     final peer = Peer(
       fingerprint: response.fingerprint,
       name: response.deviceName,
+      brand: response.brand,
       model: response.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,
@@ -535,6 +551,7 @@ class PairingClientService {
     final peer = Peer(
       fingerprint: response.fingerprint,
       name: response.deviceName,
+      brand: response.brand,
       model: response.model,
       pairedAt: DateTime.now().millisecondsSinceEpoch,
       secret: response.secret,

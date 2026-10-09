@@ -31,6 +31,10 @@ class RealtimeConnectionRegistry {
 
   RealtimeConnection? get(String fingerprint) => _byPeer[fingerprint];
 
+  bool get hasConnections => _byPeer.isNotEmpty;
+
+  Iterable<String> get connectedFingerprints => _byPeer.keys;
+
   void put(RealtimeConnection connection) {
     final old = _byPeer.remove(connection.peerFingerprint);
     unawaited(old?.close() ?? Future.value());
