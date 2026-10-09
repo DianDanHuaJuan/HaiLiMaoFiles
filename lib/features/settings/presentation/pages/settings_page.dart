@@ -128,9 +128,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 10),
             SettingsEntryTile(
-              icon: Icons.password_outlined,
-              title: '配对密码',
-              subtitle: '在概览页查看与复制',
+              icon: Icons.qr_code_2_outlined,
+              title: '连接码',
+              subtitle: '在概览页右上角打开，约 3 分钟有效',
               onTap: () => context.go(RoutePaths.overview),
             ),
             const SizedBox(height: 24),

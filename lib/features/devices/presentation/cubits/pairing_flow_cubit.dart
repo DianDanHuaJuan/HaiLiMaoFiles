@@ -24,12 +24,30 @@ class PairingFlowIdle extends PairingFlowState {
 
 /// 二维码展示态（等待被扫；payload 生成完成后进入）。
 class PairingFlowQrShow extends PairingFlowState {
-  const PairingFlowQrShow(this.payload, {required this.password});
+  const PairingFlowQrShow(
+    this.payload, {
+    required this.password,
+    required this.expiresAt,
+    this.expired = false,
+  });
 
   final PairingPayload payload;
 
-  /// 本机配对密码（扫码备选，对方可手输接入）。
+  /// 本轮配对密码（扫码备选，对方可手输接入）。
   final String password;
+
+  /// 本轮过期时刻。
+  final DateTime expiresAt;
+
+  /// 已到期作废，等待用户刷新。
+  final bool expired;
+
+  PairingFlowQrShow copyWith({bool? expired}) => PairingFlowQrShow(
+        payload,
+        password: password,
+        expiresAt: expiresAt,
+        expired: expired ?? this.expired,
+      );
 }
 
 /// 执行中（相机取景 / 密码提交 / 载荷生成）。
@@ -78,7 +96,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
   /// 配对成功钩子（传入刚写入的对方 peer；UI 注入 onPairingSettled）。
   final Future<void> Function(Peer peer)? onPaired;
 
-  /// 「我的二维码」：生成本机配对载荷（被扫方）。
+  /// 「连接码」：开启展示轮次（QR + 密码，约 3 分钟）。
   Future<void> startQrShow() async {
     emit(const PairingFlowRunning(PairingMode.qrShow));
     try {
@@ -90,23 +108,50 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         return;
       }
       final host = await _hostService;
-      final payload = await host.buildQrPayload();
-      final password = await host.pairingPassword();
+      final round = await host.beginDisplayRound();
       AppLogger.log(
         'QR show ready',
         scope: 'pairing',
         details: {
-          'host': payload.host,
-          'port': payload.port,
-          'fp': _fp8(payload.fingerprint),
-          'ticket': payload.ticket.substring(0, 8),
+          'host': round.payload.host,
+          'port': round.payload.port,
+          'fp': _fp8(round.payload.fingerprint),
+          'ticket': round.payload.ticket.substring(0, 8),
+          'expiresAt': round.expiresAt.toIso8601String(),
         },
       );
-      emit(PairingFlowQrShow(payload, password: password));
+      emit(
+        PairingFlowQrShow(
+          round.payload,
+          password: round.password,
+          expiresAt: round.expiresAt,
+        ),
+      );
     } catch (error) {
       AppLogger.log('QR show failed', scope: 'pairing', error: error);
       emit(const PairingFlowFailed('二维码生成失败，请重试'));
     }
+  }
+
+  /// 展示轮次到期：服务端作废，UI 进入过期态（等用户刷新）。
+  Future<void> markDisplayExpired() async {
+    final current = state;
+    if (current is! PairingFlowQrShow || current.expired) return;
+    final host = await _hostService;
+    host.endDisplayRound();
+    emit(current.copyWith(expired: true));
+  }
+
+  /// 关闭弹窗时调用：立刻作废本轮码与密码。
+  Future<void> endDisplaySession() async {
+    final host = await _hostService;
+    host.endDisplayRound();
+  }
+
+  @override
+  Future<void> close() async {
+    await endDisplaySession();
+    return super.close();
   }
 
   /// 「扫一扫」：进入相机取景（扫码方）。

@@ -62,7 +62,7 @@ void main() {
     final port = host.boundPort!;
 
     final client = PairingClientService(peerRepository: _MemRepo());
-    final password = await pairing.pairingPassword();
+    final password = (await pairing.beginDisplayRound()).password;
     final sealed = await client.buildPasswordEnroll(
       password: password,
       fingerprint: 'aa' * 32,

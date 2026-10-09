@@ -325,7 +325,7 @@ class _PasswordPairDialogState extends State<_PasswordPairDialog> {
               onFieldSubmitted: (_) => _submit(),
               decoration: const InputDecoration(
                 labelText: '配对密码',
-                hintText: '对方概览页展示的 8 位数字',
+                hintText: '对方连接码中的 8 位数字',
                 prefixIcon: Icon(Icons.lock_outline_rounded),
               ),
               validator: (value) {

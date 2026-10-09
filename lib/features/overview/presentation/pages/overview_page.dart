@@ -552,7 +552,8 @@ class _NasServiceChip extends StatelessWidget {
     final cubit = serviceLocator.nasControlCubit();
     return AppSheet.show<void>(
       context: context,
-      heightFactor: 0.42,
+      // 单开关档；后续加选项时再同步加高。
+      heightFactor: 0.26,
       builder: (sheetContext) {
         return BlocProvider.value(
           value: cubit,
@@ -560,55 +561,52 @@ class _NasServiceChip extends StatelessWidget {
             builder: (context, state) {
               return AppSheetBody(
                 title: 'NAS 服务',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Material(
-                      color: const Color(0xFFF5F4F1),
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.dns_outlined,
-                              size: 22,
-                              color: Color(0xFF3D8A5A),
-                            ),
-                            const SizedBox(width: 12),
-                            const Expanded(
-                              child: Text(
-                                'NAS服务',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1A1918),
-                                ),
+                // 顶对齐，避免 Expanded 把选项行纵向撑满。
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Material(
+                    color: const Color(0xFFF5F4F1),
+                    borderRadius: BorderRadius.circular(14),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.dns_outlined,
+                            size: 22,
+                            color: Color(0xFF3D8A5A),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'NAS服务',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF1A1918),
                               ),
                             ),
-                            Text(
-                              state.enabled ? '开启' : '关闭',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                color: Color(0xFF8B867C),
-                              ),
+                          ),
+                          Text(
+                            state.enabled ? '开启' : '关闭',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Color(0xFF8B867C),
                             ),
-                            const SizedBox(width: 8),
-                            Switch.adaptive(
-                              value: state.enabled,
-                              onChanged: (value) =>
-                                  _setEnabled(context, cubit, value),
-                            ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 8),
+                          Switch.adaptive(
+                            value: state.enabled,
+                            onChanged: (value) =>
+                                _setEnabled(context, cubit, value),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const _NasPasswordRow(),
-                  ],
+                  ),
                 ),
               );
             },
@@ -630,76 +628,6 @@ class _NasServiceChip extends StatelessWidget {
             onTap: () => _showNasDetailSheet(context),
           );
         },
-      ),
-    );
-  }
-}
-
-class _NasPasswordRow extends StatefulWidget {
-  const _NasPasswordRow();
-
-  @override
-  State<_NasPasswordRow> createState() => _NasPasswordRowState();
-}
-
-class _NasPasswordRowState extends State<_NasPasswordRow> {
-  String _password = '····';
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final host = await serviceLocator.pairingHostService();
-    final pwd = await host.pairingPassword();
-    if (mounted) setState(() => _password = pwd);
-  }
-
-  Future<void> _regenerate() async {
-    final ok = await AppDialog.confirm(
-      context,
-      title: '重新生成配对密码？',
-      message: '旧密码立即失效，需用新密码完成未完成的配对。',
-      okLabel: '重新生成',
-    );
-    if (!ok) return;
-    final host = await serviceLocator.pairingHostService();
-    final pwd = await host.regeneratePairingPassword();
-    if (mounted) setState(() => _password = pwd);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFF5F4F1),
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-        child: Row(
-          children: [
-            const Icon(Icons.key_outlined, size: 22, color: Color(0xFF3D8A5A)),
-            const SizedBox(width: 12),
-            const Text('配对密码', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                _password,
-                textAlign: TextAlign.end,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: '刷新',
-              onPressed: _regenerate,
-              icon: const Icon(Icons.refresh, size: 20),
-            ),
-          ],
-        ),
       ),
     );
   }

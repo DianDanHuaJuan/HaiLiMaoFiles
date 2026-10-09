@@ -124,7 +124,7 @@ void main() {
   });
 
   group('密码配对服务', () {
-    test('生成/校验/重生成', () async {
+    test('展示轮次：begin/verify/end', () async {
       SharedPreferences.setMockInitialValues({});
       final service = PairPasswordService(
         keyValueStore: KeyValueStore(
@@ -132,12 +132,18 @@ void main() {
         ),
       );
 
-      final pwd = await service.password();
+      final pwd = service.beginRound();
       expect(pwd, hasLength(8));
+      expect(RegExp(r'^\d{8}$').hasMatch(pwd), isTrue);
+      expect(service.hasActiveRound, isTrue);
 
       expect(await service.verify(pwd), isTrue);
-      expect(await service.verify('wrongpwd'), isFalse);
+      expect(await service.verify('00000000'), isFalse);
       expect(await service.verify(pwd), isTrue);
+
+      service.endRound();
+      expect(service.hasActiveRound, isFalse);
+      expect(await service.verify(pwd), isFalse);
     });
 
     test('限速：连错 5 次锁 60s，正确密码也拒绝', () async {
@@ -147,7 +153,7 @@ void main() {
           sharedPreferences: await SharedPreferences.getInstance(),
         ),
       );
-      final pwd = await service.password();
+      final pwd = service.beginRound();
 
       for (var i = 0; i < 5; i++) {
         await service.verify('wrong-$i');
@@ -166,6 +172,14 @@ void main() {
       expect(registry.consume(ticket), isTrue);
       expect(registry.consume(ticket), isFalse);
       expect(registry.peekPrivateKey(ticket), isNull);
+    });
+
+    test('revoke 后不可再 peek/consume', () {
+      final registry = PairingTicketRegistry();
+      final ticket = registry.issue(privateKeyBytes: List.filled(32, 2));
+      registry.revoke(ticket);
+      expect(registry.peekPrivateKey(ticket), isNull);
+      expect(registry.consume(ticket), isFalse);
     });
   });
 
@@ -195,7 +209,8 @@ void main() {
 
       final client = PairingClientService(peerRepository: clientRepo);
 
-      final password = await host.pairingPassword();
+      final round = await host.beginDisplayRound();
+      final password = round.password;
       final sealed = await client.buildPasswordEnroll(
         password: password,
         fingerprint: '22' * 32,
@@ -249,7 +264,7 @@ void main() {
 
       // 手工构造无 listenPort 的密封包
       final crypto = PairingCrypto();
-      final password = await host.pairingPassword();
+      final password = (await host.beginDisplayRound()).password;
       final key = await crypto.deriveKeyFromPassword(password);
       final sealed = await crypto.seal(
         key: key,

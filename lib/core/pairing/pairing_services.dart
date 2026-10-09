@@ -15,6 +15,19 @@ abstract class PeerWriter {
   Future<void> upsert(Peer peer);
 }
 
+/// 连接码展示轮次（二维码 + 配对密码，同寿同期）。
+class PairingDisplayRound {
+  const PairingDisplayRound({
+    required this.payload,
+    required this.password,
+    required this.expiresAt,
+  });
+
+  final PairingPayload payload;
+  final String password;
+  final DateTime expiresAt;
+}
+
 /// enroll 请求体（两条引导路径共用，加密后传输）。
 class EnrollRequest {
   const EnrollRequest({
@@ -176,6 +189,32 @@ class PairingHostService {
   final PairPasswordService _passwordService;
   final PairingCrypto _crypto;
 
+  /// 当前连接码展示轮次绑定的 ticket（关窗/过期时撤销）。
+  String? _activeDisplayTicket;
+
+  /// 打开连接码：开启一轮（密码 + QR ticket），约 3 分钟；覆盖上一轮。
+  Future<PairingDisplayRound> beginDisplayRound() async {
+    endDisplayRound();
+    final password = _passwordService.beginRound();
+    final payload = await buildQrPayload();
+    _activeDisplayTicket = payload.ticket;
+    return PairingDisplayRound(
+      payload: payload,
+      password: password,
+      expiresAt: _passwordService.roundExpiresAt!,
+    );
+  }
+
+  /// 结束展示轮次（关窗 / 过期 / 刷新前）：密码与 ticket 立刻作废。
+  void endDisplayRound() {
+    final ticket = _activeDisplayTicket;
+    if (ticket != null) {
+      _ticketRegistry.revoke(ticket);
+      _activeDisplayTicket = null;
+    }
+    _passwordService.endRound();
+  }
+
   /// 生成二维码载荷（展示给对方扫；含 X25519 临时公钥）。
   Future<PairingPayload> buildQrPayload() async {
     final self = await identity();
@@ -197,13 +236,7 @@ class PairingHostService {
     );
   }
 
-  /// 当前配对密码（概览展示）。
-  Future<String> pairingPassword() => _passwordService.password();
-
-  /// 重新生成配对密码（概览 / NAS 下拉即时生效）。
-  Future<String> regeneratePairingPassword() => _passwordService.regenerate();
-
-  /// 密码校验（pair_password_endpoint 用，含限速）。
+  /// 密码校验（pair_password_endpoint 用，含限速；须有活跃展示轮次）。
   Future<bool> verifyPassword(String candidate) =>
       _passwordService.verify(candidate);
 
@@ -287,8 +320,15 @@ class PairingHostService {
     String? remoteIp,
   }) async {
     final sw = Stopwatch()..start();
-    final key =
-        await _passwordService.deriveKey(await _passwordService.password());
+    final roundPassword = _passwordService.currentPassword;
+    if (roundPassword == null) {
+      AppLogger.log(
+        'password enroll reject: no active display round',
+        scope: 'pairing',
+      );
+      return null;
+    }
+    final key = await _passwordService.deriveKey(roundPassword);
     AppLogger.log(
       'password enroll key ready',
       scope: 'pairing',

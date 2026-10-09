@@ -66,7 +66,7 @@ void main() {
         return host.handlePasswordEnroll(sealed: sealed);
       };
 
-      final password = await host.pairingPassword();
+      final password = (await host.beginDisplayRound()).password;
       await cubit.submitPassword(
         password: password,
         host: '192.168.1.10',
@@ -101,7 +101,8 @@ void main() {
       cubit.startScan();
       expect((cubit.state as PairingFlowRunning).mode, PairingMode.scan);
 
-      final payload = await host.buildQrPayload();
+      final round = await host.beginDisplayRound();
+      final payload = round.payload;
       transport.responder = (path, sealed, expectedFingerprint, extra) async {
         expect(path, PairingEndpoint.path);
         expect(expectedFingerprint, payload.fingerprint);

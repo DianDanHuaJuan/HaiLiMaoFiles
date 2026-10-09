@@ -6,32 +6,25 @@ import '../../../../core/identity/device_identity_service.dart';
 class OverviewState {
   const OverviewState({
     required this.identityFuture,
-    required this.pairingPasswordFuture,
   });
 
   final Future<DeviceIdentity> identityFuture;
-  final Future<String> pairingPasswordFuture;
 
   OverviewState copyWith({
     Future<DeviceIdentity>? identityFuture,
-    Future<String>? pairingPasswordFuture,
   }) =>
       OverviewState(
         identityFuture: identityFuture ?? this.identityFuture,
-        pairingPasswordFuture:
-            pairingPasswordFuture ?? this.pairingPasswordFuture,
       );
 }
 
-/// 概览页身份 / 配对密码编排（doc/01 §七 期 D）。
+/// 概览页身份编排（doc/01 §七 期 D）。
+/// 配对密码仅在连接码展示轮次中签发，不再由概览预拉。
 class OverviewCubit extends Cubit<OverviewState> {
   OverviewCubit() : super(_initial());
 
   static OverviewState _initial() => OverviewState(
         identityFuture: serviceLocator.deviceIdentityService.identity,
-        pairingPasswordFuture: serviceLocator.pairingHostService().then(
-              (h) => h.pairingPassword(),
-            ),
       );
 
   void reloadFutures() {
@@ -42,7 +35,6 @@ class OverviewCubit extends Cubit<OverviewState> {
     reloadFutures();
     await Future.wait([
       state.identityFuture,
-      state.pairingPasswordFuture,
       serviceLocator.localBasics.refresh(),
     ]);
   }

@@ -5,10 +5,13 @@ import 'qr_crypto.dart';
 
 /// 密码配对服务（决策 #15：与扫码引导等效的对等信任）。
 ///
-/// 服务侧：密码生成/存储/校验 + 失败限速（连错 5 次锁 60s）。
-/// 客户侧：密码派生密钥（供 enroll 载荷加密，走 [PairingCrypto.deriveKeyFromPassword]）。
+/// 密码为**展示轮次**凭证：打开连接码时 [beginRound]，关窗/过期 [endRound]。
+/// 不再持久化为长期密码。失败限速：连错 [maxFailures] 次锁 [lockout]。
 class PairPasswordService {
-  static const _kPassword = 'pairing.password';
+  static const _kLegacyPassword = 'pairing.password';
+
+  /// 展示轮次默认有效期（与二维码 ticket 对齐）。
+  static const roundValidity = Duration(minutes: 3);
 
   /// 限速：连续失败 [maxFailures] 次锁定 [lockout]。
   static const maxFailures = 5;
@@ -23,30 +26,51 @@ class PairPasswordService {
   int _failures = 0;
   DateTime? _lockedUntil;
 
-  /// 当前配对密码（未设置则生成并持久化 8 位数字密码）。
-  Future<String> password() async {
-    final stored = keyValueStore.getString(_kPassword);
-    if (stored != null) return stored;
-    final generated = _crypto.generatePassword();
-    await keyValueStore.setString(_kPassword, generated);
-    return generated;
-  }
+  String? _roundPassword;
+  DateTime? _roundExpiresAt;
 
-  /// 重新生成密码（概览「重新生成」按钮）。已锁定的失败计数同步清零。
-  Future<String> regenerate() async {
-    final generated = _crypto.generatePassword();
-    await keyValueStore.setString(_kPassword, generated);
+  /// 开启一轮展示密码；覆盖上一轮。返回新密码。
+  String beginRound({Duration validity = roundValidity}) {
+    // 清除旧版长期密码，避免误用。
+    unawaited(keyValueStore.remove(_kLegacyPassword));
+    _roundPassword = _crypto.generatePassword();
+    _roundExpiresAt = DateTime.now().add(validity);
     _resetFailures();
     _clearKeyCache();
-    return generated;
+    return _roundPassword!;
   }
 
-  /// 服务侧校验：限速窗口内直接拒绝；命中清零计数，未命中累加并可能上锁。
-  /// 返回 true=密码正确。
+  /// 结束当前轮次（关窗 / 过期 / 刷新前）。
+  void endRound() {
+    _roundPassword = null;
+    _roundExpiresAt = null;
+    _clearKeyCache();
+  }
+
+  /// 当前轮次是否仍有效。
+  bool get hasActiveRound {
+    final exp = _roundExpiresAt;
+    final pwd = _roundPassword;
+    if (pwd == null || exp == null) return false;
+    if (!DateTime.now().isBefore(exp)) {
+      endRound();
+      return false;
+    }
+    return true;
+  }
+
+  /// 当前轮次密码；无效时为 null。
+  String? get currentPassword => hasActiveRound ? _roundPassword : null;
+
+  /// 当前轮次过期时刻。
+  DateTime? get roundExpiresAt => hasActiveRound ? _roundExpiresAt : null;
+
+  /// 服务侧校验：无活跃轮次或锁定中直接拒绝。
   Future<bool> verify(String candidate) async {
     if (isLocked) return false;
+    if (!hasActiveRound) return false;
 
-    final expected = await password();
+    final expected = _roundPassword!;
     if (candidate == expected) {
       _resetFailures();
       return true;
@@ -64,7 +88,7 @@ class PairPasswordService {
     final until = _lockedUntil;
     if (until == null) return false;
     if (DateTime.now().isAfter(until)) {
-      _lockedUntil = null; // 窗口已过，解除
+      _lockedUntil = null;
       return false;
     }
     return true;
@@ -104,8 +128,8 @@ class PairPasswordService {
 
 /// 一次性票据 + X25519 会话私钥（配对会话防重放）。
 class PairingTicketRegistry {
-  /// 票据有效期（签发后未使用即作废）。
-  static const validity = Duration(minutes: 10);
+  /// 票据有效期（与连接码展示轮次对齐）。
+  static const validity = Duration(minutes: 3);
 
   final PairingCrypto _crypto;
   final Map<String, _TicketSession> _issued = {};
@@ -124,7 +148,7 @@ class PairingTicketRegistry {
     return ticket;
   }
 
-  /// 读取会话私钥（不消费；解密前用）。
+  /// 主动会话私钥（不消费；解密前用）。
   List<int>? peekPrivateKey(String ticket) {
     _sweepExpired();
     return _issued[ticket]?.privateKeyBytes;
@@ -135,6 +159,11 @@ class PairingTicketRegistry {
     _sweepExpired();
     final session = _issued.remove(ticket);
     return session != null;
+  }
+
+  /// 主动展示轮次票据（关窗 / 过期 / 刷新）。
+  void revoke(String ticket) {
+    _issued.remove(ticket);
   }
 
   void _sweepExpired() {
