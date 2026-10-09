@@ -23,7 +23,7 @@ class PairPasswordService {
   int _failures = 0;
   DateTime? _lockedUntil;
 
-  /// 当前配对密码（未设置则生成并持久化 8 位强密码）。
+  /// 当前配对密码（未设置则生成并持久化 8 位数字密码）。
   Future<String> password() async {
     final stored = keyValueStore.getString(_kPassword);
     if (stored != null) return stored;

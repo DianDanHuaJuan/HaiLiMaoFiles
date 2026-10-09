@@ -183,6 +183,7 @@ class PairingHostService {
     final publicKey = await _crypto.publicKeyBytes(keyPair);
     final privateKey = await keyPair.extractPrivateKeyBytes();
     final ticket = _ticketRegistry.issue(privateKeyBytes: privateKey);
+    // name/model/sid 不进二维码（瘦身 A）；enroll 回包再交换。
     return PairingPayload(
       version: PairingPayload.supportedVersion,
       host: localAddress(),
@@ -191,8 +192,8 @@ class PairingHostService {
       model: self.model,
       fingerprint: self.fingerprint,
       ticket: ticket,
-      serverPublicKey: base64Url.encode(publicKey),
-      stableIdHash: self.stableIdHash,
+      serverPublicKey: base64Url.encode(publicKey).replaceAll('=', ''),
+      stableIdHash: null,
     );
   }
 

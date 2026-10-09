@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:diubangwenjian/core/identity/stable_device_id.dart';
@@ -52,7 +54,7 @@ void main() {
   });
 
   group('PairingPayload sid', () {
-    test('encode/decode 含 sid', () {
+    test('新码不编码 sid；旧码仍可解析 sid', () {
       final payload = PairingPayload(
         version: 4,
         host: '1.2.3.4',
@@ -60,12 +62,20 @@ void main() {
         deviceName: 'N',
         model: 'M',
         fingerprint: 'ab' * 32,
-        ticket: 't',
+        ticket: 'ticket1',
         serverPublicKey: 'dGVzdA',
         stableIdHash: 'sid-qr',
       );
       final decoded = PairingPayload.decode(payload.encode());
-      expect(decoded!.stableIdHash, 'sid-qr');
+      expect(decoded!.stableIdHash, isNull);
+
+      final legacyJson =
+          '{"v":4,"host":"1.2.3.4","port":5244,"name":"N","model":"M",'
+          '"fp":"${'ab' * 32}","ticket":"ticket1","pk":"dGVzdA","sid":"sid-qr"}';
+      final legacy = PairingPayload.decode(
+        'NASPAIR4:${base64Url.encode(utf8.encode(legacyJson))}',
+      );
+      expect(legacy!.stableIdHash, 'sid-qr');
     });
   });
 }

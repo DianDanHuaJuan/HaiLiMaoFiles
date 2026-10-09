@@ -815,6 +815,7 @@ class _OverviewPairingSheetBodyState extends State<_OverviewPairingSheetBody> {
                             data: payload.encode(),
                             size: 168,
                             backgroundColor: const Color(0xFFF5F4F1),
+                            errorCorrectionLevel: QrErrorCorrectLevel.M,
                           ),
                         ),
                         const SizedBox(height: 10),

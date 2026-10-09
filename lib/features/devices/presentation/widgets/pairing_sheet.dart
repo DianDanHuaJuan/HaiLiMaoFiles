@@ -240,6 +240,7 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
               data: payload.encode(),
               size: side,
               backgroundColor: Colors.white,
+              errorCorrectionLevel: QrErrorCorrectLevel.M,
             ),
           );
         },
@@ -301,9 +302,10 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
           TextField(
             controller: _passwordController,
             autofocus: true,
+            keyboardType: TextInputType.number,
             decoration: const InputDecoration(
               labelText: '配对密码',
-              hintText: '对方概览页「配对密码」',
+              hintText: '对方概览页展示的 8 位数字',
               border: OutlineInputBorder(),
             ),
           ),

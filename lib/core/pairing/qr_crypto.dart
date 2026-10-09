@@ -24,14 +24,10 @@ class PairingCrypto {
   Future<SimpleKeyPair> keyPairFromPrivateBytes(List<int> privateKeyBytes) =>
       X25519().newKeyPairFromSeed(privateKeyBytes);
 
-  /// 生成 8 位配对密码（概览展示，决策 #15）：去易混淆字符。
+  /// 生成 8 位纯数字配对密码（局域网场景，便于口述/手输）。
   String generatePassword() {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
     final random = Random.secure();
-    return List.generate(
-      8,
-      (_) => alphabet[random.nextInt(alphabet.length)],
-    ).join();
+    return List.generate(8, (_) => random.nextInt(10).toString()).join();
   }
 
   /// X25519 协商 + HKDF 派生共享密钥。
@@ -120,12 +116,10 @@ class PairingCrypto {
     }
   }
 
-  /// 一次性票据：随机 16 字节 hex。
+  /// 一次性票据：随机 16 字节 → base64url（无填充，约 22 字符，短于旧 hex）。
   String generateTicket() {
     final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return base64Url.encode(bytes).replaceAll('=', '');
   }
 }

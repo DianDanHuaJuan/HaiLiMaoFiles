@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,7 +12,7 @@ import 'package:diubangwenjian/core/pairing/qr_crypto.dart';
 
 void main() {
   group('NASPAIR4 载荷', () {
-    test('encode/decode 往返一致（含 X25519 公钥）', () {
+    test('encode/decode 往返一致（瘦身：裸 JSON + fp base64url）', () {
       final payload = PairingPayload(
         version: 4,
         host: '192.168.1.10',
@@ -20,9 +22,15 @@ void main() {
         fingerprint: 'ab' * 32,
         ticket: 'c0ffee',
         serverPublicKey: 'dGVzdA', // base64url "test"
+        stableIdHash: 'should-not-appear',
       );
       final encoded = payload.encode();
       expect(encoded, startsWith('NASPAIR4:'));
+      expect(encoded.contains('base64'), isFalse);
+      expect(encoded.contains('"name"'), isFalse);
+      expect(encoded.contains('"model"'), isFalse);
+      expect(encoded.contains('sid'), isFalse);
+      expect(encoded.contains('"t"'), isTrue);
 
       final decoded = PairingPayload.decode(encoded);
       expect(decoded, isNotNull);
@@ -30,6 +38,31 @@ void main() {
       expect(decoded.fingerprint, 'ab' * 32);
       expect(decoded.ticket, 'c0ffee');
       expect(decoded.serverPublicKey, 'dGVzdA');
+      expect(decoded.deviceName, isEmpty);
+      expect(decoded.model, isEmpty);
+      expect(decoded.stableIdHash, isNull);
+    });
+
+    test('兼容旧版 base64url(json) 含 name/model/sid', () {
+      final legacyJson = jsonEncode({
+        'v': 4,
+        'host': '10.0.0.1',
+        'port': 5244,
+        'name': '旧机',
+        'model': 'M1',
+        'fp': 'cd' * 32,
+        'ticket': 'legacyTicket',
+        'pk': 'dGVzdA',
+        'sid': 'sid-legacy',
+      });
+      final encoded =
+          'NASPAIR4:${base64Url.encode(utf8.encode(legacyJson))}';
+      final decoded = PairingPayload.decode(encoded);
+      expect(decoded, isNotNull);
+      expect(decoded!.host, '10.0.0.1');
+      expect(decoded.deviceName, '旧机');
+      expect(decoded.stableIdHash, 'sid-legacy');
+      expect(decoded.fingerprint, 'cd' * 32);
     });
 
     test('缺公钥/版本不符/格式错误返回 null', () {
