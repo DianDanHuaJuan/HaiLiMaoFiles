@@ -132,6 +132,7 @@ void main() {
       shareWriter: writer,
       session: _NoopSession(),
       hubRegistry: RealtimeConnectionRegistry(),
+      ensurePeerWs: (_) async => false,
     );
   });
 

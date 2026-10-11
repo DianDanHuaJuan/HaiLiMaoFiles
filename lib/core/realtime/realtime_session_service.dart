@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/io.dart';
 
 import '../auth/request_signer.dart';
@@ -28,6 +29,9 @@ class RealtimeSessionService {
   final Duration idleTimeout;
   final void Function(String fingerprint)? onPeerConnected;
   final void Function(String fingerprint)? onPeerDisconnected;
+
+  /// 出站连上/断开修订计数；概览等 UI 订阅后重算「已连接」。
+  final ValueNotifier<int> changes = ValueNotifier(0);
 
   IOWebSocketChannel? _channel;
   String? _peerFingerprint;
@@ -91,7 +95,10 @@ class RealtimeSessionService {
           final fp = _peerFingerprint;
           _channel = null;
           _peerFingerprint = null;
-          if (fp != null) onPeerDisconnected?.call(fp);
+          if (fp != null) {
+            _bump();
+            onPeerDisconnected?.call(fp);
+          }
         },
         onError: (e) {
           AppLogger.log('ws client error: $e', scope: 'realtime');
@@ -100,6 +107,7 @@ class RealtimeSessionService {
         cancelOnError: true,
       );
       _touchIdle();
+      _bump();
       onPeerConnected?.call(fingerprint);
       AppLogger.log(
         'ws client connected',
@@ -137,7 +145,10 @@ class RealtimeSessionService {
     } catch (_) {}
     _channel = null;
     _peerFingerprint = null;
-    if (fp != null) onPeerDisconnected?.call(fp);
+    if (fp != null) {
+      _bump();
+      onPeerDisconnected?.call(fp);
+    }
   }
 
   void _touchIdle() {
@@ -147,8 +158,13 @@ class RealtimeSessionService {
     });
   }
 
+  void _bump() {
+    changes.value = changes.value + 1;
+  }
+
   Future<void> dispose() async {
     await disconnect();
     await _inbound.close();
+    changes.dispose();
   }
 }

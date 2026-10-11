@@ -1,0 +1,74 @@
+import '../common/app_logger.dart';
+import 'realtime_session_service.dart';
+
+/// 对端业务会话门面：聊天 / NAS 文件页共用一条出站 WS。
+///
+/// - [enter]：进入某 peer 的 chat/files（换 peer 会先断旧连）
+/// - [leaveToDevicesList]：回到设备列表时由导航入口显式调用
+/// - 切概览/设置 Tab **不断开**
+///
+/// 不要在启动时监听 GoRouter.state（空 matches 会 Bad state: No element）。
+/// 回列表必须走显式 leave（见 docs/architecture_notes.md）。
+class PeerWsSession {
+  PeerWsSession({
+    required RealtimeSessionService Function() session,
+    required Future<void> Function() ensureHostRunning,
+  })  : _session = session,
+        _ensureHostRunning = ensureHostRunning;
+
+  final RealtimeSessionService Function() _session;
+  final Future<void> Function() _ensureHostRunning;
+
+  String? _activePeerFp;
+
+  String? get activePeerFingerprint => _activePeerFp;
+
+  /// 进入对端会话；同 peer 续连，其它 peer 先断再连。
+  Future<bool> enter(String peerFingerprint) async {
+    final fp = peerFingerprint.trim();
+    if (fp.isEmpty) return false;
+
+    await _ensureHostRunning();
+    final session = _session();
+
+    if (_activePeerFp == fp &&
+        session.isConnected &&
+        session.connectedPeer == fp) {
+      return session.connect(fp);
+    }
+
+    if (_activePeerFp != null &&
+        _activePeerFp != fp &&
+        session.isConnected) {
+      AppLogger.log(
+        'peer ws switch',
+        scope: 'realtime',
+        details: {
+          'from': _short(fp: _activePeerFp!),
+          'to': _short(fp: fp),
+        },
+      );
+      await session.disconnect();
+    }
+
+    _activePeerFp = fp;
+    final ok = await session.connect(fp);
+    if (!ok && _activePeerFp == fp) {
+      _activePeerFp = null;
+    }
+    return ok;
+  }
+
+  /// 用户退回设备列表：结束当前对端会话。
+  Future<void> leaveToDevicesList() async {
+    final session = _session();
+    final had = _activePeerFp != null || session.isConnected;
+    _activePeerFp = null;
+    if (!had) return;
+    AppLogger.log('peer ws leave devices list', scope: 'realtime');
+    await session.disconnect();
+  }
+
+  String _short({required String fp}) =>
+      fp.length >= 8 ? fp.substring(0, 8) : fp;
+}

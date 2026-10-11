@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../common/app_logger.dart';
@@ -29,6 +30,9 @@ class RealtimeConnection {
 class RealtimeConnectionRegistry {
   final Map<String, RealtimeConnection> _byPeer = {};
 
+  /// 入站连上/断开修订计数；概览等 UI 订阅后重算「已连接」。
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
   RealtimeConnection? get(String fingerprint) => _byPeer[fingerprint];
 
   bool get hasConnections => _byPeer.isNotEmpty;
@@ -39,10 +43,12 @@ class RealtimeConnectionRegistry {
     final old = _byPeer.remove(connection.peerFingerprint);
     unawaited(old?.close() ?? Future.value());
     _byPeer[connection.peerFingerprint] = connection;
+    _bump();
   }
 
   void remove(String fingerprint) {
-    _byPeer.remove(fingerprint);
+    if (_byPeer.remove(fingerprint) == null) return;
+    _bump();
   }
 
   bool sendTo(String fingerprint, RealtimeEvent event) {
@@ -59,9 +65,15 @@ class RealtimeConnectionRegistry {
 
   Future<void> closeAll() async {
     final list = _byPeer.values.toList();
+    if (list.isEmpty) return;
     _byPeer.clear();
     for (final c in list) {
       await c.close();
     }
+    _bump();
+  }
+
+  void _bump() {
+    changes.value = changes.value + 1;
   }
 }

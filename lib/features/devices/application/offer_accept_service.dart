@@ -32,6 +32,7 @@ class OfferAcceptService {
     required ShareWriter shareWriter,
     required RealtimeSessionService session,
     required RealtimeConnectionRegistry hubRegistry,
+    required Future<bool> Function(String peerFingerprint) ensurePeerWs,
     MediaScanner? mediaScanner,
     Sha256StreamCalculator sha256 = const Sha256StreamCalculator(),
     Future<void> Function()? onOutboxChanged,
@@ -41,6 +42,7 @@ class OfferAcceptService {
         _writer = shareWriter,
         _session = session,
         _hub = hubRegistry,
+        _ensurePeerWs = ensurePeerWs,
         _scanner = mediaScanner ?? MediaScanner(),
         _sha256 = sha256,
         _onOutboxChanged = onOutboxChanged;
@@ -51,6 +53,7 @@ class OfferAcceptService {
   final ShareWriter _writer;
   final RealtimeSessionService _session;
   final RealtimeConnectionRegistry _hub;
+  final Future<bool> Function(String peerFingerprint) _ensurePeerWs;
   final MediaScanner _scanner;
   final Sha256StreamCalculator _sha256;
   final Future<void> Function()? _onOutboxChanged;
@@ -120,7 +123,7 @@ class OfferAcceptService {
       // 优先：本机 hub 上已有对端连入；其次主动拨号推送。
       final pushed = _hub.sendTo(peerFingerprint, event);
       if (!pushed) {
-        final ok = await _session.connect(peerFingerprint);
+        final ok = await _ensurePeerWs(peerFingerprint);
         if (ok) await _session.send(event);
       }
     }
@@ -155,7 +158,7 @@ class OfferAcceptService {
     );
     final pushed = _hub.sendTo(peerFingerprint, event);
     if (!pushed) {
-      final ok = await _session.connect(peerFingerprint);
+      final ok = await _ensurePeerWs(peerFingerprint);
       if (ok) await _session.send(event);
     }
     // HTTP 兜底：对端未在线 WS 时仍落对方库
@@ -345,7 +348,7 @@ class OfferAcceptService {
     );
     _hub.sendTo(task.peerFingerprint, acceptEvt);
     unawaited(() async {
-      final ok = await _session.connect(task.peerFingerprint);
+      final ok = await _ensurePeerWs(task.peerFingerprint);
       if (ok) await _session.send(acceptEvt);
     }());
 
@@ -439,7 +442,7 @@ class OfferAcceptService {
         },
       );
       _hub.sendTo(task.peerFingerprint, receipt);
-      await _session.connect(task.peerFingerprint);
+      await _ensurePeerWs(task.peerFingerprint);
       await _session.send(receipt);
       await _api.post(
         task.peerFingerprint,

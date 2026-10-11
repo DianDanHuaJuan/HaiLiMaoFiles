@@ -556,20 +556,22 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
               )
             else
               _buildPlaceholder(showSpinner: _loading),
-            Positioned(
-              bottom: 48 + bottomSafe,
-              right: 16,
-              child: _VideoDownloadButton(
-                state: _original,
-                onTap: () {
-                  if (_original.isOriginalReady) {
-                    unawaited(_saveOriginal());
-                  } else {
-                    unawaited(_viewOriginal());
-                  }
-                },
+            // 本机文件已在设备上，无需「下载原视频」。
+            if (!widget.isSelf)
+              Positioned(
+                bottom: 48 + bottomSafe,
+                right: 16,
+                child: _VideoDownloadButton(
+                  state: _original,
+                  onTap: () {
+                    if (_original.isOriginalReady) {
+                      unawaited(_saveOriginal());
+                    } else {
+                      unawaited(_viewOriginal());
+                    }
+                  },
+                ),
               ),
-            ),
           ],
         ),
       );
@@ -626,20 +628,22 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
               _previewBytes == null &&
               widget.thumbnail == null)
             _buildPlaceholder(showSpinner: _loading),
-          Positioned(
-            bottom: 32 + bottomSafe,
-            left: 0,
-            right: 0,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: _OriginalActionButton(
-                fileSize: widget.entry.sizeBytes,
-                state: _original,
-                onTapViewOriginal: () => unawaited(_viewOriginal()),
-                onTapSaveOriginal: () => unawaited(_saveOriginal()),
+          // 本机文件已在设备上，无需「查看/下载原图」。
+          if (!widget.isSelf)
+            Positioned(
+              bottom: 32 + bottomSafe,
+              left: 0,
+              right: 0,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: _OriginalActionButton(
+                  fileSize: widget.entry.sizeBytes,
+                  state: _original,
+                  onTapViewOriginal: () => unawaited(_viewOriginal()),
+                  onTapSaveOriginal: () => unawaited(_saveOriginal()),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

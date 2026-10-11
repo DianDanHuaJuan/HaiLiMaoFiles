@@ -32,6 +32,7 @@ import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
 import '../../core/realtime/peer_runtime_store.dart';
 import '../../core/realtime/peer_status_service.dart';
+import '../../core/realtime/peer_ws_session.dart';
 import '../../core/realtime/realtime_connection_registry.dart';
 import '../../core/realtime/realtime_hub.dart';
 import '../../core/realtime/realtime_session_service.dart';
@@ -127,6 +128,7 @@ class ServiceLocator {
   RealtimeSessionService? _realtimeSession;
   PeerRuntimeStore? _peerRuntimeStore;
   PeerStatusService? _peerStatusService;
+  PeerWsSession? _peerWsSession;
   LocalSystemStatsSource? _localSystemStatsSource;
   Future<OfferAcceptService>? _offerAcceptFuture;
   OfferAcceptService? _offerAcceptService;
@@ -396,6 +398,14 @@ class ServiceLocator {
     )..start();
   }
 
+  /// 对端聊天 / NAS 共用出站 WS 会话门面。
+  PeerWsSession peerWsSession() {
+    return _peerWsSession ??= PeerWsSession(
+      session: realtimeSession,
+      ensureHostRunning: ensureHostRunning,
+    );
+  }
+
   RealtimeSessionService realtimeSession() {
     final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
     final cached = _realtimeSession;
@@ -444,6 +454,7 @@ class ServiceLocator {
         shareWriter: shareWriter(),
         session: realtimeSession(),
         hubRegistry: realtimeRegistry(),
+        ensurePeerWs: (fp) => peerWsSession().enter(fp),
         onOutboxChanged: refreshAnnouncePend,
       );
       _offerAcceptService = service;

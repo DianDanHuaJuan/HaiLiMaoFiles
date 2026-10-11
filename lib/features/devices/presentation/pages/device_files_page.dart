@@ -3,7 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 
+import 'dart:async';
+
 import '../../../../app/di/service_locator.dart';
+import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../cubits/device_files_cubit.dart';
@@ -39,32 +42,73 @@ class DeviceFilesPage extends StatelessWidget {
 class _DeviceFilesView extends StatelessWidget {
   const _DeviceFilesView();
 
+  /// 浏览层是否应「吃掉」返回（上一级目录 / 退出外置面）。
+  bool _consumeBrowseBack(DeviceFilesCubit cubit, DeviceFilesState state) {
+    if (state.path.isNotEmpty ||
+        (state.isExternalSurface &&
+            state.externalVolumePath != null &&
+            state.externalVolumes.length > 1)) {
+      cubit.goUp();
+      return true;
+    }
+    if (state.isExternalSurface) {
+      cubit.setSurface(LocalBrowseSurface.local);
+      return true;
+    }
+    return false;
+  }
+
+  /// 需要拦截系统返回时为 true。本机路由根交给 Navigator pop，避免
+  /// `canPop: false` + `pop/maybePop` 死循环。
+  bool _interceptSystemBack(DeviceFilesCubit cubit, DeviceFilesState state) {
+    if (state.path.isNotEmpty) return true;
+    if (state.isExternalSurface) return true;
+    // 对端根：须 leave + go，不能裸 pop。
+    return !cubit.isSelf;
+  }
+
+  void _handleBack(BuildContext context, DeviceFilesState state) {
+    final cubit = context.read<DeviceFilesCubit>();
+    if (_consumeBrowseBack(cubit, state)) return;
+    if (!cubit.isSelf) {
+      unawaited(goToDevicesList(context));
+      return;
+    }
+    // 本机根：与 PopScope(canPop: true) 一致，只 pop 一次。
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(RoutePaths.devices);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<DeviceFilesCubit, DeviceFilesState>(
       builder: (context, state) {
         final cubit = context.read<DeviceFilesCubit>();
         final scheme = Theme.of(context).colorScheme;
+        final intercept = _interceptSystemBack(cubit, state);
 
-        return Scaffold(
+        return PopScope(
+          // 铁律：canPop==false 时，onPopInvoked 内禁止再 pop/maybePop。
+          canPop: !intercept,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            // 此处只做浏览消费或 goToDevicesList（go），绝不 pop。
+            if (_consumeBrowseBack(cubit, state)) return;
+            if (!cubit.isSelf) {
+              unawaited(goToDevicesList(context));
+            }
+          },
+          child: Scaffold(
           backgroundColor: Colors.white,
           appBar: AppBar(
             backgroundColor: Colors.white,
             elevation: 0,
             leading: IconButton(
               icon: const Icon(Icons.arrow_back),
-              onPressed: () {
-                if (state.path.isNotEmpty ||
-                    (state.isExternalSurface &&
-                        state.externalVolumePath != null &&
-                        state.externalVolumes.length > 1)) {
-                  cubit.goUp();
-                } else if (state.isExternalSurface) {
-                  cubit.setSurface(LocalBrowseSurface.local);
-                } else {
-                  Navigator.of(context).maybePop();
-                }
-              },
+              onPressed: () => _handleBack(context, state),
             ),
             title: Text(cubit.appBarTitle),
             actions: [
@@ -150,6 +194,7 @@ class _DeviceFilesView extends StatelessWidget {
               ),
             ],
           ),
+        ),
         );
       },
     );

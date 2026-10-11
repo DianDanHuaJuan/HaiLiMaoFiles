@@ -56,7 +56,7 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
       await serviceLocator.ensureHostRunning();
       _offers = await serviceLocator.offerAcceptService();
       await _offers!.expireOffers();
-      await serviceLocator.realtimeSession().connect(peerId);
+      await serviceLocator.peerWsSession().enter(peerId);
       _wsSub ??= serviceLocator.realtimeSession().events.listen((event) {
         unawaited(_offers!.handleInboundEvent(peerId, event));
       });

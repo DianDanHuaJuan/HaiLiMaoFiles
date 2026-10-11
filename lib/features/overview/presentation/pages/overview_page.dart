@@ -3,11 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
-import '../../../../app/router/route_paths.dart';
+import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
@@ -1137,6 +1136,8 @@ class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
     serviceLocator.pairedPeers.addListener(_onPeers);
     _onlineSub =
         serviceLocator.peerRegistry().onlinePairedStream.listen(_onOnline);
+    serviceLocator.realtimeRegistry().changes.addListener(_onWsLinkChanged);
+    serviceLocator.realtimeSession().changes.addListener(_onWsLinkChanged);
     if (mounted) setState(() {});
   }
 
@@ -1146,6 +1147,8 @@ class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
     serviceLocator.pairedPeers.removeListener(_onPeers);
     unawaited(_onlineSub?.cancel() ?? Future.value());
     _onlineSub = null;
+    serviceLocator.realtimeRegistry().changes.removeListener(_onWsLinkChanged);
+    serviceLocator.realtimeSession().changes.removeListener(_onWsLinkChanged);
   }
 
   void _onPeers() {
@@ -1160,6 +1163,11 @@ class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
     setState(() {
       _online = List.unmodifiable(online);
     });
+  }
+
+  void _onWsLinkChanged() {
+    if (!mounted || !_listening) return;
+    setState(() {});
   }
 
   _PartnerLinkState _linkState(String fingerprint, OnlinePeer? online) {
@@ -1250,7 +1258,7 @@ class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
           Container(
             decoration: _surfaceCard,
             child: InkWell(
-              onTap: () => context.go(RoutePaths.devices),
+              onTap: () => unawaited(goToDevicesList(context)),
               borderRadius: BorderRadius.circular(18),
               child: const Padding(
                 padding: EdgeInsets.fromLTRB(20, 18, 20, 18),
@@ -1336,12 +1344,23 @@ class _PartnerDeviceTile extends StatelessWidget {
     }
   }
 
+  Color get _statusColor => switch (linkState) {
+        _PartnerLinkState.connected ||
+        _PartnerLinkState.online =>
+          const Color(0xFF3D8A5A),
+        _PartnerLinkState.offline => const Color(0xFF9E9B94),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final rawAddress = online?.address ?? peer.lastSeenAddress;
-    final address = PeerAddress.tryParse(rawAddress)?.host ??
-        (rawAddress?.isNotEmpty == true ? rawAddress! : '地址未知');
     final canOpen = linkState != _PartnerLinkState.offline;
+    final rawAddress = online?.address ?? peer.lastSeenAddress;
+    final ip = PeerAddress.tryParse(rawAddress)?.host ??
+        (rawAddress != null && rawAddress.isNotEmpty ? rawAddress : '');
+    final subtitleBits = <String>[
+      _statusLabel,
+      if (ip.isNotEmpty) ip,
+    ];
 
     return Container(
       decoration: _cardDecoration,
@@ -1349,18 +1368,24 @@ class _PartnerDeviceTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          InkWell(
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-              child: Row(
-                children: [
-                  Expanded(
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: canOpen
+                      ? () => unawaited(
+                            openPairedPeer(context, peer.fingerprint),
+                          )
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          peer.name.trim().isEmpty ? '未命名设备' : peer.name.trim(),
+                          peer.name.trim().isEmpty
+                              ? '未命名设备'
+                              : peer.name.trim(),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -1370,49 +1395,68 @@ class _PartnerDeviceTile extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          [
-                            _statusLabel,
-                            if (peer.brand.trim().isNotEmpty) peer.brand.trim(),
-                            if (peer.model.isNotEmpty) peer.model,
-                            address,
-                          ].join(' · '),
+                        Text.rich(
+                          TextSpan(
+                            style: const TextStyle(fontSize: 12),
+                            children: [
+                              for (var i = 0; i < subtitleBits.length; i++) ...[
+                                if (i > 0)
+                                  const TextSpan(
+                                    text: ' · ',
+                                    style: TextStyle(
+                                      color: Color(0xFF8B867C),
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                TextSpan(
+                                  text: subtitleBits[i],
+                                  style: TextStyle(
+                                    fontWeight: i == 0
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: i == 0
+                                        ? _statusColor
+                                        : (linkState ==
+                                                _PartnerLinkState.offline
+                                            ? const Color(0xFF9E9B94)
+                                            : const Color(0xFF8B867C)),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: linkState == _PartnerLinkState.offline
-                                ? const Color(0xFF9E9B94)
-                                : const Color(0xFF8B867C),
-                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (canOpen)
-                    IconButton(
-                      tooltip: '打开',
-                      onPressed: () => unawaited(
-                        openPairedPeer(context, peer.fingerprint),
-                      ),
-                      icon: const Icon(Icons.chat_bubble_outline, size: 20),
-                      color: const Color(0xFF3D8A5A),
-                    ),
-                  Icon(
+                ),
+              ),
+              // 展开区单独可点，并扩大热区，避免误进聊天。
+              InkWell(
+                onTap: onToggle,
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                  child: Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
                     size: 22,
                     color: const Color(0xFF8B867C),
                   ),
-                  const SizedBox(width: 6),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
           if (expanded) ...[
             const Divider(height: 1, color: Color(0xFFE7E3DA)),
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 12, 8, 14),
-              child: _PartnerDetailBody(peer: peer, online: online),
+              child: _PartnerDetailBody(
+                peer: peer,
+                online: online,
+                linkState: linkState,
+              ),
             ),
           ],
         ],
@@ -1421,16 +1465,20 @@ class _PartnerDeviceTile extends StatelessWidget {
   }
 }
 
-/// 伙伴详情：结构对齐本机信息，全部只读不可点。
+/// 伙伴详情：按连接态裁剪字段；电量/环图仅「已连接」展示。
 class _PartnerDetailBody extends StatelessWidget {
-  const _PartnerDetailBody({required this.peer, this.online});
+  const _PartnerDetailBody({
+    required this.peer,
+    required this.linkState,
+    this.online,
+  });
 
   final Peer peer;
   final OnlinePeer? online;
+  final _PartnerLinkState linkState;
 
   @override
   Widget build(BuildContext context) {
-    final name = peer.name.trim().isEmpty ? '—' : peer.name.trim();
     final brand = peer.brand.trim().isNotEmpty
         ? peer.brand.trim()
         : (online?.brand.trim().isNotEmpty == true
@@ -1446,16 +1494,12 @@ class _PartnerDetailBody extends StatelessWidget {
         ? '未知'
         : (online!.nasService ? '已开启' : '已关闭');
 
+    final showNetwork = linkState != _PartnerLinkState.offline;
+    final showRuntime = linkState == _PartnerLinkState.connected;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _InfoDisplayRow(
-          icon: Icons.badge_outlined,
-          label: '设备名',
-          value: name,
-          valueColor: const Color(0xFF3D8A5A),
-        ),
-        const SizedBox(height: 14),
         _InfoDisplayRow(
           icon: Icons.business_outlined,
           label: '品牌',
@@ -1467,20 +1511,24 @@ class _PartnerDetailBody extends StatelessWidget {
           label: '型号',
           value: model,
         ),
-        const SizedBox(height: 14),
-        _InfoDisplayRow(
-          icon: Icons.wifi_outlined,
-          label: '局域网',
-          value: ip,
-        ),
-        const SizedBox(height: 14),
-        _InfoDisplayRow(
-          icon: Icons.dns_outlined,
-          label: 'NAS服务',
-          value: nasLabel,
-        ),
-        const SizedBox(height: 14),
-        _PartnerRuntimeSection(fingerprint: peer.fingerprint),
+        if (showNetwork) ...[
+          const SizedBox(height: 14),
+          _InfoDisplayRow(
+            icon: Icons.wifi_outlined,
+            label: '局域网',
+            value: ip,
+          ),
+          const SizedBox(height: 14),
+          _InfoDisplayRow(
+            icon: Icons.dns_outlined,
+            label: 'NAS服务',
+            value: nasLabel,
+          ),
+        ],
+        if (showRuntime) ...[
+          const SizedBox(height: 14),
+          _PartnerRuntimeSection(fingerprint: peer.fingerprint),
+        ],
       ],
     );
   }
@@ -1527,6 +1575,9 @@ class _PartnerRuntimeSection extends StatelessWidget {
               icon: Icons.battery_std_outlined,
               label: '电量',
               value: batteryLabel,
+              valueColor: charging
+                  ? const Color(0xFF3D8A5A)
+                  : const Color(0xFF1A1918),
             ),
             const SizedBox(height: 14),
             Row(

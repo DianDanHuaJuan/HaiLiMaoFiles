@@ -2,10 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
-import '../../../../app/router/route_paths.dart';
+import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../preview/gallery_launcher.dart';
@@ -52,27 +51,34 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: BackButton(
-          onPressed: () => context.go(RoutePaths.devices),
-        ),
-        title: FutureBuilder<Peer?>(
-          future: serviceLocator
-              .peerRepository()
-              .then((r) => r.findByFingerprint(widget.peerId)),
-          builder: (context, snapshot) =>
-              Text(snapshot.data?.name ?? '聊天'),
-        ),
-        actions: [
-          IconButton(
-            tooltip: '刷新待收',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => context.read<DeviceChatCubit>().refresh(),
+    // canPop:false 时回调里只用 goToDevicesList（go），禁止 pop/maybePop。
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        unawaited(goToDevicesList(context));
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(
+            onPressed: () => unawaited(goToDevicesList(context)),
           ),
-        ],
-      ),
-      body: Column(
+          title: FutureBuilder<Peer?>(
+            future: serviceLocator
+                .peerRepository()
+                .then((r) => r.findByFingerprint(widget.peerId)),
+            builder: (context, snapshot) =>
+                Text(snapshot.data?.name ?? '聊天'),
+          ),
+          actions: [
+            IconButton(
+              tooltip: '刷新待收',
+              onPressed: () => context.read<DeviceChatCubit>().refresh(),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: Column(
         children: [
           Expanded(
             child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
@@ -187,6 +193,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
           ),
         ],
       ),
+    ),
     );
   }
 

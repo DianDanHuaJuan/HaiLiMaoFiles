@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
@@ -123,7 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 icon: Icons.security_outlined,
                 title: '已配对设备',
                 subtitle: peers.isEmpty ? '暂无' : '共 ${peers.length} 台',
-                onTap: () => context.go(RoutePaths.devices),
+                onTap: () => unawaited(goToDevicesList(context)),
               ),
             ),
             const SizedBox(height: 10),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -31,10 +33,18 @@ class HomeShellPage extends StatelessWidget {
       bottomNavigationBar: _BottomNavigationBar(
         selectedIndex: navigationShell.currentIndex,
         onSelect: (index) {
+          // 已在「设备」Tab 再点一次：initialLocation 重置到列表，须结束对端 WS。
+          final resetDevicesList =
+              index == 1 && index == navigationShell.currentIndex;
           navigationShell.goBranch(
             index,
             initialLocation: index == navigationShell.currentIndex,
           );
+          if (resetDevicesList) {
+            unawaited(
+              serviceLocator.peerWsSession().leaveToDevicesList(),
+            );
+          }
           _applyTabVisibility(index);
         },
       ),

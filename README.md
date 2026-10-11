@@ -1,6 +1,13 @@
 # diubangwenjian
 
-A new Flutter project.
+局域网 P2P 互传 / NAS 浏览（Flutter）。
+
+## 架构注意事项
+
+开发涉及对端连接、设备列表导航、WS 状态时，请先读：
+
+- [docs/architecture_notes.md](docs/architecture_notes.md) — **对端 WS 显式 leave**、易遗漏断连的检查清单
+- [docs/peer_device_model_and_status_plan.md](docs/peer_device_model_and_status_plan.md) — 伙伴模型与 `peer.status`
 
 ## Getting Started
 

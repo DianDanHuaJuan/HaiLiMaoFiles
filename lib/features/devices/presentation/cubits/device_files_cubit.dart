@@ -244,6 +244,11 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         // 触发重建，使 AppBar 立刻显示设备名。
         emit(state.copyWith());
       } catch (_) {}
+      // 与聊天同等：进入对端文件页即建立/保活业务 WS。
+      try {
+        await serviceLocator.ensureTransferStack();
+        await serviceLocator.peerWsSession().enter(id);
+      } catch (_) {}
     }
     await refresh();
   }
