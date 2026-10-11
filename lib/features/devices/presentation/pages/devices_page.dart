@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
@@ -9,8 +10,9 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/network/peer_address.dart';
 import '../../../common/widgets/section_header.dart';
-import '../pairing_scan_helper.dart';
+import '../../../nas/presentation/cubits/nas_control_cubit.dart';
 import '../peer_landing.dart';
 import 'device_pair_page.dart';
 
@@ -74,6 +76,9 @@ class _DevicesPageState extends State<DevicesPage> {
         .onlinePairedStream
         .listen(_onOnlinePaired);
     unawaited(_loadTransferHints());
+    unawaited(
+      serviceLocator.localBasics.refresh(stats: false, address: true),
+    );
     if (mounted) setState(() {});
   }
 
@@ -138,7 +143,7 @@ class _DevicesPageState extends State<DevicesPage> {
       if (result.ok) {
         serviceLocator.discoveryService().announceNow();
       }
-      // 给组播回声一点时间再结束刷新指示
+      await serviceLocator.localBasics.refresh(stats: false, address: true);
       await Future<void>.delayed(const Duration(milliseconds: 800));
     } catch (_) {
     } finally {
@@ -146,22 +151,20 @@ class _DevicesPageState extends State<DevicesPage> {
     }
   }
 
-  /// 右上角「+」：不经设备卡片，直接扫码接入。
-  Future<void> _openQuickScan(BuildContext context) =>
-      pairByScanningQr(context);
-
   @override
   Widget build(BuildContext context) {
     final onlineByFp = {
       for (final o in _onlinePaired) o.fingerprint: o,
     };
+    // 设备列表只展示在线项（已配对且在线 + 新发现）；离线已配对不出现在此。
     final others = <_DeviceRowData>[
       for (final peer in _paired)
-        _DeviceRowData.paired(
-          peer: peer,
-          online: onlineByFp[peer.fingerprint],
-          pendingCount: _pendingByPeer[peer.fingerprint] ?? 0,
-        ),
+        if (onlineByFp[peer.fingerprint] != null)
+          _DeviceRowData.paired(
+            peer: peer,
+            online: onlineByFp[peer.fingerprint]!,
+            pendingCount: _pendingByPeer[peer.fingerprint] ?? 0,
+          ),
       for (final n in _nearby) _DeviceRowData.discovered(n),
     ];
 
@@ -172,79 +175,57 @@ class _DevicesPageState extends State<DevicesPage> {
           onRefresh: _refreshDevices,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 112),
             children: [
-              SectionHeader(
+              const SectionHeader(
                 title: '设备',
-                trailing: IconButton(
-                  tooltip: '扫码添加',
-                  onPressed: () => unawaited(_openQuickScan(context)),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  icon: Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: const Color(0xFF1A1918),
-                        width: 1.5,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.add,
-                      size: 18,
-                      color: Color(0xFF1A1918),
-                    ),
-                  ),
-                ),
+                // 占位：日后手动添加对端 IP；暂不展示入口。
+                trailing: SizedBox(width: 36, height: 36),
               ),
-              const SizedBox(height: 16),
-              Container(
-                decoration: _surfaceCard,
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    FutureBuilder<DeviceIdentity>(
-                      future: _identity,
-                      builder: (context, snapshot) {
-                        final name = snapshot.data?.deviceName ?? '本机';
-                        final model = snapshot.data?.model.trim() ?? '';
-                        final brand = snapshot.data?.brand.trim() ?? '';
-                        final detail = [
-                          if (brand.isNotEmpty) brand,
-                          if (model.isNotEmpty) model,
-                        ].join(' · ');
-                        return _DeviceTile(
-                          title: name,
-                          subtitle: detail.isEmpty
-                              ? '本机'
-                              : '本机 · $detail',
-                          online: true,
-                          onTap: () =>
-                              context.go(RoutePaths.devicesSelfFiles),
-                          trailing: const Icon(
-                            Icons.chevron_right,
-                            size: 20,
-                            color: Color(0xFFB0ADA6),
-                          ),
-                        );
-                      },
-                    ),
-                    for (var i = 0; i < others.length; i++) ...[
-                      const Divider(
-                        height: 1,
-                        indent: 52,
-                        color: Color(0xFFD7E6D7),
-                      ),
-                      _RemoteDeviceTile(data: others[i]),
-                    ],
-                  ],
-                ),
+              const SizedBox(height: 18),
+              BlocBuilder<NasControlCubit, NasControlState>(
+                bloc: serviceLocator.nasControlCubit(),
+                builder: (context, nasState) {
+                  return ValueListenableBuilder<String>(
+                    valueListenable: serviceLocator.hostAddressListenable,
+                    builder: (context, hostIp, _) {
+                      return FutureBuilder<DeviceIdentity>(
+                        future: _identity,
+                        builder: (context, snapshot) {
+                          final name = snapshot.data?.deviceName ?? '本机';
+                          final brand = snapshot.data?.brand.trim() ?? '';
+                          final ip = _displayIp(hostIp);
+                          return _DeviceCard(
+                            title: name,
+                            tags: const [
+                              _DeviceTagLabel(
+                                text: '本机',
+                                color: _tagSelfBlue,
+                              ),
+                            ],
+                            subtitle: _brandIpLine(
+                              brand: brand,
+                              ip: ip,
+                              nasOn: nasState.enabled,
+                            ),
+                            onTap: () =>
+                                context.go(RoutePaths.devicesSelfFiles),
+                            trailing: const Icon(
+                              Icons.chevron_right,
+                              size: 22,
+                              color: Color(0xFFB0ADA6),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
               ),
+              for (final row in others) ...[
+                const SizedBox(height: 12),
+                _RemoteDeviceCard(data: row),
+              ],
             ],
           ),
         ),
@@ -253,24 +234,75 @@ class _DevicesPageState extends State<DevicesPage> {
   }
 }
 
-/// 淡绿底设备卡（对齐旧 NAS 在线卡 F0F9F0）。
-BoxDecoration get _surfaceCard => BoxDecoration(
-      color: const Color(0xFFF0F9F0),
-      borderRadius: BorderRadius.circular(18),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.05),
-          blurRadius: 14,
-          offset: const Offset(0, 5),
-        ),
-      ],
-    );
+const Color _cardBg = Color(0xFFF0F9F0);
+const Color _cardBorder = Color(0xFFD0E8D4);
+const Color _tagSelfBlue = Color(0xFF3B82F6);
+const Color _tagTrustedGreen = Color(0xFF2F6B45);
+const Color _tagDiscoveredGreen = Color(0xFF5FA87A);
+const Color _subtitleGreen = Color(0xFF7DB892);
+const Color _nasHintGreen = Color(0xFF5FA87A);
+
+String _displayIp(String? raw) {
+  final s = raw?.trim() ?? '';
+  if (s.isEmpty || s == '0.0.0.0' || s == '::') return '';
+  final parsed = PeerAddress.tryParse(s);
+  if (parsed != null) return parsed.host;
+  // 已是裸 IP（无端口）
+  if (!s.contains(':') || s.startsWith('[')) {
+    return PeerAddress.preferIpv4(s) ?? s;
+  }
+  return parsed?.host ?? '';
+}
+
+String _brandIpLine({
+  required String brand,
+  required String ip,
+  bool nasOn = false,
+}) {
+  final b = brand.trim();
+  final base = b.isNotEmpty && ip.isNotEmpty
+      ? '$b · $ip'
+      : b.isNotEmpty
+          ? b
+          : ip.isNotEmpty
+              ? ip
+              : '地址未知';
+  if (!nasOn) return base;
+  return '$base · NAS服务开启';
+}
+
+TextSpan _subtitleSpans(String subtitle) {
+  const nasSuffix = 'NAS服务开启';
+  const baseStyle = TextStyle(
+    fontSize: 13,
+    height: 1.25,
+    color: _subtitleGreen,
+  );
+  const nasStyle = TextStyle(
+    fontSize: 13,
+    height: 1.25,
+    fontWeight: FontWeight.w600,
+    color: _nasHintGreen,
+  );
+  final idx = subtitle.lastIndexOf(nasSuffix);
+  if (idx < 0) {
+    return TextSpan(text: subtitle, style: baseStyle);
+  }
+  return TextSpan(
+    children: [
+      TextSpan(text: subtitle.substring(0, idx), style: baseStyle),
+      const TextSpan(text: nasSuffix, style: nasStyle),
+    ],
+  );
+}
 
 class _DeviceRowData {
   const _DeviceRowData._({
     required this.title,
-    required this.subtitle,
+    required this.brand,
+    required this.ip,
     required this.kind,
+    required this.nasOn,
     this.peer,
     this.discovered,
     this.online,
@@ -279,22 +311,17 @@ class _DeviceRowData {
 
   factory _DeviceRowData.paired({
     required Peer peer,
-    OnlinePeer? online,
+    required OnlinePeer online,
     int pendingCount = 0,
   }) {
-    final address = online?.address ?? peer.lastSeenAddress ?? '地址未知';
-    final bits = <String>[
-      '已配对',
-      if (peer.brand.trim().isNotEmpty) peer.brand.trim(),
-      if (peer.model.isNotEmpty) peer.model,
-      address,
-      if (online == null) '离线',
-      if (pendingCount > 0) '待收 $pendingCount',
-    ];
     return _DeviceRowData._(
       title: peer.name,
-      subtitle: bits.join(' · '),
+      brand: peer.brand.trim().isNotEmpty
+          ? peer.brand.trim()
+          : online.brand.trim(),
+      ip: _displayIp(online.address),
       kind: _DeviceKind.paired,
+      nasOn: online.nasService,
       peer: peer,
       online: online,
       pendingCount: pendingCount,
@@ -302,59 +329,71 @@ class _DeviceRowData {
   }
 
   factory _DeviceRowData.discovered(OnlinePeer device) {
-    final bits = <String>[
-      '新发现',
-      if (device.brand.trim().isNotEmpty) device.brand.trim(),
-      if (device.model.isNotEmpty) device.model,
-      device.address,
-    ];
     return _DeviceRowData._(
       title: device.name,
-      subtitle: bits.join(' · '),
+      brand: device.brand.trim(),
+      ip: _displayIp(device.address),
       kind: _DeviceKind.discovered,
+      nasOn: device.nasService,
       discovered: device,
       online: device,
     );
   }
 
   final String title;
-  final String subtitle;
+  final String brand;
+  final String ip;
   final _DeviceKind kind;
+  final bool nasOn;
   final Peer? peer;
   final OnlinePeer? discovered;
   final OnlinePeer? online;
   final int pendingCount;
+
+  String get subtitle =>
+      _brandIpLine(brand: brand, ip: ip, nasOn: nasOn);
+
+  /// 已信任（已配对在线）/ 新发现（未配对在线）。
+  List<_DeviceTagLabel> get tags {
+    if (kind == _DeviceKind.paired) {
+      return const [
+        _DeviceTagLabel(text: '已信任', color: _tagTrustedGreen),
+      ];
+    }
+    return const [
+      _DeviceTagLabel(text: '新发现', color: _tagDiscoveredGreen),
+    ];
+  }
 }
 
 enum _DeviceKind { paired, discovered }
 
-class _RemoteDeviceTile extends StatelessWidget {
-  const _RemoteDeviceTile({required this.data});
+class _RemoteDeviceCard extends StatelessWidget {
+  const _RemoteDeviceCard({required this.data});
 
   final _DeviceRowData data;
 
   @override
   Widget build(BuildContext context) {
-    final isOnline = data.online != null;
-    return _DeviceTile(
+    return _DeviceCard(
       title: data.title,
+      tags: data.tags,
       subtitle: data.subtitle,
-      online: isOnline,
       onTap: () => _onTap(context),
       onLongPress: data.kind == _DeviceKind.paired
           ? () => unawaited(_confirmRevoke(context))
           : null,
       trailing: data.kind == _DeviceKind.discovered
-          ? const Icon(Icons.link, size: 18, color: Color(0xFF3D8A5A))
+          ? const Icon(Icons.link, size: 20, color: Color(0xFF3D8A5A))
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (data.pendingCount > 0)
                   Container(
-                    margin: const EdgeInsets.only(right: 6),
+                    margin: const EdgeInsets.only(right: 8),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 2,
+                      horizontal: 8,
+                      vertical: 3,
                     ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF3D8A5A),
@@ -364,14 +403,14 @@ class _RemoteDeviceTile extends StatelessWidget {
                       '${data.pendingCount}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 const Icon(
                   Icons.chevron_right,
-                  size: 20,
+                  size: 22,
                   color: Color(0xFFB0ADA6),
                 ),
               ],
@@ -388,18 +427,7 @@ class _RemoteDeviceTile extends StatelessWidget {
       );
       return;
     }
-    final peer = data.peer!;
-    if (data.online == null) {
-      unawaited(
-        AppDialog.alert(
-          context,
-          title: '设备不在线',
-          message: '对端设备当前不在线，无法进入。请确认对方 APP 在前台且已连上同一 Wi‑Fi。',
-        ),
-      );
-      return;
-    }
-    unawaited(openPairedPeer(context, peer.fingerprint));
+    unawaited(openPairedPeer(context, data.peer!.fingerprint));
   }
 
   Future<void> _confirmRevoke(BuildContext context) async {
@@ -420,79 +448,103 @@ class _RemoteDeviceTile extends StatelessWidget {
   }
 }
 
-class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({
+class _DeviceTagLabel {
+  const _DeviceTagLabel({required this.text, required this.color});
+
+  final String text;
+  final Color color;
+}
+
+/// 单台设备卡片：淡绿底 + 淡绿描边，略放大字号与内边距。
+class _DeviceCard extends StatelessWidget {
+  const _DeviceCard({
     required this.title,
+    required this.tags,
     required this.subtitle,
-    required this.online,
     required this.onTap,
     this.onLongPress,
     this.trailing,
   });
 
   final String title;
+  final List<_DeviceTagLabel> tags;
   final String subtitle;
-  final bool online;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: online
-                    ? const Color(0xFF3D8A5A)
-                    : const Color(0xFFD0CDC6),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: _cardBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _cardBorder, width: 1.25),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF3D8A5A).withValues(alpha: 0.07),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: online
-                          ? const Color(0xFF1A1918)
-                          : const Color(0xFF9E9E9E),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: online
-                          ? const Color(0xFF8B867C)
-                          : const Color(0xFFB0ADA6),
-                    ),
-                  ),
-                ],
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 5,
+                offset: const Offset(0, 2),
               ),
-            ),
-            if (trailing != null) ...[
-              const SizedBox(width: 8),
-              trailing!,
             ],
-          ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                          color: Color(0xFF1A1918),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text.rich(
+                        _subtitleSpans(subtitle),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                // 标签靠右、与展开箭头留间隙，勿贴标题也不贴 trailing。
+                for (final tag in tags)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, right: 10),
+                    child: Text(
+                      tag.text,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: tag.color,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                ?trailing,
+              ],
+            ),
+          ),
         ),
       ),
     );
