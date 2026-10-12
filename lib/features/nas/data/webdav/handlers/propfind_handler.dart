@@ -137,7 +137,7 @@ class DavGetHandler {
       };
 }
 
-/// PUT /dav/name 或 /dav/rootId/name —— 写入对端专属 inbox（rootId 忽略）。
+/// PUT /dav/name 或 /dav/rootId/name —— 写入共享根四分类（rootId 忽略）。
 class DavPutHandler {
   DavPutHandler({required this.receiveFile});
 

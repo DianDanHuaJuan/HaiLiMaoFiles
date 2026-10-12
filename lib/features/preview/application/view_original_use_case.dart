@@ -7,10 +7,11 @@ import '../../../app/di/service_locator.dart';
 import '../../../core/file_provider/file_entry.dart';
 import '../../../core/protocol/nas_api_paths.dart';
 import '../../../core/storage/media_library_service.dart';
-import '../../../core/storage/public_media_saver.dart';
+import '../../../core/storage/media_scanner.dart';
+import '../../../core/storage/share_receive_paths.dart';
 import '../presentation/cubit/gallery_original_download_state.dart';
 
-/// 查看原图：本机路径 / MediaStore 物化 / 对端 content 下载。
+/// 查看原图：本机路径 / MediaStore 物化 / 对端 content 下载到**缓存**。
 class ViewOriginalUseCase {
   const ViewOriginalUseCase();
 
@@ -88,12 +89,12 @@ class ViewOriginalUseCase {
   }
 }
 
-/// 将已就绪原图保存到系统相册。
+/// 将已就绪原图正式保存到共享根四分类（非系统 Pictures）。
 class SaveOriginalUseCase {
-  SaveOriginalUseCase({PublicMediaSaver? saver})
-      : _saver = saver ?? PublicMediaSaver();
+  SaveOriginalUseCase({MediaScanner? mediaScanner})
+      : _scanner = mediaScanner ?? MediaScanner();
 
-  final PublicMediaSaver _saver;
+  final MediaScanner _scanner;
 
   Future<GalleryOriginalDownloadState> call({
     required GalleryOriginalDownloadState current,
@@ -103,20 +104,33 @@ class SaveOriginalUseCase {
     if (path == null || path.isEmpty) {
       return current.copyWith(errorMessage: '原图不可用');
     }
-    final uri = await _saver.saveFile(
-      absolutePath: path,
-      displayName: displayName,
-    );
-    if (uri == null) {
+    final src = File(path);
+    if (!await src.exists()) {
+      return current.copyWith(errorMessage: '原图不可用');
+    }
+    try {
+      final name = p.basename(displayName).trim().isEmpty
+          ? p.basename(path)
+          : p.basename(displayName);
+      final opened = await serviceLocator.shareWriter().openWriteSink(
+            preferredFileName: name,
+            expectedLength: await src.length(),
+            relativeDir: ShareReceivePaths.relativeDirFor(fileName: name),
+          );
+      await opened.sink.close();
+      final dest = File(opened.result.absolutePath);
+      await src.copy(dest.path);
+      await _scanner.scanPath(dest.path);
       return current.copyWith(
         isSaving: false,
-        errorMessage: '保存到相册失败',
+        publicUri: dest.path,
+        errorMessage: null,
+      );
+    } catch (_) {
+      return current.copyWith(
+        isSaving: false,
+        errorMessage: '保存失败',
       );
     }
-    return current.copyWith(
-      isSaving: false,
-      publicUri: uri,
-      errorMessage: null,
-    );
   }
 }

@@ -1,4 +1,4 @@
-/// Gallery 单项：原图/原视频下载与保存到系统相册的状态机（对齐 NASClient）。
+/// Gallery 单项：查看原图（缓存）与「下载原图」（共享根四分类）状态。
 class GalleryOriginalDownloadState {
   static const Object _sentinel = Object();
 

@@ -27,7 +27,9 @@ enum BackupCategory {
     };
   }
 
-  /// 按 MIME / 扩展名归类（MVP 备份源仅为图/视频）。
+  /// 按 MIME / 扩展名归类（正式接收与备份共用）。
+  ///
+  /// 音频无单独目录，归入 [other]。
   static BackupCategory fromMimeOrName({
     String? mimeType,
     required String fileName,
@@ -35,6 +37,7 @@ enum BackupCategory {
     final mime = (mimeType ?? '').toLowerCase();
     if (mime.startsWith('image/')) return BackupCategory.image;
     if (mime.startsWith('video/')) return BackupCategory.video;
+    if (mime.startsWith('audio/')) return BackupCategory.other;
     final ext = fileName.contains('.')
         ? fileName.substring(fileName.lastIndexOf('.')).toLowerCase()
         : '';

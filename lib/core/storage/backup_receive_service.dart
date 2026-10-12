@@ -9,7 +9,7 @@ import 'share_writer.dart';
 import 'storage_path_policy.dart';
 import 'storage_root_store.dart';
 
-/// 备份接收：共享根下四分类目录写入（施工方案 §4；废弃 `backup/<fp>/`）。
+/// 备份接收：共享根下四分类目录写入（与正式下载落点一致：图片/视频/文档/其他）。
 class BackupReceiveService {
   BackupReceiveService({
     required this.rootStore,

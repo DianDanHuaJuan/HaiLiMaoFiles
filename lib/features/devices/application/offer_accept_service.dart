@@ -12,7 +12,7 @@ import '../../../core/realtime/realtime_event.dart';
 import '../../../core/realtime/realtime_session_service.dart';
 import '../../../core/storage/share_writer.dart';
 import '../../../core/storage/media_scanner.dart';
-import '../../../core/storage/inbox_catalog_service.dart';
+import '../../../core/storage/share_receive_paths.dart';
 import '../../../core/task/sha256_stream_calculator.dart';
 import '../../../core/task/transfer_task.dart';
 import '../../../core/task/transfer_task_store.dart';
@@ -437,8 +437,9 @@ class OfferAcceptService {
         final opened = await _writer.openWriteSink(
           preferredFileName: task.fileName,
           expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-          relativeDir:
-              InboxCatalogService.relativeDirFor(task.peerFingerprint),
+          relativeDir: ShareReceivePaths.relativeDirFor(
+            fileName: task.fileName,
+          ),
         );
         await opened.sink.close();
         written = opened.result;
@@ -566,7 +567,7 @@ class OfferAcceptService {
     final opened = await _writer.openWriteSink(
       preferredFileName: task.fileName,
       expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-      relativeDir: InboxCatalogService.relativeDirFor(task.peerFingerprint),
+      relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
     );
     await opened.sink.close();
     final dest = File(opened.result.absolutePath);

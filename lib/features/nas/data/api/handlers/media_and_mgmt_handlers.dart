@@ -259,7 +259,7 @@ class DeviceProfileHandler {
       };
 }
 
-/// PUT /api/v1/files/upload?name= —— 写入对端专属 inbox 目录。
+/// PUT /api/v1/files/upload?name= —— 写入共享根四分类（按文件名归类）。
 class FileUploadHandler {
   static const path = NasApiPaths.filesUpload;
 

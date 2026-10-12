@@ -9,6 +9,8 @@ import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../network/peer_api_client.dart';
 import '../protocol/nas_api_paths.dart';
+import '../storage/media_scanner.dart';
+import '../storage/share_receive_paths.dart';
 import '../storage/share_writer.dart';
 import '../task/transfer_task.dart';
 import '../task/transfer_task_store.dart';
@@ -20,15 +22,18 @@ class NasTransferService {
     required Future<TransferTaskStore> Function() tasks,
     required PeerApiClient api,
     required ShareWriter writer,
+    MediaScanner? mediaScanner,
     void Function()? onChanged,
   })  : _tasksFn = tasks,
         _api = api,
         _writer = writer,
+        _scanner = mediaScanner ?? MediaScanner(),
         _onChanged = onChanged;
 
   final Future<TransferTaskStore> Function() _tasksFn;
   final PeerApiClient _api;
   final ShareWriter _writer;
+  final MediaScanner _scanner;
   void Function()? _onChanged;
 
   Future<TransferTaskStore> get _tasks => _tasksFn();
@@ -170,6 +175,7 @@ class NasTransferService {
       final opened = await _writer.openWriteSink(
         preferredFileName: task.fileName,
         expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+        relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
       );
       await opened.sink.close();
       final dest = File(opened.result.absolutePath);
@@ -207,6 +213,7 @@ class NasTransferService {
       if (downloaded == null) {
         throw const AppException(code: 'download', message: '下载失败');
       }
+      await _scanner.scanPath(dest.path);
       await store.updateState(
         task.id,
         TransferTaskState.done,

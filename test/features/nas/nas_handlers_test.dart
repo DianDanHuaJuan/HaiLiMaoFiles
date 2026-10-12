@@ -135,7 +135,7 @@ void main() {
     expect(map['storageAvailBytes'], 600);
   });
 
-  test('WebDAV PUT 写入对端 inbox', () async {
+  test('WebDAV PUT 写入共享根四分类', () async {
     final inbox = InboxCatalogService(
       rootStore: roots,
       shareWriter: writer,
@@ -159,14 +159,8 @@ void main() {
       authed('PUT', '/dav/hello.bin', body: [1, 2, 3, 4]),
     );
     expect(response.statusCode, 201);
-    final dest = File(
-      p.join(
-        tempDir.path,
-        'inbox',
-        InboxCatalogService.peerDirName(peer.fingerprint),
-        'hello.bin',
-      ),
-    );
+    // .bin → 其他
+    final dest = File(p.join(tempDir.path, '其他', 'hello.bin'));
     expect(await dest.exists(), isTrue);
   });
 

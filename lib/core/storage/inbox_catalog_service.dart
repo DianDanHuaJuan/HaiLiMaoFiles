@@ -4,14 +4,15 @@ import 'package:path/path.dart' as p;
 
 import 'media_library_service.dart';
 import 'media_scanner.dart';
+import 'share_receive_paths.dart';
 import 'share_writer.dart';
-import 'storage_constants.dart';
 import 'storage_path_policy.dart';
 import 'storage_root_store.dart';
 
-/// 对端写入编目：落当前共享根下 `inbox/<peerFingerprint>/`，并触发 MediaStore 扫描。
+/// 对端正式写入编目：落当前共享根下四分类，并触发 MediaStore 扫描。
 ///
-/// 归属 core/storage（doc/01 §五 E3）：devices 互传与 nas 上传共用，禁止 features 互引。
+/// 归属 core/storage（doc/01 §五 E3）：devices 互传与 nas 上传共用。
+/// 历史 `inbox/<fingerprint>/` 不再作为新写入目标。
 class InboxCatalogService {
   InboxCatalogService({
     required this.rootStore,
@@ -26,65 +27,62 @@ class InboxCatalogService {
   final MediaScanner _scanner;
   final MediaLibraryService? _mediaLibrary;
 
-  static const catalogFolder = StorageConstants.inboxFolder;
-
-  /// 安全子目录名（仅十六进制指纹字符）。
-  static String peerDirName(String peerFingerprint) {
-    final safe = peerFingerprint.replaceAll(RegExp(r'[^a-fA-F0-9]'), '');
-    return safe.isEmpty ? 'unknown' : safe;
-  }
-
-  /// 相对当前共享根的专属目录，如 `inbox/abcd…`。
-  static String relativeDirFor(String peerFingerprint) =>
-      p.join(catalogFolder, peerDirName(peerFingerprint));
-
-  Future<Directory> ensurePeerCatalog(String peerFingerprint) async {
+  /// 确保四分类目录存在。
+  Future<void> ensureCategoryFolders() async {
     final root = await rootStore.ensureCurrent();
     if (root.revoked || !root.isPath) {
       throw StateError('share root unavailable');
     }
-    final dir = Directory(
-      p.join(root.uriOrPath, relativeDirFor(peerFingerprint)),
-    );
-    await dir.create(recursive: true);
-    return dir;
+    for (final dirName in const ['图片', '视频', '文档', '其他']) {
+      await Directory(p.join(root.uriOrPath, dirName)).create(recursive: true);
+    }
   }
 
   Future<ShareWriteResult> receiveFile({
     required String peerFingerprint,
     required String preferredFileName,
     required List<int> bytes,
+    String? mimeType,
   }) async {
-    await ensurePeerCatalog(peerFingerprint);
+    // peerFingerprint 保留以便调用方签名不变；路径不再按 peer 分子目录。
+    await ensureCategoryFolders();
+    final name = p.basename(preferredFileName);
     final written = await shareWriter.writeBytes(
-      preferredFileName: p.basename(preferredFileName),
+      preferredFileName: name,
       bytes: bytes,
-      relativeDir: relativeDirFor(peerFingerprint),
+      relativeDir: ShareReceivePaths.relativeDirFor(
+        mimeType: mimeType,
+        fileName: name,
+      ),
     );
     await _afterWrite(written.absolutePath);
     return written;
   }
 
-  /// 大文件流式落盘到专属目录；调用方负责写入并 close sink，完成后应调用 [notifyWritten]。
+  /// 大文件流式落盘到四分类；调用方负责写入并 close sink，完成后应调用 [notifyWritten]。
   Future<({IOSink sink, ShareWriteResult result})> openReceiveSink({
     required String peerFingerprint,
     required String preferredFileName,
     int? expectedLength,
     String? appendToPath,
+    String? mimeType,
   }) async {
-    await ensurePeerCatalog(peerFingerprint);
+    await ensureCategoryFolders();
+    final name = p.basename(preferredFileName);
     return shareWriter.openWriteSink(
-      preferredFileName: p.basename(preferredFileName),
+      preferredFileName: name,
       expectedLength: expectedLength,
       appendToPath: appendToPath,
-      relativeDir: relativeDirFor(peerFingerprint),
+      relativeDir: ShareReceivePaths.relativeDirFor(
+        mimeType: mimeType,
+        fileName: name,
+      ),
     );
   }
 
   Future<void> notifyWritten(String absolutePath) => _afterWrite(absolutePath);
 
   Future<void> _afterWrite(String absolutePath) async {
-    // 外置卷写入不扫进系统媒体库（定案隔离）。
     if (await shouldScanIntoMediaStore(absolutePath)) {
       await _scanner.scanPath(absolutePath);
       _mediaLibrary?.invalidateCache();

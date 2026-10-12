@@ -36,7 +36,7 @@ class ShareWriter {
 
   /// 将 [bytes] 写入当前共享根；重名自动加后缀。
   ///
-  /// [relativeDir] 为根下相对子目录（如 `inbox/abcd`），禁止 `..` / 绝对路径。
+  /// [relativeDir] 为根下相对子目录（如 `图片`），禁止 `..` / 绝对路径。
   /// [numericCollisionSuffix] 为 true 时用 `name1.ext`（备份定案）；默认 `name (1).ext`。
   Future<ShareWriteResult> writeBytes({
     required String preferredFileName,
