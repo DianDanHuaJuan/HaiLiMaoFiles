@@ -58,13 +58,37 @@ class _DeviceChatView extends StatefulWidget {
 class _DeviceChatViewState extends State<_DeviceChatView> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
+  final _focus = FocusNode();
   String _selfName = '我';
   String _peerName = '对方';
+  var _canSend = false;
+  var _toolsOpen = false;
 
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onComposeChanged);
+    _focus.addListener(_onFocusChanged);
     unawaited(_loadNames());
+  }
+
+  void _onComposeChanged() {
+    final next = _controller.text.trim().isNotEmpty;
+    if (next != _canSend) setState(() => _canSend = next);
+  }
+
+  void _onFocusChanged() {
+    if (_focus.hasFocus && _toolsOpen) {
+      setState(() => _toolsOpen = false);
+    }
+  }
+
+  void _toggleTools() {
+    final open = !_toolsOpen;
+    if (open) {
+      _focus.unfocus();
+    }
+    setState(() => _toolsOpen = open);
   }
 
   Future<void> _loadNames() async {
@@ -84,7 +108,10 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   void dispose() {
+    _controller.removeListener(_onComposeChanged);
+    _focus.removeListener(_onFocusChanged);
     _controller.dispose();
+    _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -205,43 +232,81 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
             SafeArea(
               top: false,
               child: Material(
-                color: Colors.white,
+                color: const Color(0xFFF7F7F7),
                 elevation: 8,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: '发送文件',
-                        onPressed: () => context
-                            .read<DeviceChatCubit>()
-                            .pickAndSendFiles(context),
-                        icon: const Icon(Icons.attach_file),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          minLines: 1,
-                          maxLines: 4,
-                          decoration: const InputDecoration(
-                            hintText: '输入消息',
-                            isDense: true,
-                            border: OutlineInputBorder(),
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          _ChatPlusButton(
+                            open: _toolsOpen,
+                            onPressed: _toggleTools,
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _controller,
+                              focusNode: _focus,
+                              minLines: 1,
+                              maxLines: 4,
+                              decoration: InputDecoration(
+                                hintText: '输入消息',
+                                isDense: true,
+                                filled: true,
+                                fillColor: Colors.white,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: BorderSide.none,
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                              ),
+                              onTap: () {
+                                if (_toolsOpen) {
+                                  setState(() => _toolsOpen = false);
+                                }
+                              },
+                              onSubmitted: (_) => _send(context),
                             ),
                           ),
-                          onSubmitted: (_) => _send(context),
-                        ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: _canSend ? () => _send(context) : null,
+                            icon: const Icon(Icons.send),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        onPressed: () => _send(context),
-                        icon: const Icon(Icons.send),
-                      ),
-                    ],
-                  ),
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _toolsOpen
+                          ? _ChatToolsPanel(
+                              onPickMedia: () {
+                                setState(() => _toolsOpen = false);
+                                unawaited(
+                                  context
+                                      .read<DeviceChatCubit>()
+                                      .pickAndSendMedia(context),
+                                );
+                              },
+                              onPickFiles: () {
+                                setState(() => _toolsOpen = false);
+                                unawaited(
+                                  context
+                                      .read<DeviceChatCubit>()
+                                      .pickAndSendFiles(context),
+                                );
+                              },
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -252,7 +317,9 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
   }
 
   void _send(BuildContext context) {
-    final text = _controller.text;
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _toolsOpen = false);
     _controller.clear();
     context.read<DeviceChatCubit>().sendText(text);
   }
@@ -369,6 +436,118 @@ class _ChatImagePreviewHost extends StatelessWidget {
               : null,
         );
       },
+    );
+  }
+}
+
+/// 微信式圆圈加号：展开时旋成关闭。
+class _ChatPlusButton extends StatelessWidget {
+  const _ChatPlusButton({
+    required this.open,
+    required this.onPressed,
+  });
+
+  final bool open;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: open ? '收起' : '更多',
+      onPressed: onPressed,
+      icon: AnimatedRotation(
+        turns: open ? 0.125 : 0, // 45° → ×
+        duration: const Duration(milliseconds: 200),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFF5C5C5C), width: 1.6),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(
+            Icons.add,
+            size: 22,
+            color: Color(0xFF2C2C2C),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 输入框下方工具格（内嵌，非 ModalBottomSheet）。
+class _ChatToolsPanel extends StatelessWidget {
+  const _ChatToolsPanel({
+    required this.onPickMedia,
+    required this.onPickFiles,
+  });
+
+  final VoidCallback onPickMedia;
+  final VoidCallback onPickFiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+      child: Row(
+        children: [
+          _ChatToolTile(
+            icon: Icons.photo_library_outlined,
+            label: '相册',
+            onTap: onPickMedia,
+          ),
+          const SizedBox(width: 28),
+          _ChatToolTile(
+            icon: Icons.folder_open_outlined,
+            label: '文件',
+            onTap: onPickFiles,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatToolTile extends StatelessWidget {
+  const _ChatToolTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 64,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(icon, size: 28, color: const Color(0xFF3D3D3D)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF666666)),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

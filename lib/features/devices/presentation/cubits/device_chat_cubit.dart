@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../core/device/local_pick_facade.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../application/offer_accept_service.dart';
 import '../../domain/entities/chat_message.dart';
@@ -86,6 +87,8 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
   Future<void> sendText(String text) async {
     final offers = _offers;
     if (offers == null) return;
+    // 空消息静默忽略，不弹错误（由 UI 禁用发送键）。
+    if (text.trim().isEmpty) return;
     emit(state.copyWith(busy: true, clearError: true));
     try {
       await offers.sendText(peerFingerprint: peerId, text: text);
@@ -97,11 +100,28 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
     }
   }
 
+  /// 相册多选（图/视频）后发送。
+  Future<void> pickAndSendMedia(BuildContext context) async {
+    final offers = _offers;
+    if (offers == null) return;
+    final picked =
+        await serviceLocator.localPickFacade().pickMedia(context);
+    await _sendPicked(offers, picked);
+  }
+
+  /// 系统文件选择器多选后发送（无底部表叠层）。
   Future<void> pickAndSendFiles(BuildContext context) async {
     final offers = _offers;
     if (offers == null) return;
-    final picked = await serviceLocator.localPickFacade().pickWithChooser(context);
-    if (picked == null || picked.isEmpty) return;
+    final picked = await serviceLocator.localPickFacade().pickFiles();
+    await _sendPicked(offers, picked);
+  }
+
+  Future<void> _sendPicked(
+    OfferAcceptService offers,
+    LocalPickFacadeResult picked,
+  ) async {
+    if (picked.isEmpty) return;
     final files = <File>[
       for (final item in picked.items) File(item.localPath),
     ];

@@ -20,6 +20,8 @@ class DeviceFileService {
   }
 
   /// 多选任意文件；只返回可读 path（不含内存 bytes）。
+  ///
+  /// 与原项目一致：统一 [file_picker]（`FileType.any`，禁止 withData）。
   Future<List<String>> pickUploadFiles() async {
     final result = await FilePicker.platform.pickFiles(
       allowMultiple: true,

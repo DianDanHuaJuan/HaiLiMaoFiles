@@ -113,15 +113,10 @@ class _DeviceFilesView extends StatelessWidget {
             title: Text(cubit.appBarTitle),
           ),
           floatingActionButton: cubit.canUpload && !state.isExternalSurface
-              ? FloatingActionButton(
-                  onPressed: state.busy ? null : () => _upload(context),
-                  child: state.busy
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.upload),
+              ? _UploadFabColumn(
+                  busy: state.busy,
+                  onPickMedia: () => _upload(context, media: true),
+                  onPickFiles: () => _upload(context, media: false),
                 )
               : null,
           body: Column(
@@ -198,11 +193,12 @@ class _DeviceFilesView extends StatelessWidget {
     );
   }
 
-  Future<void> _upload(BuildContext context) async {
+  Future<void> _upload(BuildContext context, {required bool media}) async {
     final cubit = context.read<DeviceFilesCubit>();
+    final facade = serviceLocator.localPickFacade();
     final result =
-        await serviceLocator.localPickFacade().pickWithChooser(context);
-    if (result == null || result.items.isEmpty) return;
+        media ? await facade.pickMedia(context) : await facade.pickFiles();
+    if (result.isEmpty) return;
     final files = [
       for (final item in result.items)
         if (item.localPath.isNotEmpty)
@@ -232,6 +228,47 @@ class _DeviceFilesView extends StatelessWidget {
           onPressed: () => context.push(RoutePaths.transfers),
         ),
       ),
+    );
+  }
+}
+
+/// 相册 / 文件双入口，避免底部表再叠系统选择器。
+class _UploadFabColumn extends StatelessWidget {
+  const _UploadFabColumn({
+    required this.busy,
+    required this.onPickMedia,
+    required this.onPickFiles,
+  });
+
+  final bool busy;
+  final VoidCallback onPickMedia;
+  final VoidCallback onPickFiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FloatingActionButton.small(
+          heroTag: 'upload_media',
+          tooltip: '从相册选择',
+          onPressed: busy ? null : onPickMedia,
+          child: const Icon(Icons.photo_library_outlined),
+        ),
+        const SizedBox(height: 12),
+        FloatingActionButton(
+          heroTag: 'upload_files',
+          tooltip: '从文件选择',
+          onPressed: busy ? null : onPickFiles,
+          child: busy
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.folder_open_outlined),
+        ),
+      ],
     );
   }
 }
