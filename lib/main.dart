@@ -5,9 +5,9 @@ import 'app/bootstrap.dart';
 
 Future<void> main() async {
   await bootstrap();
-  // 网格场景：收紧全局 ImageCache，大预览走 PreviewDiskCache。
-  PaintingBinding.instance.imageCache.maximumSize = 80;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+  // 网格缩略图主存 GridThumbnailCache；全局 ImageCache 略放宽避免滑回反复 decode。
+  PaintingBinding.instance.imageCache.maximumSize = 250;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 120 << 20;
   runApp(const DiuBangApp());
   scheduleDeferredStartup();
 }

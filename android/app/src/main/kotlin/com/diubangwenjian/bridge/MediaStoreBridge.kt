@@ -343,6 +343,8 @@ object MediaStoreBridge {
             }
         }
         if (bitmap == null) return null
+        // 只把系统/框架生成的位图编码后交给本 App；不写回 MediaStore，
+        // 也不改系统缩略图缓存。网格中心裁切在 Flutter 显示层做。
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
         bitmap.recycle()

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
@@ -108,6 +109,8 @@ class PreviewDiskCache {
 }
 
 /// L0 网格缩略图：视口队列 + 内存 LRU + 有限并发（对齐 NASClient ThumbnailRepository）。
+///
+/// 更新通过 [updates] 按 key 广播，禁止用整表 [notifyListeners] 驱动网格。
 class GridThumbnailCache extends ChangeNotifier {
   GridThumbnailCache._();
 
@@ -116,13 +119,25 @@ class GridThumbnailCache extends ChangeNotifier {
   static const maxEntries = 200;
   static const maxConcurrent = 3;
   static const failTtl = Duration(seconds: 60);
+  static const requestDebounce = Duration(milliseconds: 24);
 
   final LinkedHashMap<String, Uint8List> _cache = LinkedHashMap();
   final Map<String, Future<Uint8List?>> _inflight = {};
   final Map<String, DateTime> _failedUntil = {};
   final List<_ThumbJob> _queue = [];
+  final Set<String> _queuedKeys = {};
   var _running = 0;
 
+  final StreamController<String> _updates =
+      StreamController<String>.broadcast();
+
+  /// 单 key 到位通知（格子级刷新）。
+  Stream<String> get updates => _updates.stream;
+
+  /// 只读命中，**不**调整 LRU（供 build / peek）。
+  Uint8List? peek(String key) => _cache[key];
+
+  /// 命中并挪到 LRU 尾（显式触摸时用）。
   Uint8List? getCached(String key) {
     final v = _cache[key];
     if (v == null) return null;
@@ -139,7 +154,7 @@ class GridThumbnailCache extends ChangeNotifier {
       _cache.remove(_cache.keys.first);
     }
     _failedUntil.remove(key);
-    notifyListeners();
+    if (!_updates.isClosed) _updates.add(key);
   }
 
   static String keyFor({
@@ -150,54 +165,113 @@ class GridThumbnailCache extends ChangeNotifier {
   }) =>
       '${isSelf ? 'local' : peerFingerprint}|${entry.rootId}|${entry.relativePath}|$maxPx';
 
-  /// 视口驱动：优先 [priority] 段，再补邻接；滚动中可反复调用。
+  Timer? _debounce;
+  _VisibleRequest? _pending;
+
+  /// 视口驱动：debounce 后入队；滚动中可反复调用。
+  ///
+  /// [entries] 应为已切片的窗口（含可选 preload），[windowStartIndex] 为该切片
+  /// 在完整目录中的起始下标；[firstIndex]/[lastIndex] 为全局可见区。
   void requestVisible({
     required List<FileEntryKey> entries,
+    required int windowStartIndex,
     required int firstIndex,
     required int lastIndex,
     required bool isSelf,
     String? peerFingerprint,
     required Future<Uint8List?> Function(FileEntryKey entry) fetcher,
-    int preload = 8,
+    bool allowPreload = true,
+    int scrollBias = 0,
     int maxPx = 192,
   }) {
-    if (entries.isEmpty) return;
-    final start = (firstIndex - preload).clamp(0, entries.length - 1);
-    final end = (lastIndex + preload).clamp(0, entries.length - 1);
+    _pending = _VisibleRequest(
+      entries: entries,
+      windowStartIndex: windowStartIndex,
+      firstIndex: firstIndex,
+      lastIndex: lastIndex,
+      isSelf: isSelf,
+      peerFingerprint: peerFingerprint,
+      fetcher: fetcher,
+      allowPreload: allowPreload,
+      scrollBias: scrollBias,
+      maxPx: maxPx,
+    );
+    _debounce?.cancel();
+    _debounce = Timer(requestDebounce, _applyPending);
+  }
+
+  void _applyPending() {
+    final req = _pending;
+    _pending = null;
+    if (req == null || req.entries.isEmpty) return;
+
+    final desired = <String>{};
     final jobs = <_ThumbJob>[];
-    for (var i = start; i <= end; i++) {
-      final e = entries[i];
+    for (var i = 0; i < req.entries.length; i++) {
+      final e = req.entries[i];
       if (!e.isMedia) continue;
+      final absIndex = req.windowStartIndex + i;
+      final inVisible = absIndex >= req.firstIndex && absIndex <= req.lastIndex;
+      if (!inVisible && !req.allowPreload) continue;
+
       final key = keyFor(
-        isSelf: isSelf,
-        peerFingerprint: peerFingerprint,
+        isSelf: req.isSelf,
+        peerFingerprint: req.peerFingerprint,
         entry: e,
-        maxPx: maxPx,
+        maxPx: req.maxPx,
       );
-      if (getCached(key) != null) continue;
+      desired.add(key);
+      if (peek(key) != null) continue;
       final failAt = _failedUntil[key];
       if (failAt != null && DateTime.now().isBefore(failAt)) continue;
       if (_inflight.containsKey(key)) continue;
-      if (_queue.any((j) => j.key == key)) continue;
+      if (_queuedKeys.contains(key)) continue;
+
+      // priority: 可见=0；preload 按滚动方向偏置
+      var priority = inVisible ? 0 : 2;
+      if (!inVisible && req.scrollBias != 0) {
+        final ahead = req.scrollBias > 0
+            ? absIndex > req.lastIndex
+            : absIndex < req.firstIndex;
+        priority = ahead ? 1 : 3;
+      }
       jobs.add(
         _ThumbJob(
           key: key,
           entry: e,
-          fetcher: fetcher,
-          // 可见区优先
-          priority: i >= firstIndex && i <= lastIndex ? 0 : 1,
+          fetcher: req.fetcher,
+          priority: priority,
+          absIndex: absIndex,
         ),
       );
     }
-    jobs.sort((a, b) => a.priority.compareTo(b.priority));
-    _queue.addAll(jobs);
+
+    // 丢弃已离开窗口的排队任务（inflight 不取消，完成后若仍离屏仅占一次槽）。
+    _queue.removeWhere((j) {
+      final drop = !desired.contains(j.key);
+      if (drop) _queuedKeys.remove(j.key);
+      return drop;
+    });
+
+    jobs.sort((a, b) {
+      final c = a.priority.compareTo(b.priority);
+      if (c != 0) return c;
+      if (req.scrollBias > 0) return a.absIndex.compareTo(b.absIndex);
+      if (req.scrollBias < 0) return b.absIndex.compareTo(a.absIndex);
+      return a.absIndex.compareTo(b.absIndex);
+    });
+    for (final j in jobs) {
+      _queue.add(j);
+      _queuedKeys.add(j.key);
+    }
     _pump();
   }
 
   void _pump() {
     while (_running < maxConcurrent && _queue.isNotEmpty) {
       final job = _queue.removeAt(0);
-      if (getCached(job.key) != null) continue;
+      _queuedKeys.remove(job.key);
+      if (peek(job.key) != null) continue;
       if (_inflight.containsKey(job.key)) continue;
       _running++;
       final future = job.fetcher(job.entry).then((bytes) {
@@ -209,7 +283,7 @@ class GridThumbnailCache extends ChangeNotifier {
             _cache.remove(_cache.keys.first);
           }
           _failedUntil.remove(job.key);
-          notifyListeners();
+          if (!_updates.isClosed) _updates.add(job.key);
         } else {
           _failedUntil[job.key] = DateTime.now().add(failTtl);
         }
@@ -227,11 +301,40 @@ class GridThumbnailCache extends ChangeNotifier {
   }
 
   void clear() {
+    _debounce?.cancel();
+    _pending = null;
     _cache.clear();
     _queue.clear();
+    _queuedKeys.clear();
     _failedUntil.clear();
     notifyListeners();
   }
+}
+
+class _VisibleRequest {
+  _VisibleRequest({
+    required this.entries,
+    required this.windowStartIndex,
+    required this.firstIndex,
+    required this.lastIndex,
+    required this.isSelf,
+    required this.peerFingerprint,
+    required this.fetcher,
+    required this.allowPreload,
+    required this.scrollBias,
+    required this.maxPx,
+  });
+
+  final List<FileEntryKey> entries;
+  final int windowStartIndex;
+  final int firstIndex;
+  final int lastIndex;
+  final bool isSelf;
+  final String? peerFingerprint;
+  final Future<Uint8List?> Function(FileEntryKey entry) fetcher;
+  final bool allowPreload;
+  final int scrollBias;
+  final int maxPx;
 }
 
 /// 轻量条目键（避免网格持有过多闭包）。
@@ -257,10 +360,12 @@ class _ThumbJob {
     required this.entry,
     required this.fetcher,
     required this.priority,
+    required this.absIndex,
   });
 
   final String key;
   final FileEntryKey entry;
   final Future<Uint8List?> Function(FileEntryKey entry) fetcher;
   final int priority;
+  final int absIndex;
 }

@@ -116,3 +116,4 @@ context.go(RoutePaths.devices);
 - **Static（brand/model）持久化，Runtime 仅内存**：断线后动态区清空显示。
 - **改路由表时**：优先显式业务 leave，不要恢复全局 `bindRouter` 式监听。
 - **聊天互传能力与 NAS 落地**：见 [`聊天互传路线综合策略.md`](./聊天互传路线综合策略.md)。
+- **文件浏览网格滑动流畅性**（缩略图按格刷新 / 滚动 settle / batch）：见 [`文件预览滑动流畅性优化方案.md`](./文件预览滑动流畅性优化方案.md)。

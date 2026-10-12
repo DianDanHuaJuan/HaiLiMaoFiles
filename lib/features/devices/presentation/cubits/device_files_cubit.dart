@@ -140,10 +140,10 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   final ExternalVolumeBrowser _externalBrowser = ExternalVolumeBrowser();
   String? _loadedPeerName;
 
-  /// AppBar 标题：本机按视角；对端用设备名。
+  /// AppBar 标题：本机固定；对端用设备名（存储面由拨码切换，不进标题）。
   String get appBarTitle {
     if (isSelf) {
-      return state.isExternalSurface ? '外置存储' : '系统存储';
+      return '本机文件';
     }
     final name = peerTitle?.trim().isNotEmpty == true
         ? peerTitle!.trim()
@@ -161,11 +161,24 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     required List<FileEntry> entries,
     required int firstIndex,
     required int lastIndex,
+    bool allowPreload = true,
+    int scrollBias = 0,
   }) {
     FileThumbnailLoader.instance.requestVisibleRange(
       entries: entries,
       firstIndex: firstIndex,
       lastIndex: lastIndex,
+      isSelf: isSelf,
+      peerFingerprint: peerId,
+      allowPreload: allowPreload,
+      scrollBias: scrollBias,
+    );
+  }
+
+  @override
+  Stream<void> watchThumb(FileEntry entry) {
+    return FileThumbnailLoader.instance.watch(
+      entry,
       isSelf: isSelf,
       peerFingerprint: peerId,
     );
@@ -273,6 +286,14 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         await _refreshLocal(reset: true);
       } else {
         await _refreshRemote(reset: true);
+        // 探测外置卷供拨码置灰（失败则视为无外置）。
+        try {
+          await _probeExternalVolumes();
+        } catch (_) {
+          if (!isClosed) {
+            emit(state.copyWith(externalVolumes: const []));
+          }
+        }
       }
     } catch (e) {
       emit(state.copyWith(loading: false, loadingMore: false, error: '$e'));

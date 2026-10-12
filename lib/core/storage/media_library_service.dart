@@ -94,12 +94,26 @@ class MediaLibraryService {
   final MethodChannel _channel;
 
   List<MediaLibraryAsset>? _cache;
+  Map<String, MediaLibraryAsset>? _byRelativePath;
   DateTime? _cacheAt;
   static const _ttl = Duration(seconds: 30);
 
   void invalidateCache() {
     _cache = null;
+    _byRelativePath = null;
     _cacheAt = null;
+  }
+
+  void _setCache(List<MediaLibraryAsset> list) {
+    _cache = list;
+    _cacheAt = DateTime.now();
+    final map = <String, MediaLibraryAsset>{};
+    for (final a in list) {
+      map[a.relativePath] = a;
+      if (a.displayName.isNotEmpty) map.putIfAbsent(a.displayName, () => a);
+      if (a.id.isNotEmpty) map.putIfAbsent(a.id, () => a);
+    }
+    _byRelativePath = map;
   }
 
   Future<List<MediaLibraryAsset>> listAll({bool forceRefresh = false}) async {
@@ -110,8 +124,7 @@ class MediaLibraryService {
       return _cache!;
     }
     if (kIsWeb || (!Platform.isAndroid)) {
-      _cache = const [];
-      _cacheAt = DateTime.now();
+      _setCache(const []);
       return _cache!;
     }
     try {
@@ -122,12 +135,10 @@ class MediaLibraryService {
       final audio = await _query('queryAudio');
       final merged = [...images, ...videos, ...audio]
         ..sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
-      _cache = merged;
-      _cacheAt = DateTime.now();
+      _setCache(merged);
       return merged;
     } catch (_) {
-      _cache = const [];
-      _cacheAt = DateTime.now();
+      _setCache(const []);
       return _cache!;
     }
   }
@@ -164,14 +175,8 @@ class MediaLibraryService {
   }
 
   Future<MediaLibraryAsset?> findByRelativePath(String relativePath) async {
-    final all = await listAll();
-    for (final a in all) {
-      if (a.relativePath == relativePath || a.displayName == relativePath) {
-        return a;
-      }
-      if (a.id == relativePath) return a;
-    }
-    return null;
+    await listAll();
+    return _byRelativePath?[relativePath];
   }
 
   Future<Uint8List?> readBytes(

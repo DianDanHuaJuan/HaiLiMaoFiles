@@ -111,19 +111,6 @@ class _DeviceFilesView extends StatelessWidget {
               onPressed: () => _handleBack(context, state),
             ),
             title: Text(cubit.appBarTitle),
-            actions: [
-              IconButton(
-                tooltip: '刷新',
-                onPressed: state.loading ? null : cubit.refresh,
-                icon: const Icon(Icons.refresh),
-              ),
-              if (!cubit.isSelf && cubit.peerId != null)
-                _PeerChatAction(peerId: cubit.peerId!),
-            ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(56),
-              child: _SurfaceBar(state: state),
-            ),
           ),
           floatingActionButton: cubit.canUpload && !state.isExternalSurface
               ? FloatingActionButton(
@@ -140,11 +127,36 @@ class _DeviceFilesView extends StatelessWidget {
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // 方案 D：图标+短文案软分段，白滑块选中；对端右侧聊天入口。
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+                child: Row(
+                  children: [
+                    _SlidingSurfaceToggle(
+                      localSelected:
+                          state.surface == LocalBrowseSurface.local,
+                      externalAvailable: state.externalVolumes.isNotEmpty,
+                      onSelectLocal: () =>
+                          cubit.setSurface(LocalBrowseSurface.local),
+                      onSelectExternal: () =>
+                          cubit.setSurface(LocalBrowseSurface.external),
+                      onExternalUnavailable: () => _showExternalUnavailableTip(
+                        context,
+                        isSelf: cubit.isSelf,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (!cubit.isSelf && cubit.peerId != null)
+                      _PeerChatAction(peerId: cubit.peerId!),
+                  ],
+                ),
+              ),
               if (state.isExternalSurface &&
                   state.externalVolumes.length > 1 &&
                   state.externalVolumePath != null)
                 _ExternalVolumeChips(state: state),
-              if (!state.isExternalSurface || state.externalVolumePath != null)
+              // 根目录不再显示「系统存储」字样；有子路径时才出面包屑。
+              if (state.breadcrumbSegments.isNotEmpty)
                 _BreadcrumbBar(state: state),
               if (state.isExternalSurface)
                 const Padding(
@@ -172,27 +184,11 @@ class _DeviceFilesView extends StatelessWidget {
                   ),
                 ),
               Expanded(
-                child: state.loading
-                    ? const Center(child: CircularProgressIndicator())
-                    : state.visibleEntries.isEmpty
-                        ? Center(
-                            child: Text(
-                              state.isExternalSurface &&
-                                      state.externalVolumes.isEmpty
-                                  ? '未检测到外置存储'
-                                  : '当前目录为空',
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
-                          )
-                        : state.isExternalSurface
-                            ? _ExternalListBody(
-                                entries: state.visibleEntries,
-                              )
-                            : _GridBody(
-                                entries: state.visibleEntries,
-                                hasMore: state.hasMore,
-                                loadingMore: state.loadingMore,
-                              ),
+                child: RefreshIndicator(
+                  color: const Color(0xFF3D8A5A),
+                  onRefresh: cubit.refresh,
+                  child: _FilesScrollBody(state: state),
+                ),
               ),
             ],
           ),
@@ -326,88 +322,241 @@ class _CategoryFilterBar extends StatelessWidget {
   }
 }
 
-/// 系统存储 / 外置存储切换（本机与对端文件页均显示）。
-class _SurfaceBar extends StatelessWidget {
-  const _SurfaceBar({required this.state});
+void _showExternalUnavailableTip(
+  BuildContext context, {
+  required bool isSelf,
+}) {
+  final message = isSelf
+      ? '未检测到外置存储'
+      : '对端没有外置存储';
+  showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierColor: Colors.black26,
+    builder: (dialogContext) {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (dialogContext.mounted &&
+            Navigator.of(dialogContext, rootNavigator: true).canPop()) {
+          Navigator.of(dialogContext, rootNavigator: true).pop();
+        }
+      });
+      return Center(
+        child: Material(
+          color: const Color(0xE61A1918),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
 
-  final DeviceFilesState state;
+/// 方案 D：淡绿轨 + 白滑块；段内图标+短文案。无外置时「外置」置灰。
+class _SlidingSurfaceToggle extends StatelessWidget {
+  const _SlidingSurfaceToggle({
+    required this.localSelected,
+    required this.externalAvailable,
+    required this.onSelectLocal,
+    required this.onSelectExternal,
+    required this.onExternalUnavailable,
+  });
+
+  final bool localSelected;
+  final bool externalAvailable;
+  final VoidCallback onSelectLocal;
+  final VoidCallback onSelectExternal;
+  final VoidCallback onExternalUnavailable;
+
+  static const _trackH = 36.0;
+  static const _pad = 3.0;
+  static const _segW = 76.0;
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<DeviceFilesCubit>();
-    final localSelected = state.surface == LocalBrowseSurface.local;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: _SurfaceToggle(
-              selected: localSelected,
-              icon: Icons.phone_android,
-              label: '系统存储',
-              onTap: () => cubit.setSurface(LocalBrowseSurface.local),
+    // 无外置时滑块强制停在「系统」。
+    final onLocal = localSelected || !externalAvailable;
+    final thumbLeft = onLocal ? _pad : _pad + _segW;
+    return SizedBox(
+      width: _segW * 2 + _pad * 2,
+      height: _trackH,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xFFEAF3EC),
+          borderRadius: BorderRadius.circular(_trackH / 2),
+        ),
+        child: Stack(
+          children: [
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              left: thumbLeft,
+              top: _pad,
+              width: _segW,
+              height: _trackH - _pad * 2,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular((_trackH - _pad * 2) / 2),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _SurfaceToggle(
-              selected: !localSelected,
-              icon: Icons.usb,
-              label: '外置存储',
-              onTap: () => cubit.setSurface(LocalBrowseSurface.external),
+            Row(
+              children: [
+                SizedBox(
+                  width: _segW + _pad,
+                  child: _SlidingSegHit(
+                    padding: const EdgeInsets.only(left: _pad),
+                    icon: Icons.phone_android,
+                    label: '系统',
+                    selected: onLocal,
+                    enabled: true,
+                    onTap: onSelectLocal,
+                  ),
+                ),
+                SizedBox(
+                  width: _segW + _pad,
+                  child: _SlidingSegHit(
+                    padding: const EdgeInsets.only(right: _pad),
+                    icon: Icons.usb,
+                    label: '外置',
+                    selected: !onLocal,
+                    enabled: externalAvailable,
+                    onTap: externalAvailable
+                        ? onSelectExternal
+                        : onExternalUnavailable,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SurfaceToggle extends StatelessWidget {
-  const _SurfaceToggle({
-    required this.selected,
+class _SlidingSegHit extends StatelessWidget {
+  const _SlidingSegHit({
     required this.icon,
     required this.label,
+    required this.selected,
+    required this.enabled,
     required this.onTap,
+    this.padding = EdgeInsets.zero,
   });
 
-  final bool selected;
   final IconData icon;
   final String label;
+  final bool selected;
+  final bool enabled;
   final VoidCallback onTap;
+  final EdgeInsets padding;
+
+  static const _on = Color(0xFF3D8A5A);
+  static const _off = Color(0xFF8B867C);
+  static const _disabled = Color(0xFFC5C2BA);
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Material(
-      color: selected ? primary : const Color(0xFFF3F2EF),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: SizedBox(
-          height: 44,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? Colors.white : const Color(0xFF6D6C6A),
+    final color = !enabled
+        ? _disabled
+        : (selected ? _on : _off);
+    return Padding(
+      padding: padding,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Center(
+            child: Opacity(
+              opacity: enabled ? 1 : 0.85,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: color),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected && enabled
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : const Color(0xFF6D6C6A),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 可下拉刷新的文件列表/网格（空态也可拉）。
+class _FilesScrollBody extends StatelessWidget {
+  const _FilesScrollBody({required this.state});
+
+  final DeviceFilesState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (state.loading && state.entries.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const [
+          SizedBox(height: 160),
+          Center(child: CircularProgressIndicator()),
+        ],
+      );
+    }
+    if (state.visibleEntries.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(
+            height: 220,
+            child: Center(
+              child: Text(
+                state.isExternalSurface && state.externalVolumes.isEmpty
+                    ? '未检测到外置存储'
+                    : '当前目录为空',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    if (state.isExternalSurface) {
+      return _ExternalListBody(entries: state.visibleEntries);
+    }
+    return _GridBody(
+      entries: state.visibleEntries,
+      hasMore: state.hasMore,
+      loadingMore: state.loadingMore,
     );
   }
 }
@@ -493,6 +642,7 @@ class _ExternalListBody extends StatelessWidget {
     final cubit = context.read<DeviceFilesCubit>();
     final scheme = Theme.of(context).colorScheme;
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 100),
       itemCount: entries.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
@@ -560,9 +710,9 @@ class _BreadcrumbBar extends StatelessWidget {
             InkWell(
               onTap: () => cubit.goBreadcrumb(-1),
               child: Text(
-                state.rootDisplayName.isEmpty ? '根目录' : state.rootDisplayName,
+                '根目录',
                 style: TextStyle(
-                  color: segments.isEmpty ? scheme.onSurface : scheme.primary,
+                  color: scheme.primary,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),
@@ -594,6 +744,8 @@ class _BreadcrumbBar extends StatelessWidget {
 }
 
 /// 对齐原客户端：4 列、间距 4、正方形格子；视口驱动缩略图队列 + 触底 loadMore。
+///
+/// 滚动中关闭 preload、延迟 loadMore；缩略图按格 Stream 刷新（非整表 setState）。
 class _GridBody extends StatefulWidget {
   const _GridBody({
     required this.entries,
@@ -611,15 +763,21 @@ class _GridBody extends StatefulWidget {
 
 class _GridBodyState extends State<_GridBody> {
   static const _crossAxisCount = 4;
+  static const _scrollSettleDelay = Duration(milliseconds: 72);
   final _scroll = ScrollController();
-  Listenable? _thumbCache;
+  var _isScrollActive = false;
+  var _pendingLoadMore = false;
+  var _lastScrollOffset = 0.0;
+  var _scrollBias = 0;
+  Timer? _scrollSettleTimer;
+  int? _lastFirst;
+  int? _lastLast;
+  bool? _lastAllowPreload;
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_onScroll);
-    _thumbCache = context.read<DeviceFilesCubit>().thumbCacheListenable;
-    _thumbCache!.addListener(_onCache);
+    _scroll.addListener(_onScrollMetrics);
     WidgetsBinding.instance.addPostFrameCallback((_) => _requestViewport());
   }
 
@@ -627,33 +785,79 @@ class _GridBodyState extends State<_GridBody> {
   void didUpdateWidget(covariant _GridBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.entries.length != widget.entries.length) {
+      _lastFirst = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _requestViewport());
     }
   }
 
   @override
   void dispose() {
-    _scroll.removeListener(_onScroll);
-    _thumbCache?.removeListener(_onCache);
+    _scrollSettleTimer?.cancel();
+    _scroll.removeListener(_onScrollMetrics);
     _scroll.dispose();
     super.dispose();
   }
 
-  void _onCache() {
-    if (mounted) setState(() {});
+  bool _onScrollNotification(ScrollNotification n) {
+    if (n is ScrollUpdateNotification || n is ScrollStartNotification) {
+      _markScrollActive();
+    }
+    if (n is ScrollEndNotification) {
+      _scheduleSettledScrollWork();
+    }
+    return false;
   }
 
-  void _onScroll() {
+  void _markScrollActive() {
+    _scrollSettleTimer?.cancel();
+    if (!_isScrollActive) {
+      _isScrollActive = true;
+    }
+  }
+
+  void _scheduleSettledScrollWork() {
+    _scrollSettleTimer?.cancel();
+    _scrollSettleTimer = Timer(_scrollSettleDelay, () {
+      if (!mounted) return;
+      _isScrollActive = false;
+      _requestViewport(force: true);
+      _maybeLoadMore(force: true);
+    });
+  }
+
+  void _onScrollMetrics() {
+    if (!_scroll.hasClients) return;
+    final offset = _scroll.offset;
+    if (offset > _lastScrollOffset + 0.5) {
+      _scrollBias = 1;
+    } else if (offset < _lastScrollOffset - 0.5) {
+      _scrollBias = -1;
+    }
+    _lastScrollOffset = offset;
     _requestViewport();
+    _maybeLoadMore();
+  }
+
+  void _maybeLoadMore({bool force = false}) {
     if (!widget.hasMore || widget.loadingMore) return;
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
-    if (pos.pixels >= pos.maxScrollExtent - 480) {
+    final nearEnd = pos.pixels >= pos.maxScrollExtent - 480;
+    if (!nearEnd) {
+      _pendingLoadMore = false;
+      return;
+    }
+    if (_isScrollActive && !force) {
+      _pendingLoadMore = true;
+      return;
+    }
+    if (_pendingLoadMore || nearEnd) {
+      _pendingLoadMore = false;
       context.read<DeviceFilesCubit>().loadMore();
     }
   }
 
-  void _requestViewport() {
+  void _requestViewport({bool force = false}) {
     if (!mounted || !_scroll.hasClients) return;
     final cubit = context.read<DeviceFilesCubit>();
     final extent = _scroll.position.viewportDimension;
@@ -669,38 +873,55 @@ class _GridBodyState extends State<_GridBody> {
     final first = (firstRow * _crossAxisCount).clamp(0, widget.entries.length);
     final last = ((lastRow + 1) * _crossAxisCount - 1)
         .clamp(0, widget.entries.isEmpty ? 0 : widget.entries.length - 1);
+    final allowPreload = !_isScrollActive;
+    if (!force &&
+        _lastFirst == first &&
+        _lastLast == last &&
+        _lastAllowPreload == allowPreload) {
+      return;
+    }
+    _lastFirst = first;
+    _lastLast = last;
+    _lastAllowPreload = allowPreload;
     cubit.requestVisibleThumbs(
       entries: widget.entries,
       firstIndex: first,
       lastIndex: last,
+      allowPreload: allowPreload,
+      scrollBias: _scrollBias,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final count = widget.entries.length + (widget.hasMore ? 1 : 0);
-    return GridView.builder(
-      controller: _scroll,
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: _crossAxisCount,
-        crossAxisSpacing: 4,
-        mainAxisSpacing: 4,
-        childAspectRatio: 1,
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScrollNotification,
+      child: GridView.builder(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        cacheExtent: MediaQuery.sizeOf(context).height,
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: _crossAxisCount,
+          crossAxisSpacing: 4,
+          mainAxisSpacing: 4,
+          childAspectRatio: 1,
+        ),
+        itemCount: count,
+        itemBuilder: (context, index) {
+          if (index >= widget.entries.length) {
+            return const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          }
+          return _EntryTile(entry: widget.entries[index]);
+        },
       ),
-      itemCount: count,
-      itemBuilder: (context, index) {
-        if (index >= widget.entries.length) {
-          return const Center(
-            child: SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          );
-        }
-        return _EntryTile(entry: widget.entries[index]);
-      },
     );
   }
 }
@@ -735,30 +956,32 @@ class _EntryTile extends StatelessWidget {
       }
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ColoredBox(
-            color: Colors.white,
-            child: _ThumbOrIcon(entry: entry),
-          ),
-          if (state.selectionMode && !entry.isDirectory)
-            Positioned(
-              top: 4,
-              right: 4,
-              child: Icon(
-                selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                size: 20,
-                color: selected
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.white70,
-              ),
+    return RepaintBoundary(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(
+              color: Colors.white,
+              child: _ThumbOrIcon(entry: entry),
             ),
-        ],
+            if (state.selectionMode && !entry.isDirectory)
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Icon(
+                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  size: 20,
+                  color: selected
+                      ? Theme.of(context).colorScheme.primary
+                      : Colors.white70,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -824,21 +1047,35 @@ class _ThumbOrIcon extends StatelessWidget {
         child: Center(child: Icon(_icon(), size: 32, color: _fg())),
       );
     }
-    // 视口队列写入 LRU 后 notify；此处只读缓存，禁止 per-tile FutureBuilder。
-    final bytes = context.read<DeviceFilesCubit>().peekThumb(entry);
-    if (bytes == null || bytes.isEmpty) {
-      return ColoredBox(
-        color: _bg(),
-        child: Center(child: Icon(_icon(), size: 32, color: _fg())),
-      );
-    }
-    return Image.memory(
-      bytes,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
-      gaplessPlayback: true,
-      filterQuality: FilterQuality.low,
+    final cubit = context.read<DeviceFilesCubit>();
+    // 按格订阅 cache.updates；禁止整表 setState。
+    return StreamBuilder<void>(
+      stream: cubit.watchThumb(entry),
+      builder: (context, _) {
+        final bytes = cubit.peekThumb(entry);
+        if (bytes == null || bytes.isEmpty) {
+          return ColoredBox(
+            color: _bg(),
+            child: Center(child: Icon(_icon(), size: 32, color: _fg())),
+          );
+        }
+        final width = MediaQuery.sizeOf(context).width - 48;
+        final cell = (width - 3 * 4) / 4;
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        // 只设一边：同时设 cacheWidth+cacheHeight 会按正方形强制解码（类似
+        // BoxFit.fill），横/竖图会被拉扁；中心裁切交给 BoxFit.cover。
+        final cachePx = (cell * dpr).round().clamp(64, 384);
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          width: double.infinity,
+          height: double.infinity,
+          cacheWidth: cachePx,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
+        );
+      },
     );
   }
 }
