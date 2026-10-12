@@ -117,7 +117,8 @@ class GridThumbnailCache extends ChangeNotifier {
   static final GridThumbnailCache instance = GridThumbnailCache._();
 
   static const maxEntries = 200;
-  static const maxConcurrent = 3;
+  /// 网格缩略图并发（对端现为并行单张 HTTP；先不用 batch）。
+  static const maxConcurrent = 5;
   static const failTtl = Duration(seconds: 60);
   static const requestDebounce = Duration(milliseconds: 24);
 
