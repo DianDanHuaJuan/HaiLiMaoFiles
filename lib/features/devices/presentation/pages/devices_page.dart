@@ -364,13 +364,16 @@ class _RemoteDeviceCard extends StatelessWidget {
     return ListenableBuilder(
       listenable: unread,
       builder: (context, _) {
-        final showDot =
-            fp != null && data.kind == _DeviceKind.paired && unread.hasUnread(fp);
+        // 统一提醒：聊天未读 ∨ 待接收文件 → 右侧醒目红点（取消标题左侧小红点双轨）。
+        final chatUnread = fp != null &&
+            data.kind == _DeviceKind.paired &&
+            unread.hasUnread(fp);
+        final filePending = data.pendingCount;
+        final showTip = chatUnread || filePending > 0;
         return _DeviceCard(
           title: data.title,
           tags: data.tags,
           subtitle: data.subtitle,
-          showUnreadDot: showDot,
           onTap: () => _onTap(context),
           onLongPress: data.kind == _DeviceKind.paired
               ? () => unawaited(_confirmRevoke(context))
@@ -380,25 +383,39 @@ class _RemoteDeviceCard extends StatelessWidget {
               : Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (data.pendingCount > 0)
-                      Container(
-                        margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF3D8A5A),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${data.pendingCount}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                    if (showTip)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: filePending > 0
+                            ? Container(
+                                constraints: const BoxConstraints(minWidth: 22),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _unreadDotRed,
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '$filePending',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              )
+                            : Container(
+                                width: 12,
+                                height: 12,
+                                decoration: const BoxDecoration(
+                                  color: _unreadDotRed,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
                       ),
                     const Icon(
                       Icons.chevron_right,
@@ -458,7 +475,6 @@ class _DeviceCard extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.trailing,
-    this.showUnreadDot = false,
   });
 
   final String title;
@@ -467,7 +483,6 @@ class _DeviceCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
-  final bool showUnreadDot;
 
   @override
   Widget build(BuildContext context) {
@@ -503,33 +518,16 @@ class _DeviceCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          if (showUnreadDot) ...[
-                            Container(
-                              width: 9,
-                              height: 9,
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: const BoxDecoration(
-                                color: _unreadDotRed,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ],
-                          Flexible(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w600,
-                                height: 1.2,
-                                color: Color(0xFF1A1918),
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                          color: Color(0xFF1A1918),
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text.rich(

@@ -1,13 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
-import '../../../../core/identity/peer.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/chat_media_preview.dart';
@@ -15,6 +14,8 @@ import '../../application/chat_offer_media_cache.dart';
 import '../../domain/entities/chat_message.dart';
 import '../cubits/device_chat_cubit.dart';
 import '../widgets/chat_bubble_widget.dart';
+import '../widgets/chat_image_preview_page.dart';
+import '../widgets/chat_message_frame.dart';
 import '../widgets/offer_card_widget.dart';
 
 bool _peerHasNas(String peerId) {
@@ -22,6 +23,12 @@ bool _peerHasNas(String peerId) {
     if (o.fingerprint == peerId) return o.nasService;
   }
   return false;
+}
+
+bool _isImageFileName(String name) {
+  final lower = name.toLowerCase();
+  const images = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic'];
+  return images.any(lower.endsWith);
 }
 
 /// chat 子页：文字气泡 + 报价卡（阶段 2）。
@@ -51,6 +58,29 @@ class _DeviceChatView extends StatefulWidget {
 class _DeviceChatViewState extends State<_DeviceChatView> {
   final _controller = TextEditingController();
   final _scroll = ScrollController();
+  String _selfName = '我';
+  String _peerName = '对方';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadNames());
+  }
+
+  Future<void> _loadNames() async {
+    try {
+      final self = await serviceLocator.deviceIdentityService.identity;
+      final peer = await (await serviceLocator.peerRepository())
+          .findByFingerprint(widget.peerId);
+      if (!mounted) return;
+      setState(() {
+        _selfName = self.deviceName.trim().isEmpty ? '我' : self.deviceName.trim();
+        _peerName = peer?.name.trim().isNotEmpty == true
+            ? peer!.name.trim()
+            : '对方';
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -58,6 +88,9 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     _scroll.dispose();
     super.dispose();
   }
+
+  String _senderName(ChatMessage msg) =>
+      msg.direction == ChatDirection.outbound ? _selfName : _peerName;
 
   @override
   Widget build(BuildContext context) {
@@ -73,14 +106,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
           leading: BackButton(
             onPressed: () => unawaited(goToDevicesList(context)),
           ),
-          title: FutureBuilder<Peer?>(
-            future: serviceLocator
-                .peerRepository()
-                .then((r) => r.findByFingerprint(widget.peerId)),
-            builder: (context, snapshot) =>
-                Text(snapshot.data?.name ?? '聊天'),
-          ),
-          // 对端开启 NAS 时：文件夹入口在标题下方靠右（不再放 actions，亦无刷新键）。
+          title: Text(_peerName == '对方' ? '聊天' : _peerName),
           bottom: _peerHasNas(widget.peerId)
               ? PreferredSize(
                   preferredSize: const Size.fromHeight(40),
@@ -89,122 +115,139 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
               : null,
         ),
         body: Column(
-        children: [
-          Expanded(
-            child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
-              listener: (context, state) {
-                if (state.error != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(state.error!)),
-                  );
-                }
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (_scroll.hasClients) {
-                    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+          children: [
+            Expanded(
+              child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
+                listener: (context, state) {
+                  if (state.error != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(state.error!)),
+                    );
                   }
-                });
-              },
-              builder: (context, state) {
-                if (state.connecting && state.messages.isEmpty) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (state.messages.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        '发送文字或文件开始互传',
-                        style: Theme.of(context).textTheme.bodySmall,
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (_scroll.hasClients) {
+                      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                    }
+                  });
+                },
+                builder: (context, state) {
+                  if (state.connecting && state.messages.isEmpty) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (state.messages.isEmpty) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          '发送文字或文件开始互传',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ),
-                    ),
-                  );
-                }
-                return ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  itemCount: state.messages.length,
-                  itemBuilder: (context, index) {
-                    final msg = state.messages[index];
-                    if (msg.kind == ChatMessageKind.offer) {
-                      final task = state.tasksById[msg.body];
-                      final canPreview = isChatMediaPreviewable(task) ||
-                          canPullChatImagePreview(task);
+                    );
+                  }
+                  return ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    itemCount: state.messages.length,
+                    itemBuilder: (context, index) {
+                      final msg = state.messages[index];
+                      if (msg.kind == ChatMessageKind.offer) {
+                        final task = state.tasksById[msg.body];
+                        final canPreview = isChatMediaPreviewable(task) ||
+                            canPullChatImagePreview(task);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: ChatMessageFrame(
+                            message: msg,
+                            senderName: _senderName(msg),
+                            child: OfferCardWidget(
+                              message: msg,
+                              task: task,
+                              busy: state.busy,
+                              onOpenPreview: canPreview && task != null
+                                  ? () => unawaited(
+                                        _openMediaPreview(
+                                          context,
+                                          state,
+                                          task,
+                                          msg,
+                                        ),
+                                      )
+                                  : null,
+                              onAccept: task == null ||
+                                      msg.direction !=
+                                          ChatDirection.inbound ||
+                                      (task.state !=
+                                              TransferTaskState.offered &&
+                                          task.state !=
+                                              TransferTaskState.failed)
+                                  ? null
+                                  : () => context
+                                      .read<DeviceChatCubit>()
+                                      .acceptOffer(task.id),
+                            ),
+                          ),
+                        );
+                      }
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
-                        child: OfferCardWidget(
+                        child: ChatMessageFrame(
                           message: msg,
-                          task: task,
-                          busy: state.busy,
-                          onOpenPreview: canPreview && task != null
-                              ? () => unawaited(
-                                    _openMediaPreview(context, state, task),
-                                  )
-                              : null,
-                          onAccept: task == null ||
-                                  msg.direction != ChatDirection.inbound ||
-                                  (task.state != TransferTaskState.offered &&
-                                      task.state != TransferTaskState.failed)
-                              ? null
-                              : () => context
-                                  .read<DeviceChatCubit>()
-                                  .acceptOffer(task.id),
+                          senderName: _senderName(msg),
+                          child: ChatBubbleWidget(message: msg),
                         ),
                       );
-                    }
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ChatBubbleWidget(message: msg),
-                    );
-                  },
-                );
-              },
+                    },
+                  );
+                },
+              ),
             ),
-          ),
-          SafeArea(
-            top: false,
-            child: Material(
-              color: Colors.white,
-              elevation: 8,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: '发送文件',
-                      onPressed: () =>
-                          context.read<DeviceChatCubit>().pickAndSendFiles(context),
-                      icon: const Icon(Icons.attach_file),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        minLines: 1,
-                        maxLines: 4,
-                        decoration: const InputDecoration(
-                          hintText: '输入消息',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                        ),
-                        onSubmitted: (_) => _send(context),
+            SafeArea(
+              top: false,
+              child: Material(
+                color: Colors.white,
+                elevation: 8,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: '发送文件',
+                        onPressed: () => context
+                            .read<DeviceChatCubit>()
+                            .pickAndSendFiles(context),
+                        icon: const Icon(Icons.attach_file),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      onPressed: () => _send(context),
-                      icon: const Icon(Icons.send),
-                    ),
-                  ],
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: const InputDecoration(
+                            hintText: '输入消息',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                          onSubmitted: (_) => _send(context),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        onPressed: () => _send(context),
+                        icon: const Icon(Icons.send),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
   }
 
@@ -218,13 +261,12 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     BuildContext context,
     DeviceChatState state,
     TransferTask task,
+    ChatMessage msg,
   ) async {
-    String? cachedPath;
+    String? path = task.localPath;
     if (!isChatMediaPreviewable(task) && canPullChatImagePreview(task)) {
       try {
-        cachedPath = await ChatOfferMediaCache().ensureOriginalCached(
-          task: task,
-        );
+        path = await ChatOfferMediaCache().ensureOriginalCached(task: task);
       } catch (e) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -233,14 +275,49 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
         return;
       }
     }
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('暂无法预览')),
+      );
+      return;
+    }
+
+    // 图片：专用预览页，下载按钮在图下方。
+    if (_isImageFileName(task.fileName)) {
+      final inboundPending = msg.direction == ChatDirection.inbound &&
+          (task.state == TransferTaskState.offered ||
+              task.state == TransferTaskState.failed);
+      final alreadySaved = msg.direction == ChatDirection.inbound &&
+          task.state == TransferTaskState.done;
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (ctx) => BlocProvider.value(
+            value: context.read<DeviceChatCubit>(),
+            child: _ChatImagePreviewHost(
+              taskId: task.id,
+              imagePath: path!,
+              title: task.fileName,
+              showDownload: inboundPending,
+              downloaded: alreadySaved,
+              onDownload: inboundPending
+                  ? () => context.read<DeviceChatCubit>().acceptOffer(task.id)
+                  : null,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // 视频等：走画廊。
     final current = fileEntryFromTransferTask(
       task,
-      overrideAbsolutePath: cachedPath,
+      overrideAbsolutePath: path,
     );
     if (current == null) return;
-    final cachedMap = <String, String>{
-      if (cachedPath != null) task.id: cachedPath,
-    };
+    final cachedMap = <String, String>{task.id: path};
     var media = chatSessionMediaEntries(
       messages: state.messages,
       tasksById: state.tasksById,
@@ -253,6 +330,45 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
       mediaFiles: media,
       current: current,
       isSelf: true,
+    );
+  }
+}
+
+/// 预览页包一层，便于监听 Cubit busy / 任务完成态刷新「已保存」。
+class _ChatImagePreviewHost extends StatelessWidget {
+  const _ChatImagePreviewHost({
+    required this.taskId,
+    required this.imagePath,
+    required this.title,
+    required this.showDownload,
+    required this.downloaded,
+    this.onDownload,
+  });
+
+  final String taskId;
+  final String imagePath;
+  final String title;
+  final bool showDownload;
+  final bool downloaded;
+  final Future<void> Function()? onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DeviceChatCubit, DeviceChatState>(
+      builder: (context, state) {
+        final busy = state.busy;
+        final latest = state.tasksById[taskId];
+        final done = downloaded || latest?.state == TransferTaskState.done;
+        return ChatImagePreviewPage(
+          imagePath: imagePath,
+          title: title,
+          downloading: busy && showDownload && !done,
+          downloaded: done,
+          onDownload: showDownload && !done && onDownload != null
+              ? () => unawaited(onDownload!())
+              : null,
+        );
+      },
     );
   }
 }
