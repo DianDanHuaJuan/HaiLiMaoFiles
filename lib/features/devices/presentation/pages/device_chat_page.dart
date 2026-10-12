@@ -80,20 +80,13 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
             builder: (context, snapshot) =>
                 Text(snapshot.data?.name ?? '聊天'),
           ),
-          actions: [
-            if (_peerHasNas(widget.peerId))
-              IconButton(
-                tooltip: '文件',
-                onPressed: () =>
-                    context.go(RoutePaths.deviceFilesFor(widget.peerId)),
-                icon: const Icon(Icons.folder_outlined),
-              ),
-            IconButton(
-              tooltip: '刷新待收',
-              onPressed: () => context.read<DeviceChatCubit>().refresh(),
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
+          // 对端开启 NAS 时：文件夹入口在标题下方靠右（不再放 actions，亦无刷新键）。
+          bottom: _peerHasNas(widget.peerId)
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(40),
+                  child: _ChatNasFilesBar(peerId: widget.peerId),
+                )
+              : null,
         ),
         body: Column(
         children: [
@@ -260,6 +253,29 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
       mediaFiles: media,
       current: current,
       isSelf: true,
+    );
+  }
+}
+
+/// AppBar 标题下方靠右：回对端文件浏览。
+class _ChatNasFilesBar extends StatelessWidget {
+  const _ChatNasFilesBar({required this.peerId});
+
+  final String peerId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 8, bottom: 4),
+        child: IconButton(
+          tooltip: '文件',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => context.go(RoutePaths.deviceFilesFor(peerId)),
+          icon: const Icon(Icons.folder_outlined),
+        ),
+      ),
     );
   }
 }
