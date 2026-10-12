@@ -43,6 +43,7 @@ import '../../core/storage/storage_root_store.dart';
 import '../../core/storage/switch_share_root.dart';
 import '../../core/task/transfer_task_store.dart';
 import '../../core/transfer/nas_transfer_service.dart';
+import '../../features/devices/application/chat_unread_store.dart';
 import '../../features/devices/application/offer_accept_service.dart';
 import '../../features/devices/data/datasources/chat_local_data_source.dart';
 import '../../features/devices/data/host_endpoints/pairing_endpoint.dart';
@@ -132,6 +133,7 @@ class ServiceLocator {
   LocalSystemStatsSource? _localSystemStatsSource;
   Future<OfferAcceptService>? _offerAcceptFuture;
   OfferAcceptService? _offerAcceptService;
+  ChatUnreadStore? _chatUnreadStore;
   LocalBasics? _localBasics;
   PermissionService? _permissionService;
   DeviceFileService? _deviceFileService;
@@ -442,11 +444,16 @@ class ServiceLocator {
     );
   }
 
+  ChatUnreadStore chatUnreadStore() {
+    return _chatUnreadStore ??= ChatUnreadStore(keyValueStore: keyValueStore);
+  }
+
   /// 互传编排（懒异步单例）。
   Future<OfferAcceptService> offerAcceptService() {
     return _offerAcceptFuture ??= () async {
       // 身份指纹就绪后再建 session
       await deviceIdentityService.identity;
+      final unread = chatUnreadStore();
       final service = OfferAcceptService(
         taskStore: await transferTaskStore(),
         chatRepository: await chatRepository(),
@@ -455,8 +462,10 @@ class ServiceLocator {
         session: realtimeSession(),
         hubRegistry: realtimeRegistry(),
         ensurePeerWs: (fp) => peerWsSession().enter(fp),
+        onInboundChatActivity: unread.mark,
         onOutboxChanged: refreshAnnouncePend,
       );
+      service.attachSessionEvents();
       _offerAcceptService = service;
       return service;
     }();

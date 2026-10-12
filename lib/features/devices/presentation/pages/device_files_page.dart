@@ -117,6 +117,8 @@ class _DeviceFilesView extends StatelessWidget {
                 onPressed: state.loading ? null : cubit.refresh,
                 icon: const Icon(Icons.refresh),
               ),
+              if (!cubit.isSelf && cubit.peerId != null)
+                _PeerChatAction(peerId: cubit.peerId!),
             ],
             bottom: PreferredSize(
               preferredSize: const Size.fromHeight(56),
@@ -837,6 +839,41 @@ class _ThumbOrIcon extends StatelessWidget {
       height: double.infinity,
       gaplessPlayback: true,
       filterQuality: FilterQuality.low,
+    );
+  }
+}
+
+/// 对端文件页 → 聊天入口；有未读时角标星号。
+class _PeerChatAction extends StatelessWidget {
+  const _PeerChatAction({required this.peerId});
+
+  final String peerId;
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = serviceLocator.chatUnreadStore();
+    return ListenableBuilder(
+      listenable: unread,
+      builder: (context, _) {
+        final showStar = unread.hasUnread(peerId);
+        return IconButton(
+          tooltip: '聊天',
+          onPressed: () => context.go(RoutePaths.deviceChatFor(peerId)),
+          icon: Badge(
+            isLabelVisible: showStar,
+            label: const Text(
+              '*',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+            backgroundColor: const Color(0xFFE53935),
+            child: const Icon(Icons.chat_bubble_outline),
+          ),
+        );
+      },
     );
   }
 }

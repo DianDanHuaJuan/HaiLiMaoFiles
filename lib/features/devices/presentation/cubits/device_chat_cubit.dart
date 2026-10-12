@@ -47,7 +47,6 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
   final String peerId;
   OfferAcceptService? _offers;
   StreamSubscription? _changesSub;
-  StreamSubscription? _wsSub;
 
   Future<void> start() async {
     emit(state.copyWith(connecting: true, clearError: true));
@@ -55,11 +54,10 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
       await serviceLocator.ensureTransferStack();
       await serviceLocator.ensureHostRunning();
       _offers = await serviceLocator.offerAcceptService();
+      // 出站 session 事件由 OfferAcceptService.attachSessionEvents 全局处理。
+      serviceLocator.chatUnreadStore().setViewingPeer(peerId);
       await _offers!.expireOffers();
       await serviceLocator.peerWsSession().enter(peerId);
-      _wsSub ??= serviceLocator.realtimeSession().events.listen((event) {
-        unawaited(_offers!.handleInboundEvent(peerId, event));
-      });
       await _offers!.syncPendingFromPeer(peerId);
       await _reload();
       _changesSub ??= _offers!.changes.listen((_) => _reload());
@@ -152,7 +150,7 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
   @override
   Future<void> close() async {
     await _changesSub?.cancel();
-    await _wsSub?.cancel();
+    serviceLocator.chatUnreadStore().clearViewingIf(peerId);
     return super.close();
   }
 }

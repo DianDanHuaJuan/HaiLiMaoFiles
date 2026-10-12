@@ -76,6 +76,8 @@ class _DevicesPageState extends State<DevicesPage> {
         .onlinePairedStream
         .listen(_onOnlinePaired);
     unawaited(_loadTransferHints());
+    // 确保全局收包管道就绪，列表红点才能随入站消息更新。
+    unawaited(serviceLocator.offerAcceptService());
     unawaited(
       serviceLocator.localBasics.refresh(stats: false, address: true),
     );
@@ -193,7 +195,6 @@ class _DevicesPageState extends State<DevicesPage> {
                         future: _identity,
                         builder: (context, snapshot) {
                           final name = snapshot.data?.deviceName ?? '本机';
-                          final brand = snapshot.data?.brand.trim() ?? '';
                           final ip = _displayIp(hostIp);
                           return _DeviceCard(
                             title: name,
@@ -203,8 +204,7 @@ class _DevicesPageState extends State<DevicesPage> {
                                 color: _tagSelfBlue,
                               ),
                             ],
-                            subtitle: _brandIpLine(
-                              brand: brand,
+                            subtitle: _ipLine(
                               ip: ip,
                               nasOn: nasState.enabled,
                             ),
@@ -239,8 +239,9 @@ const Color _cardBorder = Color(0xFFD0E8D4);
 const Color _tagSelfBlue = Color(0xFF3B82F6);
 const Color _tagTrustedGreen = Color(0xFF2F6B45);
 const Color _tagDiscoveredGreen = Color(0xFF5FA87A);
-const Color _subtitleGreen = Color(0xFF7DB892);
-const Color _nasHintGreen = Color(0xFF5FA87A);
+const Color _subtitleGray = Color(0xFF5C5A55);
+const Color _nasHintGreen = Color(0xFF7DB892);
+const Color _unreadDotRed = Color(0xFFE53935);
 
 String _displayIp(String? raw) {
   final s = raw?.trim() ?? '';
@@ -254,29 +255,19 @@ String _displayIp(String? raw) {
   return parsed?.host ?? '';
 }
 
-String _brandIpLine({
-  required String brand,
-  required String ip,
-  bool nasOn = false,
-}) {
-  final b = brand.trim();
-  final base = b.isNotEmpty && ip.isNotEmpty
-      ? '$b · $ip'
-      : b.isNotEmpty
-          ? b
-          : ip.isNotEmpty
-              ? ip
-              : '地址未知';
+/// 副标题：仅 IP（+ 可选 NAS 标注），不含品牌。
+String _ipLine({required String ip, bool nasOn = false}) {
+  final base = ip.isNotEmpty ? ip : '地址未知';
   if (!nasOn) return base;
-  return '$base · NAS服务开启';
+  return '$base · NAS服务';
 }
 
 TextSpan _subtitleSpans(String subtitle) {
-  const nasSuffix = 'NAS服务开启';
+  const nasSuffix = 'NAS服务';
   const baseStyle = TextStyle(
     fontSize: 13,
     height: 1.25,
-    color: _subtitleGreen,
+    color: _subtitleGray,
   );
   const nasStyle = TextStyle(
     fontSize: 13,
@@ -299,7 +290,6 @@ TextSpan _subtitleSpans(String subtitle) {
 class _DeviceRowData {
   const _DeviceRowData._({
     required this.title,
-    required this.brand,
     required this.ip,
     required this.kind,
     required this.nasOn,
@@ -316,9 +306,6 @@ class _DeviceRowData {
   }) {
     return _DeviceRowData._(
       title: peer.name,
-      brand: peer.brand.trim().isNotEmpty
-          ? peer.brand.trim()
-          : online.brand.trim(),
       ip: _displayIp(online.address),
       kind: _DeviceKind.paired,
       nasOn: online.nasService,
@@ -331,7 +318,6 @@ class _DeviceRowData {
   factory _DeviceRowData.discovered(OnlinePeer device) {
     return _DeviceRowData._(
       title: device.name,
-      brand: device.brand.trim(),
       ip: _displayIp(device.address),
       kind: _DeviceKind.discovered,
       nasOn: device.nasService,
@@ -341,7 +327,6 @@ class _DeviceRowData {
   }
 
   final String title;
-  final String brand;
   final String ip;
   final _DeviceKind kind;
   final bool nasOn;
@@ -350,8 +335,7 @@ class _DeviceRowData {
   final OnlinePeer? online;
   final int pendingCount;
 
-  String get subtitle =>
-      _brandIpLine(brand: brand, ip: ip, nasOn: nasOn);
+  String get subtitle => _ipLine(ip: ip, nasOn: nasOn);
 
   /// 已信任（已配对在线）/ 新发现（未配对在线）。
   List<_DeviceTagLabel> get tags {
@@ -375,46 +359,56 @@ class _RemoteDeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _DeviceCard(
-      title: data.title,
-      tags: data.tags,
-      subtitle: data.subtitle,
-      onTap: () => _onTap(context),
-      onLongPress: data.kind == _DeviceKind.paired
-          ? () => unawaited(_confirmRevoke(context))
-          : null,
-      trailing: data.kind == _DeviceKind.discovered
-          ? const Icon(Icons.link, size: 20, color: Color(0xFF3D8A5A))
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (data.pendingCount > 0)
-                  Container(
-                    margin: const EdgeInsets.only(right: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF3D8A5A),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${data.pendingCount}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+    final fp = data.peer?.fingerprint;
+    final unread = serviceLocator.chatUnreadStore();
+    return ListenableBuilder(
+      listenable: unread,
+      builder: (context, _) {
+        final showDot =
+            fp != null && data.kind == _DeviceKind.paired && unread.hasUnread(fp);
+        return _DeviceCard(
+          title: data.title,
+          tags: data.tags,
+          subtitle: data.subtitle,
+          showUnreadDot: showDot,
+          onTap: () => _onTap(context),
+          onLongPress: data.kind == _DeviceKind.paired
+              ? () => unawaited(_confirmRevoke(context))
+              : null,
+          trailing: data.kind == _DeviceKind.discovered
+              ? const Icon(Icons.link, size: 20, color: Color(0xFF3D8A5A))
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (data.pendingCount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF3D8A5A),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${data.pendingCount}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 22,
+                      color: Color(0xFFB0ADA6),
                     ),
-                  ),
-                const Icon(
-                  Icons.chevron_right,
-                  size: 22,
-                  color: Color(0xFFB0ADA6),
+                  ],
                 ),
-              ],
-            ),
+        );
+      },
     );
   }
 
@@ -464,6 +458,7 @@ class _DeviceCard extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.trailing,
+    this.showUnreadDot = false,
   });
 
   final String title;
@@ -472,6 +467,7 @@ class _DeviceCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
+  final bool showUnreadDot;
 
   @override
   Widget build(BuildContext context) {
@@ -507,16 +503,33 @@ class _DeviceCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          color: Color(0xFF1A1918),
-                        ),
+                      Row(
+                        children: [
+                          if (showUnreadDot) ...[
+                            Container(
+                              width: 9,
+                              height: 9,
+                              margin: const EdgeInsets.only(right: 8),
+                              decoration: const BoxDecoration(
+                                color: _unreadDotRed,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
+                                height: 1.2,
+                                color: Color(0xFF1A1918),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       Text.rich(

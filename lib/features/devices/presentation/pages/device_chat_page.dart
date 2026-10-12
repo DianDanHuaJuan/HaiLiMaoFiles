@@ -2,17 +2,27 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
+import '../../../../app/router/route_paths.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/chat_media_preview.dart';
+import '../../application/chat_offer_media_cache.dart';
 import '../../domain/entities/chat_message.dart';
 import '../cubits/device_chat_cubit.dart';
 import '../widgets/chat_bubble_widget.dart';
 import '../widgets/offer_card_widget.dart';
+
+bool _peerHasNas(String peerId) {
+  for (final o in serviceLocator.peerRegistry().onlinePaired) {
+    if (o.fingerprint == peerId) return o.nasService;
+  }
+  return false;
+}
 
 /// chat 子页：文字气泡 + 报价卡（阶段 2）。
 class DeviceChatPage extends StatelessWidget {
@@ -71,6 +81,13 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                 Text(snapshot.data?.name ?? '聊天'),
           ),
           actions: [
+            if (_peerHasNas(widget.peerId))
+              IconButton(
+                tooltip: '文件',
+                onPressed: () =>
+                    context.go(RoutePaths.deviceFilesFor(widget.peerId)),
+                icon: const Icon(Icons.folder_outlined),
+              ),
             IconButton(
               tooltip: '刷新待收',
               onPressed: () => context.read<DeviceChatCubit>().refresh(),
@@ -117,16 +134,17 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                     final msg = state.messages[index];
                     if (msg.kind == ChatMessageKind.offer) {
                       final task = state.tasksById[msg.body];
-                      final canPreview = isChatMediaPreviewable(task);
+                      final canPreview = isChatMediaPreviewable(task) ||
+                          canPullChatImagePreview(task);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: OfferCardWidget(
                           message: msg,
                           task: task,
                           busy: state.busy,
-                          onOpenPreview: canPreview
+                          onOpenPreview: canPreview && task != null
                               ? () => unawaited(
-                                    _openMediaPreview(context, state, task!),
+                                    _openMediaPreview(context, state, task),
                                   )
                               : null,
                           onAccept: task == null ||
@@ -208,13 +226,35 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     DeviceChatState state,
     TransferTask task,
   ) async {
-    final current = fileEntryFromTransferTask(task);
+    String? cachedPath;
+    if (!isChatMediaPreviewable(task) && canPullChatImagePreview(task)) {
+      try {
+        cachedPath = await ChatOfferMediaCache().ensureOriginalCached(
+          task: task,
+        );
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+        return;
+      }
+    }
+    final current = fileEntryFromTransferTask(
+      task,
+      overrideAbsolutePath: cachedPath,
+    );
     if (current == null) return;
+    final cachedMap = <String, String>{
+      if (cachedPath != null) task.id: cachedPath,
+    };
     var media = chatSessionMediaEntries(
       messages: state.messages,
       tasksById: state.tasksById,
+      cachedPathsByTaskId: cachedMap,
     );
     if (media.isEmpty) media = [current];
+    if (!context.mounted) return;
     await openGalleryPreview(
       context: context,
       mediaFiles: media,

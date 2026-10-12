@@ -74,6 +74,18 @@ context.go(RoutePaths.devices);
 - 有出站/入站 WS 才推/收 `peer.status`；列表页无会话时动态区为「—」属预期。
 - 切到概览仍可看伙伴卡动态，因为会话刻意不断；回列表后应断开。
 
+### 出站 / 入站事件对称（聊天互传）
+
+业务 WS = 聊天 + NAS 文件 + status **共用**。详见 [`聊天互传路线综合策略.md`](./聊天互传路线综合策略.md)。
+
+| 方向 | 处理方 |
+|------|--------|
+| 入站 hub（对端连入 `/ws`） | `RealtimeHub.onEvent` → `OfferAcceptService.handleInboundEvent` |
+| 出站 session（本机连出） | `OfferAcceptService.attachSessionEvents`（全局，DI 就绪时挂一次） |
+
+**禁止**只在 `DeviceChatCubit` / 某一 Page 里订阅 `realtimeSession().events` 处理 chat/offer。  
+文件页只负责 UI（气泡 + 星号未读）；入库靠全局管道。
+
 ---
 
 ## PopScope 铁律（防整 App 卡死）
@@ -103,3 +115,4 @@ context.go(RoutePaths.devices);
 - **Announce / info / peer.status** 职责分离：见 peer 模型规划文档；勿把电量等遥测塞进 announce。
 - **Static（brand/model）持久化，Runtime 仅内存**：断线后动态区清空显示。
 - **改路由表时**：优先显式业务 leave，不要恢复全局 `bindRouter` 式监听。
+- **聊天互传能力与 NAS 落地**：见 [`聊天互传路线综合策略.md`](./聊天互传路线综合策略.md)。

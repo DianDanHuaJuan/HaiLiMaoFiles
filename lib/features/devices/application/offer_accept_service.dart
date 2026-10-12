@@ -19,6 +19,7 @@ import '../../../core/task/transfer_task_store.dart';
 import '../../../core/transfer/transfer_keep_alive.dart';
 import '../data/repositories/chat_repository.dart';
 import '../domain/entities/chat_message.dart';
+import 'chat_offer_media_cache.dart';
 
 /// 默认报价 TTL（24h）。
 const offerTtl = Duration(hours: 24);
@@ -33,6 +34,7 @@ class OfferAcceptService {
     required RealtimeSessionService session,
     required RealtimeConnectionRegistry hubRegistry,
     required Future<bool> Function(String peerFingerprint) ensurePeerWs,
+    void Function(String peerFingerprint)? onInboundChatActivity,
     MediaScanner? mediaScanner,
     Sha256StreamCalculator sha256 = const Sha256StreamCalculator(),
     Future<void> Function()? onOutboxChanged,
@@ -43,6 +45,7 @@ class OfferAcceptService {
         _session = session,
         _hub = hubRegistry,
         _ensurePeerWs = ensurePeerWs,
+        _onInboundChatActivity = onInboundChatActivity,
         _scanner = mediaScanner ?? MediaScanner(),
         _sha256 = sha256,
         _onOutboxChanged = onOutboxChanged;
@@ -54,6 +57,7 @@ class OfferAcceptService {
   final RealtimeSessionService _session;
   final RealtimeConnectionRegistry _hub;
   final Future<bool> Function(String peerFingerprint) _ensurePeerWs;
+  final void Function(String peerFingerprint)? _onInboundChatActivity;
   final MediaScanner _scanner;
   final Sha256StreamCalculator _sha256;
   final Future<void> Function()? _onOutboxChanged;
@@ -61,8 +65,47 @@ class OfferAcceptService {
   final _changes = StreamController<void>.broadcast();
   Stream<void> get changes => _changes.stream;
 
+  StreamSubscription<RealtimeEvent>? _sessionEventsSub;
+  bool _sessionEventsAttached = false;
+
   void _notify() {
     if (!_changes.isClosed) _changes.add(null);
+  }
+
+  void _markUnread(String peerFingerprint) {
+    _onInboundChatActivity?.call(peerFingerprint);
+  }
+
+  /// 全局监听出站 session 上的 chat/offer（与 hub onEvent 对称）。
+  ///
+  /// 文件页共用同一条 WS 时也能入库；勿再在 Page/Cubit 里重复订阅。
+  void attachSessionEvents() {
+    if (_sessionEventsAttached) return;
+    _sessionEventsAttached = true;
+    _sessionEventsSub = _session.events.listen((event) {
+      final fp = _session.connectedPeer;
+      if (fp == null || fp.isEmpty) return;
+      switch (event.type) {
+        case RealtimeEventType.chat:
+        case RealtimeEventType.offer:
+        case RealtimeEventType.accept:
+        case RealtimeEventType.receipt:
+          unawaited(handleInboundEvent(fp, event));
+          return;
+        case RealtimeEventType.ping:
+        case RealtimeEventType.pong:
+        case RealtimeEventType.peerStatus:
+        case RealtimeEventType.peerStatusGet:
+        case RealtimeEventType.unknown:
+          return;
+      }
+    });
+  }
+
+  Future<void> detachSessionEvents() async {
+    await _sessionEventsSub?.cancel();
+    _sessionEventsSub = null;
+    _sessionEventsAttached = false;
   }
 
   String _newId(String prefix) {
@@ -217,7 +260,10 @@ class OfferAcceptService {
       );
       added++;
     }
-    if (added > 0) _notify();
+    if (added > 0) {
+      _markUnread(peerFingerprint);
+      _notify();
+    }
     return added;
   }
 
@@ -243,6 +289,7 @@ class OfferAcceptService {
             createdAtMs: event.timestampMs,
           ),
         );
+        _markUnread(peerFingerprint);
         _notify();
         return;
       case RealtimeEventType.offer:
@@ -306,6 +353,7 @@ class OfferAcceptService {
         createdAtMs: now,
       ),
     );
+    _markUnread(peerFingerprint);
     _notify();
   }
 
@@ -365,6 +413,19 @@ class OfferAcceptService {
     }
 
     try {
+      // 已看过原图进缓存：晋升公共库，禁止二次全量拉取（综合策略 §5.2）。
+      if (rangeStart == 0) {
+        final cachedPath =
+            await ChatOfferMediaCache().cachedPathIfReady(task);
+        if (cachedPath != null) {
+          await _promoteCachedOffer(
+            task: task,
+            cachedPath: cachedPath,
+          );
+          return;
+        }
+      }
+
       late final ShareWriteResult written;
       if (destPath != null && rangeStart > 0) {
         written = ShareWriteResult(
@@ -486,6 +547,59 @@ class OfferAcceptService {
     }
   }
 
+  /// 缓存原图晋升到项目公共存储并回执（不再次走 payload）。
+  Future<void> _promoteCachedOffer({
+    required TransferTask task,
+    required String cachedPath,
+  }) async {
+    final src = File(cachedPath);
+    if (!await src.exists()) {
+      throw const AppException(code: 'cache_miss', message: '缓存已失效');
+    }
+    if (task.sha256Hex != null && task.sha256Hex!.isNotEmpty) {
+      final hash = await _sha256.hashFile(src);
+      if (hash != task.sha256Hex) {
+        throw const AppException(code: 'checksum', message: '校验失败');
+      }
+    }
+
+    final opened = await _writer.openWriteSink(
+      preferredFileName: task.fileName,
+      expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+      relativeDir: InboxCatalogService.relativeDirFor(task.peerFingerprint),
+    );
+    await opened.sink.close();
+    final dest = File(opened.result.absolutePath);
+    await src.copy(dest.path);
+    await _scanner.scanPath(dest.path);
+
+    final len = await dest.length();
+    await _tasks.updateState(
+      task.id,
+      TransferTaskState.done,
+      bytesTransferred: len,
+      localPath: dest.path,
+    );
+
+    final receipt = RealtimeEvent.create(
+      type: RealtimeEventType.receipt,
+      payload: {
+        'taskId': task.id,
+        'ok': true,
+        'sha256': task.sha256Hex,
+      },
+    );
+    _hub.sendTo(task.peerFingerprint, receipt);
+    await _ensurePeerWs(task.peerFingerprint);
+    await _session.send(receipt);
+    await _api.post(
+      task.peerFingerprint,
+      '/api/v1/transfer/receipt',
+      body: {'taskId': task.id, 'ok': true, 'sha256': task.sha256Hex},
+    );
+    _notify();
+  }
+
   /// 本机作为发送方：对端回执 HTTP 入口。
   Future<void> onReceiptHttp({
     required String fromPeer,
@@ -523,6 +637,7 @@ class OfferAcceptService {
         createdAtMs: createdAtMs,
       ),
     );
+    _markUnread(fromPeer);
     _notify();
   }
 

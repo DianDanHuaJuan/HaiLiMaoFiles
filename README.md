@@ -7,6 +7,7 @@
 开发涉及对端连接、设备列表导航、WS 状态时，请先读：
 
 - [docs/architecture_notes.md](docs/architecture_notes.md) — **对端 WS 显式 leave**、易遗漏断连的检查清单
+- [docs/聊天互传路线综合策略.md](docs/聊天互传路线综合策略.md) — 聊天/NAS 落地、收包对称、预览缓存
 - [docs/peer_device_model_and_status_plan.md](docs/peer_device_model_and_status_plan.md) — 伙伴模型与 `peer.status`
 
 ## Getting Started
