@@ -66,6 +66,15 @@ class _GalleryScaffold extends StatefulWidget {
 }
 
 class _GalleryScaffoldState extends State<_GalleryScaffold> {
+  static const _overlayStyle = SystemUiOverlayStyle(
+    statusBarColor: Colors.black,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: Colors.black,
+    systemNavigationBarIconBrightness: Brightness.light,
+    systemNavigationBarDividerColor: Colors.black,
+  );
+
   late final ExtendedPageController _pageController;
   bool _updatingFs = false;
 
@@ -74,14 +83,7 @@ class _GalleryScaffoldState extends State<_GalleryScaffold> {
     super.initState();
     final index = context.read<GalleryCubit>().state.currentIndex;
     _pageController = ExtendedPageController(initialPage: index);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.black,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: Colors.black,
-      systemNavigationBarIconBrightness: Brightness.light,
-      systemNavigationBarDividerColor: Colors.black,
-    ));
+    // 保持 edgeToEdge，仅着色系统栏；勿切 immersive（退出会抬壳底栏）。
     MediaKit.ensureInitialized();
     final cache = PaintingBinding.instance.imageCache;
     cache.maximumSize = 40;
@@ -96,7 +98,6 @@ class _GalleryScaffoldState extends State<_GalleryScaffold> {
     unawaited(
       SystemChrome.setPreferredOrientations(const <DeviceOrientation>[]),
     );
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
@@ -123,7 +124,6 @@ class _GalleryScaffoldState extends State<_GalleryScaffold> {
       } else {
         await SystemChrome.setPreferredOrientations(const []);
       }
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     } finally {
       _updatingFs = false;
     }
@@ -134,10 +134,13 @@ class _GalleryScaffoldState extends State<_GalleryScaffold> {
     final cubit = context.watch<GalleryCubit>();
     final files = cubit.mediaFiles;
     if (files.isEmpty) {
-      return const Scaffold(
-        backgroundColor: Colors.black,
-        body: Center(
-          child: Text('无可预览媒体', style: TextStyle(color: Colors.white70)),
+      return const AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _overlayStyle,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: Text('无可预览媒体', style: TextStyle(color: Colors.white70)),
+          ),
         ),
       );
     }
@@ -145,63 +148,73 @@ class _GalleryScaffoldState extends State<_GalleryScaffold> {
     final currentIndex = cubit.state.currentIndex;
     final isVideoFullscreen = cubit.state.isVideoFullscreen;
 
-    return PopScope(
-      canPop: !isVideoFullscreen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && isVideoFullscreen) {
-          unawaited(_setVideoFullscreen(false));
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: ColoredBox(
-          color: Colors.black,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ExtendedImageSlidePage(
-                slidePageBackgroundHandler: (offset, pageSize) =>
-                    defaultSlidePageBackgroundHandler(
-                      offset: offset,
-                      pageSize: pageSize,
-                      color: Colors.black,
-                      pageGestureAxis: SlideAxis.both,
-                    ),
-                child: ExtendedImageGesturePageView.builder(
-                  controller: _pageController,
-                  itemCount: files.length,
-                  onPageChanged: cubit.setIndex,
-                  itemBuilder: (context, index) {
-                    final file = files[index];
-                    final thumb = widget.thumbnails[file.relativePath] ??
-                        widget.thumbnails['${file.rootId}|${file.relativePath}'];
-                    return ColoredBox(
-                      color: Colors.black,
-                      child: _GalleryMediaPage(
-                        key: ValueKey('${file.rootId}|${file.relativePath}'),
-                        entry: file,
-                        isActive: index == currentIndex,
-                        isSelf: cubit.isSelf,
-                        peerFingerprint: cubit.peerFingerprint,
-                        thumbnail: thumb,
-                        isVideoFullscreen:
-                            isVideoFullscreen && index == currentIndex,
-                        onFullscreenChanged: _setVideoFullscreen,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: _overlayStyle,
+      child: PopScope(
+        canPop: !isVideoFullscreen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && isVideoFullscreen) {
+            unawaited(_setVideoFullscreen(false));
+          }
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: ColoredBox(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ExtendedImageSlidePage(
+                  slidePageBackgroundHandler: (offset, pageSize) =>
+                      defaultSlidePageBackgroundHandler(
+                        offset: offset,
+                        pageSize: pageSize,
+                        color: Colors.black,
+                        pageGestureAxis: SlideAxis.both,
                       ),
-                    );
-                  },
-                ),
-              ),
-              if (!isVideoFullscreen)
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 8,
-                  right: 8,
-                  child: IconButton(
-                    onPressed: _close,
-                    icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                  child: ExtendedImageGesturePageView.builder(
+                    controller: _pageController,
+                    itemCount: files.length,
+                    onPageChanged: cubit.setIndex,
+                    itemBuilder: (context, index) {
+                      final file = files[index];
+                      final thumb = widget.thumbnails[file.relativePath] ??
+                          widget.thumbnails[
+                              '${file.rootId}|${file.relativePath}'];
+                      return ColoredBox(
+                        color: Colors.black,
+                        child: _GalleryMediaPage(
+                          key: ValueKey(
+                            '${file.rootId}|${file.relativePath}',
+                          ),
+                          entry: file,
+                          isActive: index == currentIndex,
+                          isSelf: cubit.isSelf,
+                          peerFingerprint: cubit.peerFingerprint,
+                          thumbnail: thumb,
+                          isVideoFullscreen:
+                              isVideoFullscreen && index == currentIndex,
+                          onFullscreenChanged: _setVideoFullscreen,
+                        ),
+                      );
+                    },
                   ),
                 ),
-            ],
+                if (!isVideoFullscreen)
+                  Positioned(
+                    top: MediaQuery.paddingOf(context).top + 8,
+                    right: 8,
+                    child: IconButton(
+                      onPressed: _close,
+                      icon: const Icon(
+                        Icons.close,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

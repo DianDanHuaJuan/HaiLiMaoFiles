@@ -63,7 +63,8 @@ class _BottomNavigationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    // viewPadding：系统栏 inset 稳定；勿用 padding（immersive 时会变 0，退出抬底栏）。
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Container(
       height: 72 + bottomInset,
       decoration: BoxDecoration(
