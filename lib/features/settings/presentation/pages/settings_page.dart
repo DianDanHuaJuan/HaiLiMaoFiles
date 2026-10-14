@@ -4,20 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
-import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/common/app_exception.dart';
-import '../../../../core/identity/device_identity_service.dart';
-import '../../../../core/identity/peer.dart';
 import '../../../../core/storage/storage_constants.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_volumes.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
 
-/// 设置页（Tab2）：分组列表（doc/04 §五）。
+/// 设置页（Tab2）：仅设备身份 / 存储位置 / 文件备份 / 关于。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -26,16 +23,10 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  int _rootEpoch = 0;
-
   void _comingSoon(BuildContext context, [String? label]) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(label ?? '建设中')),
     );
-  }
-
-  void _bumpRoot() {
-    if (mounted) setState(() => _rootEpoch++);
   }
 
   @override
@@ -43,105 +34,33 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 112),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 112),
           children: [
             const SectionHeader(title: '设置'),
             const SizedBox(height: 24),
-            const _GroupLabel('本机'),
-            const SizedBox(height: 10),
-            FutureBuilder<DeviceIdentity>(
-              future: serviceLocator.deviceIdentityService.identity,
-              builder: (context, snapshot) {
-                final name = snapshot.data?.deviceName ?? '本机';
-                final model = snapshot.data?.model ?? '';
-                return SettingsEntryTile(
-                  icon: Icons.smartphone_outlined,
-                  title: name,
-                  subtitle: model.isEmpty ? '设备名称与型号' : model,
-                  onTap: () => _comingSoon(context, '设备详情建设中'),
-                );
-              },
-            ),
-            const SizedBox(height: 24),
-            const _GroupLabel('传输'),
-            const SizedBox(height: 10),
-            FutureBuilder<StorageRoot>(
-              key: ValueKey(_rootEpoch),
-              future: serviceLocator.storageRootStore().ensureCurrent(),
-              builder: (context, snapshot) {
-                final root = snapshot.data;
-                final subtitle =
-                    root?.displayName ?? StorageConstants.displayPathLabel;
-                return SettingsEntryTile(
+            SettingsGroup(
+              children: [
+                SettingsEntryTile(
+                  icon: Icons.badge_outlined,
+                  title: '设备身份',
+                  onTap: () => _comingSoon(context, '设备身份建设中'),
+                ),
+                SettingsEntryTile(
                   icon: Icons.folder_outlined,
-                  title: '共享位置',
-                  subtitle: subtitle,
+                  title: '存储位置',
                   onTap: () => unawaited(_showShareLocationSheet(context)),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.swap_horiz_outlined,
-              title: '传输列表',
-              subtitle: '进行中与历史任务',
-              onTap: () => context.push(RoutePaths.transfers),
-            ),
-            const SizedBox(height: 24),
-            const _GroupLabel('备份'),
-            const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.backup_outlined,
-              title: '文件备份',
-              subtitle: '立即备份图片与视频到 NAS 设备',
-              onTap: () => context.push(RoutePaths.backupPlans),
-            ),
-            const SizedBox(height: 24),
-            const _GroupLabel('网络'),
-            const SizedBox(height: 10),
-            ValueListenableBuilder<String>(
-              valueListenable: serviceLocator.hostAddressListenable,
-              builder: (context, address, _) => SettingsEntryTile(
-                icon: Icons.lan_outlined,
-                title: '局域网地址',
-                subtitle: address,
-                onTap: () => context.go(RoutePaths.overview),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.hub_outlined,
-              title: 'NAS 文件共享',
-              subtitle: '在概览本机卡开关',
-              onTap: () => context.go(RoutePaths.overview),
-            ),
-            const SizedBox(height: 24),
-            const _GroupLabel('安全'),
-            const SizedBox(height: 10),
-            ValueListenableBuilder<List<Peer>>(
-              valueListenable: serviceLocator.pairedPeers,
-              builder: (context, peers, _) => SettingsEntryTile(
-                icon: Icons.security_outlined,
-                title: '已配对设备',
-                subtitle: peers.isEmpty ? '暂无' : '共 ${peers.length} 台',
-                onTap: () => unawaited(goToDevicesList(context)),
-              ),
-            ),
-            const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.qr_code_2_outlined,
-              title: '连接码',
-              subtitle: '在概览页右上角打开，约 3 分钟有效',
-              onTap: () => context.go(RoutePaths.overview),
-            ),
-            const SizedBox(height: 24),
-            const _GroupLabel('关于'),
-            const SizedBox(height: 10),
-            SettingsEntryTile(
-              icon: Icons.info_outline,
-              title: '关于铥棒文件',
-              subtitle: '版本与开源许可',
-              onTap: () => _comingSoon(context, '关于页建设中'),
+                ),
+                SettingsEntryTile(
+                  icon: Icons.backup_outlined,
+                  title: '文件备份',
+                  onTap: () => context.push(RoutePaths.backupPlans),
+                ),
+                SettingsEntryTile(
+                  icon: Icons.info_outline,
+                  title: '关于',
+                  onTap: () => _comingSoon(context, '关于页建设中'),
+                ),
+              ],
             ),
           ],
         ),
@@ -157,13 +76,10 @@ class _SettingsPageState extends State<SettingsPage> {
         onChanged: () => Navigator.of(sheetContext).pop(true),
       ),
     );
-    if (changed == true) {
-      _bumpRoot();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('共享位置已更新')),
-        );
-      }
+    if (changed == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('存储位置已更新')),
+      );
     }
   }
 }
@@ -311,7 +227,7 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('共享位置', style: theme.textTheme.titleLarge),
+          Text('存储位置', style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
             '接收文件只写入当前共享根，不自动切盘。可改到外置 OTG U 盘；'
@@ -509,24 +425,6 @@ class _VolumeTile extends StatelessWidget {
       ),
       trailing: const Icon(Icons.chevron_right),
       onTap: enabled ? onTap : null,
-    );
-  }
-}
-
-class _GroupLabel extends StatelessWidget {
-  const _GroupLabel(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: const Color(0xFF8B867C),
-          ),
     );
   }
 }

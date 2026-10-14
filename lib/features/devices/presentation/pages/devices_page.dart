@@ -523,7 +523,7 @@ class _DeviceCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 17,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
                           height: 1.2,
                           color: Color(0xFF1A1918),
