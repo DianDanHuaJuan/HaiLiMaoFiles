@@ -20,6 +20,7 @@ import '../../../core/transfer/transfer_keep_alive.dart';
 import '../data/repositories/chat_repository.dart';
 import '../domain/entities/chat_message.dart';
 import 'chat_offer_media_cache.dart';
+import 'chat_offer_poster.dart';
 
 /// 默认报价 TTL（24h）。
 const offerTtl = Duration(hours: 24);
@@ -37,6 +38,7 @@ class OfferAcceptService {
     void Function(String peerFingerprint)? onInboundChatActivity,
     MediaScanner? mediaScanner,
     Sha256StreamCalculator sha256 = const Sha256StreamCalculator(),
+    ChatOfferPoster? poster,
     Future<void> Function()? onOutboxChanged,
   })  : _tasks = taskStore,
         _chat = chatRepository,
@@ -48,6 +50,7 @@ class OfferAcceptService {
         _onInboundChatActivity = onInboundChatActivity,
         _scanner = mediaScanner ?? MediaScanner(),
         _sha256 = sha256,
+        _poster = poster ?? ChatOfferPoster(),
         _onOutboxChanged = onOutboxChanged;
 
   final TransferTaskStore _tasks;
@@ -60,6 +63,7 @@ class OfferAcceptService {
   final void Function(String peerFingerprint)? _onInboundChatActivity;
   final MediaScanner _scanner;
   final Sha256StreamCalculator _sha256;
+  final ChatOfferPoster _poster;
   final Future<void> Function()? _onOutboxChanged;
 
   final _changes = StreamController<void>.broadcast();
@@ -115,15 +119,18 @@ class OfferAcceptService {
   }
 
   /// 选文件 → 创建本机 offer 任务 + 出站聊天行 → 尽量推送给对端。
+  ///
+  /// 不在发送前整文件 hash（OTG 友好）；完整提供 payload 时流式算摘要。
+  /// [mediaAssetIdByPath]：相册 AssetEntity.id，用于系统缩略图作视频封面。
   Future<List<TransferTask>> sendFiles({
     required String peerFingerprint,
     required List<File> files,
+    Map<String, String>? mediaAssetIdByPath,
   }) async {
     final created = <TransferTask>[];
     for (final file in files) {
       if (!await file.exists()) continue;
       final size = await file.length();
-      final hash = await _sha256.hashFile(file);
       final id = _newId('offer');
       final now = DateTime.now().millisecondsSinceEpoch;
       final task = TransferTask(
@@ -135,7 +142,6 @@ class OfferAcceptService {
         sizeBytes: size,
         createdAtMs: now,
         updatedAtMs: now,
-        sha256Hex: hash,
         localPath: file.path,
         ttlExpireAtMs: now + offerTtl.inMilliseconds,
       );
@@ -159,7 +165,6 @@ class OfferAcceptService {
           'taskId': id,
           'fileName': task.fileName,
           'sizeBytes': task.sizeBytes,
-          'sha256': task.sha256Hex,
           'ttlExpireAtMs': task.ttlExpireAtMs,
         },
       );
@@ -169,6 +174,13 @@ class OfferAcceptService {
         final ok = await _ensurePeerWs(peerFingerprint);
         if (ok) await _session.send(event);
       }
+
+      final assetId = mediaAssetIdByPath?[file.path];
+      unawaited(
+        _poster
+            .ensureLocalPoster(task: task, mediaAssetId: assetId)
+            .then((_) => _notify()),
+      );
     }
     await _onOutboxChanged?.call();
     _notify();
@@ -304,14 +316,13 @@ class OfferAcceptService {
       case RealtimeEventType.receipt:
         final taskId = event.payload['taskId'] as String?;
         if (taskId == null) return;
-        final ok = event.payload['ok'] as bool? ?? false;
-        await _tasks.updateState(
-          taskId,
-          ok ? TransferTaskState.done : TransferTaskState.failed,
-          errorMessage: event.payload['error'] as String?,
+        await onReceiptHttp(
+          fromPeer: peerFingerprint,
+          taskId: taskId,
+          ok: event.payload['ok'] as bool? ?? false,
+          error: event.payload['error'] as String?,
+          sha256: event.payload['sha256'] as String?,
         );
-        await _onOutboxChanged?.call();
-        _notify();
         return;
       case RealtimeEventType.ping:
       case RealtimeEventType.pong:
@@ -365,8 +376,8 @@ class OfferAcceptService {
     if (task == null) {
       throw const AppException(code: 'not_found', message: '报价不存在');
     }
+    // 以本地半成品路径为准；勿依赖 bytesTransferred（小进度可能未落库）。
     final resumable = task.localPath != null &&
-        task.bytesTransferred > 0 &&
         (task.state == TransferTaskState.failed ||
             task.state == TransferTaskState.transferring ||
             task.state == TransferTaskState.accepted);
@@ -453,6 +464,24 @@ class OfferAcceptService {
       }
 
       final dest = File(destPath);
+      // 已收满：只做校验，不再拉网。
+      if (task.sizeBytes > 0 && rangeStart >= task.sizeBytes) {
+        final acc = _sha256.accumulator();
+        await _feedHashPrefix(acc, dest, rangeStart);
+        final digest = acc.finish();
+        await _finishDownload(
+          task: task,
+          dest: dest,
+          downloaded: rangeStart,
+          digest: digest,
+        );
+        return;
+      }
+
+      final acc = _sha256.accumulator();
+      if (rangeStart > 0) {
+        await _feedHashPrefix(acc, dest, rangeStart);
+      }
       var lastReported = rangeStart;
       final downloaded = await _api.downloadToFile(
         task.peerFingerprint,
@@ -460,6 +489,7 @@ class OfferAcceptService {
         destFile: dest,
         query: {'id': taskId},
         rangeStart: rangeStart,
+        onChunk: acc.add,
         onBytes: (n) {
           if (n - lastReported >= 256 * 1024) {
             lastReported = n;
@@ -478,40 +508,13 @@ class OfferAcceptService {
       if (downloaded == null) {
         throw const AppException(code: 'download', message: '下载失败');
       }
-
-      if (task.sha256Hex != null && task.sha256Hex!.isNotEmpty) {
-        final hash = await _sha256.hashFile(dest);
-        if (hash != task.sha256Hex) {
-          throw const AppException(code: 'checksum', message: '校验失败');
-        }
-      }
-
-      await _scanner.scanPath(dest.path);
-
-      await _tasks.updateState(
-        taskId,
-        TransferTaskState.done,
-        bytesTransferred: downloaded,
-        localPath: dest.path,
+      final digest = acc.finish();
+      await _finishDownload(
+        task: task,
+        dest: dest,
+        downloaded: downloaded,
+        digest: digest,
       );
-
-      final receipt = RealtimeEvent.create(
-        type: RealtimeEventType.receipt,
-        payload: {
-          'taskId': taskId,
-          'ok': true,
-          'sha256': task.sha256Hex,
-        },
-      );
-      _hub.sendTo(task.peerFingerprint, receipt);
-      await _ensurePeerWs(task.peerFingerprint);
-      await _session.send(receipt);
-      await _api.post(
-        task.peerFingerprint,
-        '/api/v1/transfer/receipt',
-        body: {'taskId': taskId, 'ok': true, 'sha256': task.sha256Hex},
-      );
-      _notify();
     } catch (e, st) {
       AppLogger.log(
         'accept failed: $e',
@@ -548,6 +551,75 @@ class OfferAcceptService {
     }
   }
 
+  Future<void> _feedHashPrefix(
+    Sha256Accumulator acc,
+    File file,
+    int length,
+  ) async {
+    if (length <= 0) return;
+    final existing = await file.length();
+    final end = length > existing ? existing : length;
+    if (end <= 0) return;
+    await for (final chunk in file.openRead(0, end)) {
+      acc.add(chunk);
+    }
+  }
+
+  Future<void> _finishDownload({
+    required TransferTask task,
+    required File dest,
+    required int downloaded,
+    required String digest,
+  }) async {
+    if (task.sizeBytes > 0 && downloaded != task.sizeBytes) {
+      throw AppException(
+        code: 'size',
+        message: '大小不符（$downloaded / ${task.sizeBytes}）',
+      );
+    }
+    final expected = task.sha256Hex;
+    if (expected != null && expected.isNotEmpty && digest != expected) {
+      throw const AppException(code: 'checksum', message: '校验失败');
+    }
+
+    await _scanner.scanPath(dest.path);
+    await _tasks.updateState(
+      task.id,
+      TransferTaskState.done,
+      bytesTransferred: downloaded,
+      localPath: dest.path,
+      sha256Hex: digest,
+    );
+
+    final receipt = RealtimeEvent.create(
+      type: RealtimeEventType.receipt,
+      payload: {
+        'taskId': task.id,
+        'ok': true,
+        'sha256': digest,
+      },
+    );
+    _hub.sendTo(task.peerFingerprint, receipt);
+    await _ensurePeerWs(task.peerFingerprint);
+    await _session.send(receipt);
+    await _api.post(
+      task.peerFingerprint,
+      '/api/v1/transfer/receipt',
+      body: {'taskId': task.id, 'ok': true, 'sha256': digest},
+    );
+    await _discardChatPreviewCaches(task.id);
+    _notify();
+  }
+
+  Future<void> _discardChatPreviewCaches(String taskId) async {
+    try {
+      await ChatOfferMediaCache().discard(taskId);
+    } catch (_) {}
+    try {
+      await _poster.discard(taskId);
+    } catch (_) {}
+  }
+
   /// 缓存原图晋升到项目公共存储并回执（不再次走 payload）。
   Future<void> _promoteCachedOffer({
     required TransferTask task,
@@ -557,11 +629,11 @@ class OfferAcceptService {
     if (!await src.exists()) {
       throw const AppException(code: 'cache_miss', message: '缓存已失效');
     }
-    if (task.sha256Hex != null && task.sha256Hex!.isNotEmpty) {
-      final hash = await _sha256.hashFile(src);
-      if (hash != task.sha256Hex) {
-        throw const AppException(code: 'checksum', message: '校验失败');
-      }
+    final digest = await _sha256.hashFile(src);
+    if (task.sha256Hex != null &&
+        task.sha256Hex!.isNotEmpty &&
+        digest != task.sha256Hex) {
+      throw const AppException(code: 'checksum', message: '校验失败');
     }
 
     final opened = await _writer.openWriteSink(
@@ -580,6 +652,7 @@ class OfferAcceptService {
       TransferTaskState.done,
       bytesTransferred: len,
       localPath: dest.path,
+      sha256Hex: digest,
     );
 
     final receipt = RealtimeEvent.create(
@@ -587,7 +660,7 @@ class OfferAcceptService {
       payload: {
         'taskId': task.id,
         'ok': true,
-        'sha256': task.sha256Hex,
+        'sha256': digest,
       },
     );
     _hub.sendTo(task.peerFingerprint, receipt);
@@ -596,25 +669,50 @@ class OfferAcceptService {
     await _api.post(
       task.peerFingerprint,
       '/api/v1/transfer/receipt',
-      body: {'taskId': task.id, 'ok': true, 'sha256': task.sha256Hex},
+      body: {'taskId': task.id, 'ok': true, 'sha256': digest},
     );
+    await _discardChatPreviewCaches(task.id);
     _notify();
   }
 
-  /// 本机作为发送方：对端回执 HTTP 入口。
+  /// 本机作为发送方：对端回执 HTTP / WS 入口。
   Future<void> onReceiptHttp({
     required String fromPeer,
     required String taskId,
     required bool ok,
     String? error,
+    String? sha256,
   }) async {
     final task = await _tasks.findById(taskId);
     if (task == null) return;
     if (task.peerFingerprint != fromPeer) return;
+
+    var finalOk = ok;
+    String? finalError = error;
+    if (finalOk && sha256 != null && sha256.isNotEmpty) {
+      var expected = task.sha256Hex;
+      if (expected == null || expected.isEmpty) {
+        final path = task.localPath;
+        if (path != null && path.isNotEmpty && await File(path).exists()) {
+          expected = await _sha256.hashFile(File(path));
+          await _tasks.updateSha256Hex(taskId, expected);
+        }
+      }
+      if (expected != null &&
+          expected.isNotEmpty &&
+          expected != sha256) {
+        finalOk = false;
+        finalError = '校验失败';
+      } else if (expected == null || expected.isEmpty) {
+        await _tasks.updateSha256Hex(taskId, sha256);
+      }
+    }
+
     await _tasks.updateState(
       taskId,
-      ok ? TransferTaskState.done : TransferTaskState.failed,
-      errorMessage: error,
+      finalOk ? TransferTaskState.done : TransferTaskState.failed,
+      errorMessage: finalError,
+      sha256Hex: finalOk ? sha256 : null,
     );
     await _onOutboxChanged?.call();
     _notify();

@@ -8,6 +8,7 @@ import '../../../core/file_provider/file_entry.dart';
 import '../../../core/protocol/nas_api_paths.dart';
 import '../../../core/storage/media_library_service.dart';
 import '../../../core/storage/media_scanner.dart';
+import '../../../core/storage/nas_peer_preview_cache.dart';
 import '../../../core/storage/share_receive_paths.dart';
 import '../presentation/cubit/gallery_original_download_state.dart';
 
@@ -66,6 +67,10 @@ class ViewOriginalUseCase {
     }
     final dest = await cacheFileFor(entry);
     if (await dest.exists() && await dest.length() > 0) {
+      await NasPeerPreviewCache.instance.track(
+        peerFingerprint: fp,
+        absolutePath: dest.path,
+      );
       return GalleryOriginalDownloadState(localPath: dest.path);
     }
     final n = await serviceLocator.peerApiClient().downloadToFile(
@@ -85,6 +90,10 @@ class ViewOriginalUseCase {
     if (n == null || n <= 0) {
       return const GalleryOriginalDownloadState(errorMessage: '原图下载失败');
     }
+    await NasPeerPreviewCache.instance.track(
+      peerFingerprint: fp,
+      absolutePath: dest.path,
+    );
     return GalleryOriginalDownloadState(localPath: dest.path);
   }
 }

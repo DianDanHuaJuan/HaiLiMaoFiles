@@ -37,6 +37,7 @@ import '../../core/realtime/realtime_connection_registry.dart';
 import '../../core/realtime/realtime_hub.dart';
 import '../../core/realtime/realtime_session_service.dart';
 import '../../core/storage/media_library_service.dart';
+import '../../core/storage/nas_peer_preview_cache.dart';
 import '../../core/storage/share_reader.dart';
 import '../../core/storage/share_writer.dart';
 import '../../core/storage/storage_root_store.dart';
@@ -705,6 +706,10 @@ class ServiceLocator {
         PayloadEndpoint.path,
         PayloadEndpoint(taskStore: tasks).handler,
       );
+      router.get(
+        PosterEndpoint.path,
+        PosterEndpoint(taskStore: tasks).handler,
+      );
       router.post(
         ReceiptEndpoint.path,
         ReceiptEndpoint(offerAccept: offers).handler,
@@ -772,6 +777,20 @@ class ServiceLocator {
     if (pairedPeers.value.isNotEmpty) {
       unawaited(ensureTransferStack());
     }
+
+    // 对端 NAS 预览缓存：杀进程残留的 active 会话在此扫尾。
+    unawaited(
+      NasPeerPreviewCache.instance.purgeStaleOnLaunch().catchError(
+        (Object e, StackTrace st) {
+          AppLogger.log(
+            'nas preview cache purge FAILED',
+            scope: 'boot',
+            error: e,
+            stackTrace: st,
+          );
+        },
+      ),
+    );
 
     AppLogger.log('deferred startup done', scope: 'boot');
   }

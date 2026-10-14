@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../common/app_logger.dart';
+import '../storage/nas_peer_preview_cache.dart';
 import 'realtime_session_service.dart';
 
 /// 对端业务会话门面：聊天 / NAS 文件页共用一条出站 WS。
@@ -9,15 +12,19 @@ import 'realtime_session_service.dart';
 ///
 /// 不要在启动时监听 GoRouter.state（空 matches 会 Bad state: No element）。
 /// 回列表必须走显式 leave（见 docs/architecture_notes.md）。
+/// NAS 预览磁盘缓存随会话结束清理（见 docs/对端NAS预览缓存策略.md）。
 class PeerWsSession {
   PeerWsSession({
     required RealtimeSessionService Function() session,
     required Future<void> Function() ensureHostRunning,
+    NasPeerPreviewCache? previewCache,
   })  : _session = session,
-        _ensureHostRunning = ensureHostRunning;
+        _ensureHostRunning = ensureHostRunning,
+        _previewCache = previewCache ?? NasPeerPreviewCache.instance;
 
   final RealtimeSessionService Function() _session;
   final Future<void> Function() _ensureHostRunning;
+  final NasPeerPreviewCache _previewCache;
 
   String? _activePeerFp;
 
@@ -37,18 +44,20 @@ class PeerWsSession {
       return session.connect(fp);
     }
 
-    if (_activePeerFp != null &&
-        _activePeerFp != fp &&
-        session.isConnected) {
+    if (_activePeerFp != null && _activePeerFp != fp) {
+      final prev = _activePeerFp!;
       AppLogger.log(
         'peer ws switch',
         scope: 'realtime',
         details: {
-          'from': _short(fp: _activePeerFp!),
+          'from': _short(fp: prev),
           'to': _short(fp: fp),
         },
       );
-      await session.disconnect();
+      if (session.isConnected) {
+        await session.disconnect();
+      }
+      unawaited(_previewCache.endPeerSession(prev));
     }
 
     _activePeerFp = fp;
@@ -62,11 +71,15 @@ class PeerWsSession {
   /// 用户退回设备列表：结束当前对端会话。
   Future<void> leaveToDevicesList() async {
     final session = _session();
-    final had = _activePeerFp != null || session.isConnected;
+    final leaving = _activePeerFp;
+    final had = leaving != null || session.isConnected;
     _activePeerFp = null;
     if (!had) return;
     AppLogger.log('peer ws leave devices list', scope: 'realtime');
     await session.disconnect();
+    if (leaving != null) {
+      await _previewCache.endPeerSession(leaving);
+    }
   }
 
   String _short({required String fp}) =>

@@ -16,6 +16,7 @@ import '../cubits/device_chat_cubit.dart';
 import '../widgets/chat_bubble_widget.dart';
 import '../widgets/chat_image_preview_page.dart';
 import '../widgets/chat_message_frame.dart';
+import '../widgets/chat_video_preview_page.dart';
 import '../widgets/offer_card_widget.dart';
 
 bool _peerHasNas(String peerId) {
@@ -29,6 +30,12 @@ bool _isImageFileName(String name) {
   final lower = name.toLowerCase();
   const images = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic'];
   return images.any(lower.endsWith);
+}
+
+bool _isVideoFileName(String name) {
+  final lower = name.toLowerCase();
+  const videos = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.3gp'];
+  return videos.any(lower.endsWith);
 }
 
 /// chat 子页：文字气泡 + 报价卡（阶段 2）。
@@ -181,7 +188,8 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                       if (msg.kind == ChatMessageKind.offer) {
                         final task = state.tasksById[msg.body];
                         final canPreview = isChatMediaPreviewable(task) ||
-                            canPullChatImagePreview(task);
+                            canPullChatImagePreview(task) ||
+                            canPullChatVideoPreview(task);
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 12),
                           child: ChatMessageFrame(
@@ -193,7 +201,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                               busy: state.busy,
                               onOpenPreview: canPreview && task != null
                                   ? () => unawaited(
-                                        _openMediaPreview(
+                                        _onOfferMediaTap(
                                           context,
                                           state,
                                           task,
@@ -324,39 +332,59 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     context.read<DeviceChatCubit>().sendText(text);
   }
 
+  Future<void> _onOfferMediaTap(
+    BuildContext context,
+    DeviceChatState state,
+    TransferTask task,
+    ChatMessage msg,
+  ) async {
+    await _openMediaPreview(context, state, task, msg);
+  }
+
   Future<void> _openMediaPreview(
     BuildContext context,
     DeviceChatState state,
     TransferTask task,
     ChatMessage msg,
   ) async {
+    // 已正式落盘：只走 localPath，禁止再进预览缓存（策略 §B）。
     String? path = task.localPath;
-    if (!isChatMediaPreviewable(task) && canPullChatImagePreview(task)) {
-      try {
-        path = await ChatOfferMediaCache().ensureOriginalCached(task: task);
-      } catch (e) {
+    final localReady = path != null &&
+        path.isNotEmpty &&
+        File(path).existsSync();
+    if (!localReady) {
+      final needCache = !isChatMediaPreviewable(task) &&
+          (canPullChatImagePreview(task) || canPullChatVideoPreview(task));
+      if (needCache) {
+        path = await context.read<DeviceChatCubit>().cacheOfferForPreview(task);
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e')),
-        );
-        return;
+        if (path == null) return;
+      } else {
+        path = await ChatOfferMediaCache().cachedPathIfReady(task);
       }
     }
     if (path == null || path.isEmpty || !File(path).existsSync()) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('暂无法预览')),
+        SnackBar(
+          content: Text(
+            task.state == TransferTaskState.done
+                ? '本地文件已不存在'
+                : '暂无法预览',
+          ),
+        ),
       );
       return;
     }
 
-    // 图片：专用预览页，下载按钮在图下方。
+    final inboundPending = msg.direction == ChatDirection.inbound &&
+        (task.state == TransferTaskState.offered ||
+            task.state == TransferTaskState.failed);
+    final alreadySaved = msg.direction == ChatDirection.inbound &&
+        task.state == TransferTaskState.done;
+
+    // 图片 / 视频：专用预览页，下载按钮在下方 → 晋升公共库。
     if (_isImageFileName(task.fileName)) {
-      final inboundPending = msg.direction == ChatDirection.inbound &&
-          (task.state == TransferTaskState.offered ||
-              task.state == TransferTaskState.failed);
-      final alreadySaved = msg.direction == ChatDirection.inbound &&
-          task.state == TransferTaskState.done;
       if (!context.mounted) return;
       await Navigator.of(context, rootNavigator: true).push<void>(
         MaterialPageRoute(
@@ -378,7 +406,29 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
       return;
     }
 
-    // 视频等：走画廊。
+    if (_isVideoFileName(task.fileName)) {
+      if (!context.mounted) return;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute(
+          builder: (ctx) => BlocProvider.value(
+            value: context.read<DeviceChatCubit>(),
+            child: _ChatVideoPreviewHost(
+              taskId: task.id,
+              videoPath: path!,
+              title: task.fileName,
+              showDownload: inboundPending,
+              downloaded: alreadySaved,
+              onDownload: inboundPending
+                  ? () => context.read<DeviceChatCubit>().acceptOffer(task.id)
+                  : null,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // 其它媒体：走画廊。
     final current = fileEntryFromTransferTask(
       task,
       overrideAbsolutePath: path,
@@ -428,6 +478,44 @@ class _ChatImagePreviewHost extends StatelessWidget {
         final done = downloaded || latest?.state == TransferTaskState.done;
         return ChatImagePreviewPage(
           imagePath: imagePath,
+          title: title,
+          downloading: busy && showDownload && !done,
+          downloaded: done,
+          onDownload: showDownload && !done && onDownload != null
+              ? () => unawaited(onDownload!())
+              : null,
+        );
+      },
+    );
+  }
+}
+
+class _ChatVideoPreviewHost extends StatelessWidget {
+  const _ChatVideoPreviewHost({
+    required this.taskId,
+    required this.videoPath,
+    required this.title,
+    required this.showDownload,
+    required this.downloaded,
+    this.onDownload,
+  });
+
+  final String taskId;
+  final String videoPath;
+  final String title;
+  final bool showDownload;
+  final bool downloaded;
+  final Future<void> Function()? onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DeviceChatCubit, DeviceChatState>(
+      builder: (context, state) {
+        final busy = state.busy;
+        final latest = state.tasksById[taskId];
+        final done = downloaded || latest?.state == TransferTaskState.done;
+        return ChatVideoPreviewPage(
+          videoPath: videoPath,
           title: title,
           downloading: busy && showDownload && !done,
           downloaded: done,

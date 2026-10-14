@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../../../core/task/transfer_task.dart';
 import '../../application/chat_offer_media_cache.dart';
+import '../../application/chat_offer_poster.dart';
 import '../../domain/entities/chat_message.dart';
 
 /// 报价卡：图/视频小缩略图（无文件名、无列表内下载）；其它文件显示文件名 + 下载。
@@ -29,6 +31,7 @@ class OfferCardWidget extends StatefulWidget {
 
 class _OfferCardWidgetState extends State<OfferCardWidget> {
   String? _thumbPath;
+  Uint8List? _thumbBytes;
   var _resolving = false;
 
   @override
@@ -49,33 +52,98 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
 
   Future<void> _resolveThumb() async {
     final task = widget.task;
-    if (task == null || !_isImageName(task.fileName)) {
-      if (mounted) setState(() => _thumbPath = null);
+    if (task == null) {
+      if (mounted) {
+        setState(() {
+          _thumbPath = null;
+          _thumbBytes = null;
+        });
+      }
       return;
     }
+    if (_isVideoName(task.fileName)) {
+      await _resolveVideoThumb(task);
+      return;
+    }
+    if (!_isImageName(task.fileName)) {
+      if (mounted) {
+        setState(() {
+          _thumbPath = null;
+          _thumbBytes = null;
+        });
+      }
+      return;
+    }
+
+    // 已落盘 / 出站：直接用实文件，不为气泡去拉原图。
     final local = task.localPath;
     if (local != null && local.isNotEmpty && File(local).existsSync()) {
-      if (mounted) setState(() => _thumbPath = local);
+      if (mounted) {
+        setState(() {
+          _thumbPath = local;
+          _thumbBytes = null;
+        });
+      }
       return;
     }
+
     if (_resolving) return;
     _resolving = true;
     try {
-      final cache = ChatOfferMediaCache();
-      final cached = await cache.cachedPathIfReady(task);
-      if (cached != null) {
-        if (mounted) setState(() => _thumbPath = cached);
+      final cached = await ChatOfferMediaCache().cachedPathIfReady(task);
+      if (mounted) {
+        setState(() {
+          _thumbPath = cached;
+          _thumbBytes = null;
+        });
+      }
+    } finally {
+      _resolving = false;
+    }
+  }
+
+  Future<void> _resolveVideoThumb(TransferTask task) async {
+    if (_resolving) return;
+    _resolving = true;
+    try {
+      final poster = ChatOfferPoster();
+      final local = task.localPath;
+      // 已落盘：对实文件抽帧（内存），不依赖长期 chat_poster。
+      if (local != null &&
+          local.isNotEmpty &&
+          File(local).existsSync()) {
+        final bytes = await poster.thumbBytesForLocalFile(local);
+        if (mounted) {
+          setState(() {
+            _thumbBytes = bytes;
+            _thumbPath = null;
+          });
+        }
         return;
       }
-      if (task.type == TransferTaskType.p2pDownload &&
-          (task.state == TransferTaskState.offered ||
-              task.state == TransferTaskState.failed) &&
-          task.sizeBytes > 0 &&
-          task.sizeBytes <= 100 * 1024 * 1024) {
-        try {
-          final path = await cache.ensureOriginalCached(task: task);
-          if (mounted) setState(() => _thumbPath = path);
-        } catch (_) {}
+
+      final cached = await poster.cachedPathIfReady(task.id);
+      if (cached != null) {
+        if (mounted) {
+          setState(() {
+            _thumbPath = cached;
+            _thumbBytes = null;
+          });
+        }
+        return;
+      }
+
+      String? path;
+      if (task.type == TransferTaskType.p2pOffer) {
+        path = await poster.ensureLocalPoster(task: task);
+      } else if (task.type == TransferTaskType.p2pDownload) {
+        path = await poster.ensureRemotePoster(task);
+      }
+      if (mounted) {
+        setState(() {
+          _thumbPath = path;
+          _thumbBytes = null;
+        });
       }
     } finally {
       _resolving = false;
@@ -92,8 +160,8 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
     final isImage = _isImageName(name);
     final isVideo = _isVideoName(name);
     final isMedia = isImage || isVideo;
-    // 图/视频：下载只在全屏预览；列表仅其它文件显示下载。
     final showListDownload = !isMedia && widget.onAccept != null;
+    final hasThumb = _thumbPath != null || _thumbBytes != null;
 
     if (isMedia) {
       return Material(
@@ -105,8 +173,12 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
             crossAxisAlignment:
                 mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
-              if (isImage && _thumbPath != null)
-                _MediaThumb(path: _thumbPath!)
+              if (hasThumb)
+                _MediaThumb(
+                  path: _thumbPath,
+                  bytes: _thumbBytes,
+                  showPlayBadge: isVideo,
+                )
               else
                 _MediaPlaceholder(isVideo: isVideo),
               if (state == TransferTaskState.transferring &&
@@ -166,14 +238,14 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
                         children: [
                           Text(
                             name,
-                            style: Theme.of(context).textTheme.titleSmall,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall,
                           ),
                           if (size.isNotEmpty)
                             Text(
                               size,
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: Theme.of(context).textTheme.labelSmall,
                             ),
                         ],
                       ),
@@ -183,33 +255,23 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
                 const SizedBox(height: 8),
                 Text(
                   _statusLabel(state, mine: mine),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                  style: Theme.of(context).textTheme.labelSmall,
                 ),
                 if (showListDownload) ...[
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: widget.busy ? null : widget.onAccept,
-                      child: Text(
-                        widget.busy
-                            ? '接收中…'
-                            : state == TransferTaskState.failed
-                                ? '重试接收'
-                                : '下载',
-                      ),
-                    ),
-                  ),
-                ],
-                if (state == TransferTaskState.transferring &&
-                    task != null &&
-                    task.sizeBytes > 0) ...[
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: (task.bytesTransferred / task.sizeBytes)
-                        .clamp(0.0, 1.0),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: widget.busy ? null : widget.onAccept,
+                      icon: widget.busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.download_rounded, size: 18),
+                      label: Text(widget.busy ? '处理中' : '下载'),
+                    ),
                   ),
                 ],
                 if (task?.errorMessage != null &&
@@ -272,9 +334,15 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
 
 /// 小缩略图（约一格预览大小，勿撑满气泡宽）。
 class _MediaThumb extends StatelessWidget {
-  const _MediaThumb({required this.path});
+  const _MediaThumb({
+    this.path,
+    this.bytes,
+    this.showPlayBadge = false,
+  });
 
-  final String path;
+  final String? path;
+  final Uint8List? bytes;
+  final bool showPlayBadge;
 
   static const double _edge = 120;
 
@@ -282,22 +350,58 @@ class _MediaThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheW = (_edge * dpr).round().clamp(96, 256);
+    Widget image;
+    if (bytes != null && bytes!.isNotEmpty) {
+      image = Image.memory(
+        bytes!,
+        fit: BoxFit.cover,
+        width: _edge,
+        height: _edge,
+        cacheWidth: cacheW,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, error, stackTrace) => const ColoredBox(
+          color: Color(0xFFD8E5DB),
+          child: Center(child: Icon(Icons.broken_image_outlined)),
+        ),
+      );
+    } else if (path != null && path!.isNotEmpty) {
+      image = Image.file(
+        File(path!),
+        fit: BoxFit.cover,
+        width: _edge,
+        height: _edge,
+        cacheWidth: cacheW,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, error, stackTrace) => const ColoredBox(
+          color: Color(0xFFD8E5DB),
+          child: Center(child: Icon(Icons.broken_image_outlined)),
+        ),
+      );
+    } else {
+      image = const ColoredBox(
+        color: Color(0xFFD8E5DB),
+        child: Center(child: Icon(Icons.broken_image_outlined)),
+      );
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: SizedBox(
         width: _edge,
         height: _edge,
-        child: Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          width: _edge,
-          height: _edge,
-          cacheWidth: cacheW,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (_, error, stackTrace) => const ColoredBox(
-            color: Color(0xFFD8E5DB),
-            child: Center(child: Icon(Icons.broken_image_outlined)),
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            image,
+            if (showPlayBadge)
+              const Center(
+                child: Icon(
+                  Icons.play_circle_fill,
+                  color: Colors.white70,
+                  size: 36,
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -320,7 +424,7 @@ class _MediaPlaceholder extends StatelessWidget {
           height: _MediaThumb._edge,
           child: Icon(
             isVideo ? Icons.videocam_outlined : Icons.image_outlined,
-            color: Theme.of(context).colorScheme.primary,
+            color: const Color(0xFF3D8A5A),
             size: 36,
           ),
         ),

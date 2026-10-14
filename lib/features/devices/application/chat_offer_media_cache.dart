@@ -7,25 +7,32 @@ import '../../../app/di/service_locator.dart';
 import '../../../core/common/app_exception.dart';
 import '../../../core/task/transfer_task.dart';
 
-/// 聊天报价媒体缓存：图片原图进缓存可看；下载时晋升公共库（见综合策略 §5）。
+/// 聊天报价媒体缓存：图片/视频进缓存可预览；点「下载」再晋升公共库（见综合策略 §5）。
 ///
-/// - 单文件上限 [_maxBytesPerFile]
+/// - 图片单文件上限 [_maxBytesPerImage]；视频 [_maxBytesPerVideo]
 /// - 目录总量上限 [_maxTotalBytes]，超限按 mtime 淘汰
 /// - 默认保留约 [_maxAge]
+/// - 支持断点续传到缓存（Range）
 class ChatOfferMediaCache {
   ChatOfferMediaCache({
-    this.maxBytesPerFile = _maxBytesPerFile,
+    this.maxBytesPerImage = _maxBytesPerImage,
+    this.maxBytesPerVideo = _maxBytesPerVideo,
     this.maxTotalBytes = _maxTotalBytes,
     this.maxAge = _maxAge,
   });
 
-  static const _maxBytesPerFile = 100 * 1024 * 1024; // 100MB
-  static const _maxTotalBytes = 400 * 1024 * 1024; // 400MB
+  static const _maxBytesPerImage = 100 * 1024 * 1024; // 100MB
+  static const _maxBytesPerVideo = 4 * 1024 * 1024 * 1024; // 4GB
+  static const _maxTotalBytes = 2 * 1024 * 1024 * 1024; // 2GB
   static const _maxAge = Duration(days: 7);
 
-  final int maxBytesPerFile;
+  final int maxBytesPerImage;
+  final int maxBytesPerVideo;
   final int maxTotalBytes;
   final Duration maxAge;
+
+  /// 兼容旧调用方。
+  int get maxBytesPerFile => maxBytesPerImage;
 
   Future<Directory>? _dirFuture;
 
@@ -54,7 +61,13 @@ class ChatOfferMediaCache {
     return f.path;
   }
 
-  /// 拉取报价原件到缓存；已缓存则直接返回路径。
+  static bool _isVideoName(String name) {
+    final lower = name.toLowerCase();
+    const videos = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.3gp'];
+    return videos.any(lower.endsWith);
+  }
+
+  /// 拉取报价原件到缓存；已缓存则直接返回路径。支持断点续传。
   Future<String> ensureOriginalCached({
     required TransferTask task,
     void Function(double progress)? onProgress,
@@ -62,18 +75,25 @@ class ChatOfferMediaCache {
     final existing = await cachedPathIfReady(task);
     if (existing != null) return existing;
 
-    if (task.sizeBytes > maxBytesPerFile) {
-      throw const AppException(
+    final isVideo = _isVideoName(task.fileName);
+    final limit = isVideo ? maxBytesPerVideo : maxBytesPerImage;
+    if (task.sizeBytes > limit) {
+      throw AppException(
         code: 'too_large',
-        message: '文件较大，请直接下载',
+        message: isVideo ? '视频过大，请直接下载保存' : '文件较大，请直接下载',
       );
     }
 
     final dest = await fileFor(task.id);
+    var rangeStart = 0;
     if (await dest.exists()) {
-      try {
-        await dest.delete();
-      } catch (_) {}
+      rangeStart = await dest.length();
+      if (task.sizeBytes > 0 && rangeStart > task.sizeBytes) {
+        try {
+          await dest.delete();
+        } catch (_) {}
+        rangeStart = 0;
+      }
     }
 
     final n = await serviceLocator.peerApiClient().downloadToFile(
@@ -81,6 +101,7 @@ class ChatOfferMediaCache {
           '/api/v1/transfer/payload',
           destFile: dest,
           query: {'id': task.id},
+          rangeStart: rangeStart,
           onBytes: (c) {
             final total = task.sizeBytes;
             if (total <= 0) return;
@@ -90,8 +111,19 @@ class ChatOfferMediaCache {
     if (n == null || n <= 0) {
       throw const AppException(code: 'download', message: '预览加载失败');
     }
+    if (task.sizeBytes > 0 && n < task.sizeBytes) {
+      throw const AppException(code: 'incomplete', message: '预览未传完，请重试');
+    }
     await _evictIfNeeded(protectPath: dest.path);
     return dest.path;
+  }
+
+  /// 正式下载晋升后立刻删除该 task 预览原件（见缓存策略 §B）。
+  Future<void> discard(String taskId) async {
+    try {
+      final f = await fileFor(taskId);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   Future<void> _evictIfNeeded({String? protectPath}) async {

@@ -62,6 +62,23 @@ bool canPullChatImagePreview(TransferTask? task) {
   return _isImageName(task.fileName);
 }
 
+bool _isVideoName(String name) {
+  final lower = name.toLowerCase();
+  const videos = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.3gp'];
+  return videos.any(lower.endsWith);
+}
+
+/// 入站视频：可先拉到 App 缓存预览；点预览内「下载」再晋升公共库。
+bool canPullChatVideoPreview(TransferTask? task) {
+  if (task == null) return false;
+  if (task.type != TransferTaskType.p2pDownload) return false;
+  if (task.state != TransferTaskState.offered &&
+      task.state != TransferTaskState.failed) {
+    return false;
+  }
+  return _isVideoName(task.fileName);
+}
+
 /// 本会话内可预览媒体（出站源文件 / 入站已落盘 / 缓存原图）。
 List<FileEntry> chatSessionMediaEntries({
   required List<ChatMessage> messages,

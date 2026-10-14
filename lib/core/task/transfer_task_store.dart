@@ -145,6 +145,7 @@ class TransferTaskStore {
     String? errorMessage,
     int? bytesTransferred,
     String? localPath,
+    String? sha256Hex,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db().update(
@@ -155,6 +156,20 @@ class TransferTaskStore {
         if (errorMessage != null) 'error_message': errorMessage,
         if (bytesTransferred != null) 'bytes_transferred': bytesTransferred,
         if (localPath != null) 'local_path': localPath,
+        if (sha256Hex != null) 'sha256_hex': sha256Hex,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> updateSha256Hex(String id, String sha256Hex) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _db().update(
+      table,
+      {
+        'sha256_hex': sha256Hex,
+        'updated_at_ms': now,
       },
       where: 'id = ?',
       whereArgs: [id],

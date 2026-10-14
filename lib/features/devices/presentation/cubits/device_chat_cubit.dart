@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/device/local_pick_facade.dart';
 import '../../../../core/task/transfer_task.dart';
+import '../../application/chat_offer_media_cache.dart';
 import '../../application/offer_accept_service.dart';
 import '../../domain/entities/chat_message.dart';
 
@@ -126,10 +127,18 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
       for (final item in picked.items) File(item.localPath),
     ];
     if (files.isEmpty) return;
+    final assetIds = <String, String>{
+      for (final item in picked.items)
+        if (item.id.isNotEmpty) item.localPath: item.id,
+    };
 
     emit(state.copyWith(busy: true, clearError: true));
     try {
-      await offers.sendFiles(peerFingerprint: peerId, files: files);
+      await offers.sendFiles(
+        peerFingerprint: peerId,
+        files: files,
+        mediaAssetIdByPath: assetIds,
+      );
       await _reload();
       if (picked.unavailableCount > 0) {
         emit(
@@ -155,6 +164,21 @@ class DeviceChatCubit extends Cubit<DeviceChatState> {
     } catch (e) {
       emit(state.copyWith(error: e.toString()));
       await _reload();
+    } finally {
+      emit(state.copyWith(busy: false));
+    }
+  }
+
+  /// 入站媒体：拉到 App 缓存（非正式公共库），供预览播放。
+  Future<String?> cacheOfferForPreview(TransferTask task) async {
+    emit(state.copyWith(busy: true, clearError: true));
+    try {
+      final path =
+          await ChatOfferMediaCache().ensureOriginalCached(task: task);
+      return path;
+    } catch (e) {
+      emit(state.copyWith(error: e.toString()));
+      return null;
     } finally {
       emit(state.copyWith(busy: false));
     }

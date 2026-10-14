@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,8 +7,10 @@ import 'package:shelf/shelf.dart';
 import '../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/task/sha256_stream_calculator.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../../core/task/transfer_task_store.dart';
+import '../../application/chat_offer_poster.dart';
 import '../../application/offer_accept_service.dart';
 
 /// GET /api/v1/transfer/pending —— 对端待接收的 offer 列表。
@@ -77,6 +80,49 @@ class DeviceInfoEndpoint {
       };
 }
 
+/// GET /api/v1/transfer/poster?id= —— 视频封面 JPEG（小图）。
+class PosterEndpoint {
+  static const path = '/api/v1/transfer/poster';
+
+  PosterEndpoint({
+    required this.taskStore,
+    ChatOfferPoster? poster,
+  }) : _poster = poster ?? ChatOfferPoster();
+
+  final TransferTaskStore taskStore;
+  final ChatOfferPoster _poster;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
+        final id = request.url.queryParameters['id'];
+        if (id == null || id.isEmpty) {
+          return Response.badRequest(body: 'id required');
+        }
+        final task = await taskStore.findById(id);
+        if (task == null ||
+            task.type != TransferTaskType.p2pOffer ||
+            task.peerFingerprint != peer.fingerprint) {
+          return Response.notFound('offer not found');
+        }
+        final path = await _poster.ensureLocalPoster(task: task);
+        if (path == null) {
+          return Response.notFound('poster missing');
+        }
+        final file = File(path);
+        return Response.ok(
+          file.openRead(),
+          headers: {
+            'content-type': 'image/jpeg',
+            'content-length': '${await file.length()}',
+            'cache-control': 'private, max-age=3600',
+          },
+        );
+      };
+}
+
 /// GET /api/v1/transfer/payload?id= —— 下载本机持有的 offer 原件。
 class PayloadEndpoint {
   static const path = '/api/v1/transfer/payload';
@@ -84,6 +130,7 @@ class PayloadEndpoint {
   PayloadEndpoint({required this.taskStore});
 
   final TransferTaskStore taskStore;
+  static const _sha256 = Sha256StreamCalculator();
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -122,13 +169,9 @@ class PayloadEndpoint {
             return Response(416, body: 'invalid range');
           }
           final sliceLen = end - start + 1;
-          final raf = await file.open();
-          await raf.setPosition(start);
-          final bytes = await raf.read(sliceLen);
-          await raf.close();
           return Response(
             206,
-            body: bytes,
+            body: _openFileRangeStream(file, start, end),
             headers: {
               'content-type': 'application/octet-stream',
               'content-length': '$sliceLen',
@@ -140,8 +183,17 @@ class PayloadEndpoint {
           );
         }
 
-        return Response.ok(
+        // 完整顺序读：边读边算 SHA，供回执对齐（不阻塞报价）。
+        final acc = _sha256.accumulator();
+        final stream = _hashTeeStream(
           file.openRead(),
+          acc,
+          onDone: (hex) {
+            unawaited(taskStore.updateSha256Hex(id, hex));
+          },
+        );
+        return Response.ok(
+          stream,
           headers: {
             'content-type': 'application/octet-stream',
             'content-length': '$length',
@@ -151,6 +203,44 @@ class PayloadEndpoint {
           },
         );
       };
+}
+
+Stream<List<int>> _openFileRangeStream(
+  File file,
+  int start,
+  int endInclusive,
+) async* {
+  final raf = await file.open();
+  try {
+    await raf.setPosition(start);
+    var remaining = endInclusive - start + 1;
+    const chunkSize = 64 * 1024;
+    while (remaining > 0) {
+      final n = remaining > chunkSize ? chunkSize : remaining;
+      final bytes = await raf.read(n);
+      if (bytes.isEmpty) break;
+      remaining -= bytes.length;
+      yield bytes;
+    }
+  } finally {
+    await raf.close();
+  }
+}
+
+Stream<List<int>> _hashTeeStream(
+  Stream<List<int>> source,
+  Sha256Accumulator acc, {
+  required void Function(String hex) onDone,
+}) async* {
+  try {
+    await for (final chunk in source) {
+      acc.add(chunk);
+      yield chunk;
+    }
+    onDone(acc.finish());
+  } catch (e) {
+    rethrow;
+  }
 }
 
 /// POST /api/v1/transfer/receipt —— 接收方回执。
@@ -176,6 +266,7 @@ class ReceiptEndpoint {
           taskId: taskId,
           ok: body['ok'] as bool? ?? false,
           error: body['error'] as String?,
+          sha256: body['sha256'] as String?,
         );
         return Response.ok(
           jsonEncode({'ok': true}),

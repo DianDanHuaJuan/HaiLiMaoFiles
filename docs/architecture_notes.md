@@ -39,6 +39,8 @@ context.go(RoutePaths.devices);
 
 实现：`lib/app/router/peer_session_navigation.dart`、`lib/core/realtime/peer_ws_session.dart`。
 
+预览磁盘缓存：对端 NAS 随会话 leave 清理；聊天互传则「下载后立刻清缓存、再点走 localPath」。细则见 [`对端NAS预览缓存策略.md`](./对端NAS预览缓存策略.md)（§A NAS / §B 聊天）。
+
 ### 当前已挂钩的离开点（改导航时对照）
 
 | 入口 | 文件 |

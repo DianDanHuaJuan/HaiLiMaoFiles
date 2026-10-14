@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../app/di/service_locator.dart';
 import '../image/media_image_cache.dart';
 import '../protocol/nas_api_paths.dart';
+import '../storage/nas_peer_preview_cache.dart';
 import 'file_entry.dart';
 
 /// 网格缩略图门面：视口调度走 [GridThumbnailCache]，单拉复用同一 LRU。
@@ -220,7 +221,17 @@ class PreviewImageLoader {
       return null;
     }
     if (bytes != null && bytes.isNotEmpty) {
-      await disk.putBytes(cacheKey, bytes);
+      final file = await disk.putBytes(cacheKey, bytes);
+      final fp = peerFingerprint?.trim();
+      if (!isSelf &&
+          fp != null &&
+          fp.isNotEmpty &&
+          file != null) {
+        await NasPeerPreviewCache.instance.track(
+          peerFingerprint: fp,
+          absolutePath: file.path,
+        );
+      }
     }
     return bytes;
   }
