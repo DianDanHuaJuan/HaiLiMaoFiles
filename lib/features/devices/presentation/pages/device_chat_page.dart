@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
+import '../../../../core/common/app_logger.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/chat_media_preview.dart';
 import '../../application/chat_offer_media_cache.dart';
+import '../../application/chat_offer_poster.dart';
 import '../../domain/entities/chat_message.dart';
 import '../cubits/device_chat_cubit.dart';
 import '../widgets/chat_bubble_widget.dart';
@@ -18,6 +22,259 @@ import '../widgets/chat_image_preview_page.dart';
 import '../widgets/chat_message_frame.dart';
 import '../widgets/chat_video_preview_page.dart';
 import '../widgets/offer_card_widget.dart';
+
+/// 键盘弹出排障日志（flutter run 过滤 `chat.kb`）。用完后可删。
+abstract final class _ChatKbDiag {
+  static const scope = 'chat.kb';
+  static const _slowMs = 16.7;
+
+  static var _pageBuilds = 0;
+  static var _listBuilds = 0;
+  static var _composerBuilds = 0;
+  static var _itemBuilds = 0;
+  static var _itemBuildsThisFrame = 0;
+  static var _jumpCalls = 0;
+  static var _insetSamples = 0;
+  static var _slowFrames = 0;
+  static var _frames = 0;
+  static var _maxBuildMs = 0.0;
+  static var _maxRasterMs = 0.0;
+  static var _maxTotalMs = 0.0;
+  static double? _lastInset;
+  static double? _lastListMaxHeight;
+  static Stopwatch? _session;
+  static var _frameListenerOn = false;
+  static var _frameDumpScheduled = false;
+
+  static int get _elapsedMs => _session?.elapsedMilliseconds ?? -1;
+
+  static void focus({
+    required bool hasFocus,
+    required bool toolsOpen,
+  }) {
+    AppLogger.log(
+      hasFocus ? 'FOCUS_GAIN' : 'FOCUS_LOSS',
+      scope: scope,
+      details: {
+        'tMs': _elapsedMs,
+        'toolsOpen': toolsOpen,
+      },
+    );
+    if (hasFocus) {
+      _beginSession();
+    } else {
+      _endSession(reason: 'focus_loss');
+    }
+  }
+
+  static void pageBuild({required int msgHint}) {
+    _pageBuilds++;
+    if (_session == null) return;
+    AppLogger.log(
+      'PAGE_BUILD',
+      scope: scope,
+      details: {
+        'tMs': _elapsedMs,
+        'n': _pageBuilds,
+        'msgHint': msgHint,
+      },
+    );
+  }
+
+  static void listBuild({
+    required int msgCount,
+    required double maxHeight,
+  }) {
+    _listBuilds++;
+    if (_session == null) return;
+    final heightDelta = _lastListMaxHeight == null
+        ? null
+        : maxHeight - _lastListMaxHeight!;
+    _lastListMaxHeight = maxHeight;
+    AppLogger.log(
+      'LIST_BUILD',
+      scope: scope,
+      details: {
+        'tMs': _elapsedMs,
+        'n': _listBuilds,
+        'msgCount': msgCount,
+        'maxH': maxHeight.toStringAsFixed(1),
+        if (heightDelta != null) 'dH': heightDelta.toStringAsFixed(1),
+      },
+    );
+  }
+
+  static void composerBuild(double inset) {
+    _composerBuilds++;
+    final changed = _lastInset == null || (_lastInset! - inset).abs() > 0.5;
+    if (_session == null && inset <= 0) {
+      _lastInset = inset;
+      return;
+    }
+    if (_session == null && inset > 0) {
+      _beginSession();
+    }
+    if (changed) {
+      _insetSamples++;
+      AppLogger.log(
+        'INSET',
+        scope: scope,
+        details: {
+          'tMs': _elapsedMs,
+          'inset': inset.toStringAsFixed(1),
+          'prev': _lastInset?.toStringAsFixed(1),
+          'composerBuilds': _composerBuilds,
+        },
+      );
+      _lastInset = inset;
+      if (inset <= 0.5 && (_session?.elapsedMilliseconds ?? 0) > 80) {
+        _endSession(reason: 'inset_zero');
+      }
+    }
+  }
+
+  static void itemBuild() {
+    if (_session == null) return;
+    _itemBuilds++;
+    _itemBuildsThisFrame++;
+    if (_frameDumpScheduled) return;
+    _frameDumpScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _frameDumpScheduled = false;
+      if (_session == null) return;
+      if (_itemBuildsThisFrame <= 0) return;
+      AppLogger.log(
+        'ITEMS_BUILT_FRAME',
+        scope: scope,
+        details: {
+          'tMs': _elapsedMs,
+          'itemsThisFrame': _itemBuildsThisFrame,
+          'itemsTotal': _itemBuilds,
+        },
+      );
+      _itemBuildsThisFrame = 0;
+    });
+  }
+
+  static void jumpBottom({required String reason, required double offset}) {
+    _jumpCalls++;
+    AppLogger.log(
+      'JUMP_BOTTOM',
+      scope: scope,
+      details: {
+        'tMs': _elapsedMs,
+        'reason': reason,
+        'offset': offset.toStringAsFixed(1),
+        'n': _jumpCalls,
+        'active': _session != null,
+      },
+    );
+  }
+
+  static void cubitEmit({
+    required int msgCount,
+    required bool busy,
+    String? error,
+  }) {
+    if (_session == null) return;
+    AppLogger.log(
+      'CUBIT_EMIT',
+      scope: scope,
+      details: {
+        'tMs': _elapsedMs,
+        'msgCount': msgCount,
+        'busy': busy,
+        if (error != null) 'error': error,
+      },
+    );
+  }
+
+  static void _beginSession() {
+    if (_session != null) return;
+    _session = Stopwatch()..start();
+    _pageBuilds = 0;
+    _listBuilds = 0;
+    _composerBuilds = 0;
+    _itemBuilds = 0;
+    _itemBuildsThisFrame = 0;
+    _jumpCalls = 0;
+    _insetSamples = 0;
+    _slowFrames = 0;
+    _frames = 0;
+    _maxBuildMs = 0;
+    _maxRasterMs = 0;
+    _maxTotalMs = 0;
+    _lastListMaxHeight = null;
+    _ensureFrameListener(true);
+    AppLogger.log('SESSION_START', scope: scope, details: {'tMs': 0});
+  }
+
+  static void _endSession({required String reason}) {
+    final sw = _session;
+    if (sw == null) return;
+    sw.stop();
+    AppLogger.log(
+      'SESSION_SUMMARY',
+      scope: scope,
+      details: {
+        'reason': reason,
+        'durationMs': sw.elapsedMilliseconds,
+        'pageBuilds': _pageBuilds,
+        'listBuilds': _listBuilds,
+        'composerBuilds': _composerBuilds,
+        'itemBuilds': _itemBuilds,
+        'jumpCalls': _jumpCalls,
+        'insetSamples': _insetSamples,
+        'frames': _frames,
+        'slowFrames': _slowFrames,
+        'maxBuildMs': _maxBuildMs.toStringAsFixed(1),
+        'maxRasterMs': _maxRasterMs.toStringAsFixed(1),
+        'maxTotalMs': _maxTotalMs.toStringAsFixed(1),
+        'lastInset': _lastInset?.toStringAsFixed(1),
+      },
+    );
+    _session = null;
+    _ensureFrameListener(false);
+  }
+
+  static void _ensureFrameListener(bool on) {
+    if (on == _frameListenerOn) return;
+    _frameListenerOn = on;
+    if (on) {
+      SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    } else {
+      SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+    }
+  }
+
+  static void _onTimings(List<FrameTiming> timings) {
+    if (_session == null) return;
+    for (final t in timings) {
+      _frames++;
+      final buildMs = t.buildDuration.inMicroseconds / 1000.0;
+      final rasterMs = t.rasterDuration.inMicroseconds / 1000.0;
+      final totalMs = t.totalSpan.inMicroseconds / 1000.0;
+      if (buildMs > _maxBuildMs) _maxBuildMs = buildMs;
+      if (rasterMs > _maxRasterMs) _maxRasterMs = rasterMs;
+      if (totalMs > _maxTotalMs) _maxTotalMs = totalMs;
+      if (totalMs > _slowMs) {
+        _slowFrames++;
+        AppLogger.log(
+          'SLOW_FRAME',
+          scope: scope,
+          details: {
+            'tMs': _elapsedMs,
+            'buildMs': buildMs.toStringAsFixed(1),
+            'rasterMs': rasterMs.toStringAsFixed(1),
+            'totalMs': totalMs.toStringAsFixed(1),
+            'vsyncOverheadMs':
+                (t.vsyncOverhead.inMicroseconds / 1000.0).toStringAsFixed(1),
+          },
+        );
+      }
+    }
+  }
+}
 
 bool _peerHasNas(String peerId) {
   for (final o in serviceLocator.peerRegistry().onlinePaired) {
@@ -70,23 +327,17 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
   String _peerName = '对方';
   String _selfEmoji = '';
   String _peerEmoji = '';
-  var _canSend = false;
   var _toolsOpen = false;
 
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_onComposeChanged);
     _focus.addListener(_onFocusChanged);
     unawaited(_loadNames());
   }
 
-  void _onComposeChanged() {
-    final next = _controller.text.trim().isNotEmpty;
-    if (next != _canSend) setState(() => _canSend = next);
-  }
-
   void _onFocusChanged() {
+    _ChatKbDiag.focus(hasFocus: _focus.hasFocus, toolsOpen: _toolsOpen);
     if (_focus.hasFocus && _toolsOpen) {
       setState(() => _toolsOpen = false);
     }
@@ -128,7 +379,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   void dispose() {
-    _controller.removeListener(_onComposeChanged);
+    _ChatKbDiag.focus(hasFocus: false, toolsOpen: _toolsOpen);
     _focus.removeListener(_onFocusChanged);
     _controller.dispose();
     _focus.dispose();
@@ -144,6 +395,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   Widget build(BuildContext context) {
+    _ChatKbDiag.pageBuild(msgHint: -1);
     // canPop:false 时回调里只用 goToDevicesList（go），禁止 pop/maybePop。
     return PopScope(
       canPop: false,
@@ -152,6 +404,8 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
         unawaited(goToDevicesList(context));
       },
       child: Scaffold(
+        // 键盘只垫输入栏，避免整页 resize 拖着消息列表每帧重布局。
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           leading: BackButton(
             onPressed: () => unawaited(goToDevicesList(context)),
@@ -164,19 +418,31 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                 )
               : null,
         ),
-        body: Column(
+        // Stack：列表视口高度恒定；输入栏浮层上移。键盘只重建 spacer/输入栏。
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            Expanded(
+            Positioned.fill(
               child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
                 listener: (context, state) {
+                  _ChatKbDiag.cubitEmit(
+                    msgCount: state.messages.length,
+                    busy: state.busy,
+                    error: state.error,
+                  );
                   if (state.error != null) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(state.error!)),
                     );
                   }
+                  // reverse 列表贴底偏移为 0。
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (_scroll.hasClients) {
-                      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                      _ChatKbDiag.jumpBottom(
+                        reason: 'cubit_emit',
+                        offset: _scroll.offset,
+                      );
+                      _scroll.jumpTo(0);
                     }
                   });
                 },
@@ -195,145 +461,106 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                       ),
                     );
                   }
-                  return ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                    itemCount: state.messages.length,
-                    itemBuilder: (context, index) {
-                      final msg = state.messages[index];
-                      if (msg.kind == ChatMessageKind.offer) {
-                        final task = state.tasksById[msg.body];
-                        final canPreview = isChatMediaPreviewable(task) ||
-                            canPullChatImagePreview(task) ||
-                            canPullChatVideoPreview(task);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: ChatMessageFrame(
-                            message: msg,
-                            senderName: _senderName(msg),
-                            senderEmoji: _senderEmoji(msg),
-                            child: OfferCardWidget(
+                  final messages = state.messages;
+                  return LayoutBuilder(
+                    builder: (context, constraints) {
+                      _ChatKbDiag.listBuild(
+                        msgCount: messages.length,
+                        maxHeight: constraints.maxHeight,
+                      );
+                      // +1：reverse 下 index0 为底部 spacer（单独订阅键盘高度）。
+                      return ListView.builder(
+                        controller: _scroll,
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                        itemCount: messages.length + 1,
+                        itemBuilder: (context, index) {
+                          if (index == 0) {
+                            return _ChatKeyboardSpacer(toolsOpen: _toolsOpen);
+                          }
+                          _ChatKbDiag.itemBuild();
+                          final msg = messages[messages.length - index];
+                          if (msg.kind == ChatMessageKind.offer) {
+                            final task = state.tasksById[msg.body];
+                            final canPreview = isChatMediaPreviewable(task) ||
+                                canPullChatImagePreview(task) ||
+                                canPullChatVideoPreview(task);
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: ChatMessageFrame(
+                                message: msg,
+                                senderName: _senderName(msg),
+                                senderEmoji: _senderEmoji(msg),
+                                child: OfferCardWidget(
+                                  message: msg,
+                                  task: task,
+                                  busy: state.busy,
+                                  onOpenPreview: canPreview && task != null
+                                      ? () => unawaited(
+                                            _onOfferMediaTap(
+                                              context,
+                                              state,
+                                              task,
+                                              msg,
+                                            ),
+                                          )
+                                      : null,
+                                  onAccept: task == null ||
+                                          msg.direction !=
+                                              ChatDirection.inbound ||
+                                          (task.state !=
+                                                  TransferTaskState.offered &&
+                                              task.state !=
+                                                  TransferTaskState.failed)
+                                      ? null
+                                      : () => context
+                                          .read<DeviceChatCubit>()
+                                          .acceptOffer(task.id),
+                                ),
+                              ),
+                            );
+                          }
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: ChatMessageFrame(
                               message: msg,
-                              task: task,
-                              busy: state.busy,
-                              onOpenPreview: canPreview && task != null
-                                  ? () => unawaited(
-                                        _onOfferMediaTap(
-                                          context,
-                                          state,
-                                          task,
-                                          msg,
-                                        ),
-                                      )
-                                  : null,
-                              onAccept: task == null ||
-                                      msg.direction !=
-                                          ChatDirection.inbound ||
-                                      (task.state !=
-                                              TransferTaskState.offered &&
-                                          task.state !=
-                                              TransferTaskState.failed)
-                                  ? null
-                                  : () => context
-                                      .read<DeviceChatCubit>()
-                                      .acceptOffer(task.id),
+                              senderName: _senderName(msg),
+                              senderEmoji: _senderEmoji(msg),
+                              child: ChatBubbleWidget(message: msg),
                             ),
-                          ),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: ChatMessageFrame(
-                          message: msg,
-                          senderName: _senderName(msg),
-                          senderEmoji: _senderEmoji(msg),
-                          child: ChatBubbleWidget(message: msg),
-                        ),
+                          );
+                        },
                       );
                     },
                   );
                 },
               ),
             ),
-            SafeArea(
-              top: false,
-              child: Material(
-                color: const Color(0xFFF7F7F7),
-                elevation: 8,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-                      child: Row(
-                        children: [
-                          _ChatPlusButton(
-                            open: _toolsOpen,
-                            onPressed: _toggleTools,
-                          ),
-                          Expanded(
-                            child: TextField(
-                              controller: _controller,
-                              focusNode: _focus,
-                              minLines: 1,
-                              maxLines: 4,
-                              decoration: InputDecoration(
-                                hintText: '输入消息',
-                                isDense: true,
-                                filled: true,
-                                fillColor: Colors.white,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                  borderSide: BorderSide.none,
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                              ),
-                              onTap: () {
-                                if (_toolsOpen) {
-                                  setState(() => _toolsOpen = false);
-                                }
-                              },
-                              onSubmitted: (_) => _send(context),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.filled(
-                            onPressed: _canSend ? () => _send(context) : null,
-                            icon: const Icon(Icons.send),
-                          ),
-                        ],
-                      ),
-                    ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: _toolsOpen
-                          ? _ChatToolsPanel(
-                              onPickMedia: () {
-                                setState(() => _toolsOpen = false);
-                                unawaited(
-                                  context
-                                      .read<DeviceChatCubit>()
-                                      .pickAndSendMedia(context),
-                                );
-                              },
-                              onPickFiles: () {
-                                setState(() => _toolsOpen = false);
-                                unawaited(
-                                  context
-                                      .read<DeviceChatCubit>()
-                                      .pickAndSendFiles(context),
-                                );
-                              },
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _ChatComposerBar(
+                toolsOpen: _toolsOpen,
+                controller: _controller,
+                focusNode: _focus,
+                onToggleTools: _toggleTools,
+                onSend: () => _send(context),
+                onCloseTools: () {
+                  if (_toolsOpen) setState(() => _toolsOpen = false);
+                },
+                onPickMedia: () {
+                  setState(() => _toolsOpen = false);
+                  unawaited(
+                    context.read<DeviceChatCubit>().pickAndSendMedia(context),
+                  );
+                },
+                onPickFiles: () {
+                  setState(() => _toolsOpen = false);
+                  unawaited(
+                    context.read<DeviceChatCubit>().pickAndSendFiles(context),
+                  );
+                },
               ),
             ),
           ],
@@ -365,6 +592,23 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
     TransferTask task,
     ChatMessage msg,
   ) async {
+    final inboundPending = msg.direction == ChatDirection.inbound &&
+        (task.state == TransferTaskState.offered ||
+            task.state == TransferTaskState.failed);
+    final alreadySaved = msg.direction == ChatDirection.inbound &&
+        task.state == TransferTaskState.done;
+
+    // 图片：先用海报/缩略图立刻打开，再后台拉原图替换（避免点开卡死）。
+    if (_isImageFileName(task.fileName)) {
+      await _openImagePreview(
+        context,
+        task: task,
+        inboundPending: inboundPending,
+        alreadySaved: alreadySaved,
+      );
+      return;
+    }
+
     // 已正式落盘：只走 localPath，禁止再进预览缓存（策略 §B）。
     String? path = task.localPath;
     final localReady = path != null &&
@@ -389,35 +633,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
             task.state == TransferTaskState.done
                 ? '本地文件已不存在'
                 : '暂无法预览',
-          ),
-        ),
-      );
-      return;
-    }
-
-    final inboundPending = msg.direction == ChatDirection.inbound &&
-        (task.state == TransferTaskState.offered ||
-            task.state == TransferTaskState.failed);
-    final alreadySaved = msg.direction == ChatDirection.inbound &&
-        task.state == TransferTaskState.done;
-
-    // 图片 / 视频：专用预览页，下载按钮在下方 → 晋升公共库。
-    if (_isImageFileName(task.fileName)) {
-      if (!context.mounted) return;
-      await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute(
-          builder: (ctx) => BlocProvider.value(
-            value: context.read<DeviceChatCubit>(),
-            child: _ChatImagePreviewHost(
-              taskId: task.id,
-              imagePath: path!,
-              title: task.fileName,
-              showDownload: inboundPending,
-              downloaded: alreadySaved,
-              onDownload: inboundPending
-                  ? () => context.read<DeviceChatCubit>().acceptOffer(task.id)
-                  : null,
-            ),
           ),
         ),
       );
@@ -469,11 +684,70 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
   }
 }
 
-/// 预览页包一层，便于监听 Cubit busy / 任务完成态刷新「已保存」。
-class _ChatImagePreviewHost extends StatelessWidget {
+Future<void> _openImagePreview(
+  BuildContext context, {
+  required TransferTask task,
+  required bool inboundPending,
+  required bool alreadySaved,
+}) async {
+  String? path = task.localPath;
+  final localReady =
+      path != null && path.isNotEmpty && File(path).existsSync();
+
+  var needsOriginalPull = false;
+  if (!localReady) {
+    final fullCached = await ChatOfferMediaCache().cachedPathIfReady(task);
+    if (fullCached != null) {
+      path = fullCached;
+    } else {
+      path = await ChatOfferPoster().cachedPathIfReady(task.id);
+      needsOriginalPull = !isChatMediaPreviewable(task) &&
+          canPullChatImagePreview(task);
+      if (path == null && !needsOriginalPull) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              task.state == TransferTaskState.done
+                  ? '本地文件已不存在'
+                  : '暂无法预览',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+  }
+
+  if (!context.mounted) return;
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute(
+      builder: (ctx) => BlocProvider.value(
+        value: context.read<DeviceChatCubit>(),
+        child: _ChatImagePreviewHost(
+          taskId: task.id,
+          task: task,
+          initialImagePath: path ?? '',
+          needsOriginalPull: needsOriginalPull,
+          title: task.fileName,
+          showDownload: inboundPending,
+          downloaded: alreadySaved,
+          onDownload: inboundPending
+              ? () => context.read<DeviceChatCubit>().acceptOffer(task.id)
+              : null,
+        ),
+      ),
+    ),
+  );
+}
+
+/// 预览页：可先显示海报，再后台拉原图；并监听正式下载态。
+class _ChatImagePreviewHost extends StatefulWidget {
   const _ChatImagePreviewHost({
     required this.taskId,
-    required this.imagePath,
+    required this.task,
+    required this.initialImagePath,
+    required this.needsOriginalPull,
     required this.title,
     required this.showDownload,
     required this.downloaded,
@@ -481,26 +755,76 @@ class _ChatImagePreviewHost extends StatelessWidget {
   });
 
   final String taskId;
-  final String imagePath;
+  final TransferTask task;
+  final String initialImagePath;
+  final bool needsOriginalPull;
   final String title;
   final bool showDownload;
   final bool downloaded;
   final Future<void> Function()? onDownload;
 
   @override
+  State<_ChatImagePreviewHost> createState() => _ChatImagePreviewHostState();
+}
+
+class _ChatImagePreviewHostState extends State<_ChatImagePreviewHost> {
+  late String _imagePath = widget.initialImagePath;
+  late bool _loadingOriginal = widget.needsOriginalPull;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.needsOriginalPull) {
+      unawaited(_pullOriginal());
+    }
+  }
+
+  Future<void> _pullOriginal() async {
+    try {
+      // 尚无海报时先补封面，再换原图。
+      if (_imagePath.isEmpty) {
+        final poster =
+            await ChatOfferPoster().ensureRemotePoster(widget.task);
+        if (mounted &&
+            poster != null &&
+            poster.isNotEmpty &&
+            File(poster).existsSync()) {
+          setState(() => _imagePath = poster);
+        }
+      }
+      final path = await ChatOfferMediaCache().ensureOriginalCached(
+        task: widget.task,
+      );
+      if (!mounted) return;
+      if (path != null && path.isNotEmpty && File(path).existsSync()) {
+        setState(() {
+          _imagePath = path;
+          _loadingOriginal = false;
+        });
+      } else {
+        setState(() => _loadingOriginal = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingOriginal = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return BlocBuilder<DeviceChatCubit, DeviceChatState>(
       builder: (context, state) {
         final busy = state.busy;
-        final latest = state.tasksById[taskId];
-        final done = downloaded || latest?.state == TransferTaskState.done;
+        final latest = state.tasksById[widget.taskId];
+        final done =
+            widget.downloaded || latest?.state == TransferTaskState.done;
         return ChatImagePreviewPage(
-          imagePath: imagePath,
-          title: title,
-          downloading: busy && showDownload && !done,
+          imagePath: _imagePath,
+          title: widget.title,
+          loadingOriginal: _loadingOriginal,
+          downloading: busy && widget.showDownload && !done,
           downloaded: done,
-          onDownload: showDownload && !done && onDownload != null
-              ? () => unawaited(onDownload!())
+          onDownload: widget.showDownload && !done && widget.onDownload != null
+              ? () => unawaited(widget.onDownload!())
               : null,
         );
       },
@@ -542,6 +866,140 @@ class _ChatVideoPreviewHost extends StatelessWidget {
               : null,
         );
       },
+    );
+  }
+}
+
+/// reverse 列表底部占位：仅本 widget 订阅键盘高度，气泡不重建。
+class _ChatKeyboardSpacer extends StatelessWidget {
+  const _ChatKeyboardSpacer({required this.toolsOpen});
+
+  final bool toolsOpen;
+
+  // 与输入栏大致对齐；工具面板展开时加高。略估即可，偏差几像素可接受。
+  static const _barH = 64.0;
+  static const _toolsH = 108.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final composer = toolsOpen ? _barH + _toolsH : _barH;
+    // 无键盘时计入底部安全区（与输入栏 SafeArea 一致）；有键盘时由 viewInsets 承担。
+    final safe = keyboard > 0 ? 0.0 : safeBottom;
+    return SizedBox(height: composer + keyboard + safe);
+  }
+}
+
+/// 输入栏：单独订阅键盘 inset，消息列表不跟着每帧重建。
+class _ChatComposerBar extends StatelessWidget {
+  const _ChatComposerBar({
+    required this.toolsOpen,
+    required this.controller,
+    required this.focusNode,
+    required this.onToggleTools,
+    required this.onSend,
+    required this.onCloseTools,
+    required this.onPickMedia,
+    required this.onPickFiles,
+  });
+
+  final bool toolsOpen;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onToggleTools;
+  final VoidCallback onSend;
+  final VoidCallback onCloseTools;
+  final VoidCallback onPickMedia;
+  final VoidCallback onPickFiles;
+
+  @override
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    _ChatKbDiag.composerBuild(keyboard);
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: SafeArea(
+        top: false,
+        child: Material(
+          color: const Color(0xFFF7F7F7),
+          elevation: 8,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                child: Row(
+                  children: [
+                    _ChatPlusButton(
+                      open: toolsOpen,
+                      onPressed: onToggleTools,
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        focusNode: focusNode,
+                        minLines: 1,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          hintText: '输入消息',
+                          isDense: true,
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide.none,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        onTap: onCloseTools,
+                        onSubmitted: (_) => onSend(),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: '发送',
+                      onPressed: onSend,
+                      icon: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFFF7F7F7),
+                          border: Border.all(
+                            color: const Color(0xFF5C5C5C),
+                            width: 1.6,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 20,
+                          color: Color(0xFF2C2C2C),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: toolsOpen
+                    ? _ChatToolsPanel(
+                        onPickMedia: onPickMedia,
+                        onPickFiles: onPickFiles,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

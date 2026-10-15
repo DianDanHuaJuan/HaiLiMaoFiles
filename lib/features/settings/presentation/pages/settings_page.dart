@@ -33,8 +33,11 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Future<void> _openIdentity() async {
-    await context.push(RoutePaths.settingsIdentity);
+  Future<void> _openIdentity(DeviceIdentity? seed) async {
+    await context.push(
+      RoutePaths.settingsIdentity,
+      extra: seed ?? serviceLocator.deviceIdentityService.cachedIdentity,
+    );
     if (!mounted) return;
     setState(() {
       _identity = serviceLocator.deviceIdentityService.identity;
@@ -72,7 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       title: '设备身份',
-                      onTap: () => unawaited(_openIdentity()),
+                      onTap: () => unawaited(_openIdentity(snapshot.data)),
                     ),
                     SettingsEntryTile(
                       icon: Icons.folder_outlined,

@@ -12,6 +12,7 @@ class ChatImagePreviewPage extends StatelessWidget {
     this.onDownload,
     this.downloading = false,
     this.downloaded = false,
+    this.loadingOriginal = false,
   });
 
   final String imagePath;
@@ -19,6 +20,9 @@ class ChatImagePreviewPage extends StatelessWidget {
   final VoidCallback? onDownload;
   final bool downloading;
   final bool downloaded;
+
+  /// 预览图/封面已显示，正在后台拉原图。
+  final bool loadingOriginal;
 
   static const _overlayStyle = SystemUiOverlayStyle(
     statusBarColor: Colors.black,
@@ -58,12 +62,25 @@ class ChatImagePreviewPage extends StatelessWidget {
                         ),
                       ),
                     )
-                  : const Icon(
-                      Icons.broken_image_outlined,
-                      color: Colors.white54,
-                      size: 64,
-                    ),
+                  : loadingOriginal
+                      ? const SizedBox.shrink()
+                      : const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white54,
+                          size: 64,
+                        ),
             ),
+            if (loadingOriginal)
+              const Center(
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 3,
+                    color: Color(0xFF9E9E9E),
+                  ),
+                ),
+              ),
             Positioned(
               top: 0,
               left: 0,

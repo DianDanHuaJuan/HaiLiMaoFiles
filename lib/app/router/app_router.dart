@@ -9,6 +9,7 @@ import '../../features/home/presentation/pages/home_shell_page.dart';
 import '../../features/overview/presentation/pages/overview_page.dart';
 import '../../features/preview/presentation/pages/video_preview_page.dart';
 import '../../features/preview/presentation/preview_args.dart';
+import '../../core/identity/device_identity_service.dart';
 import '../../features/settings/presentation/pages/device_identity_page.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/transfer/presentation/pages/transfers_page.dart';
@@ -93,7 +94,12 @@ GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
       ),
       GoRoute(
         path: RoutePaths.settingsIdentity,
-        builder: (context, state) => const DeviceIdentityPage(),
+        builder: (context, state) {
+          final extra = state.extra;
+          return DeviceIdentityPage(
+            initialIdentity: extra is DeviceIdentity ? extra : null,
+          );
+        },
       ),
       GoRoute(
         path: RoutePaths.backupPlans,

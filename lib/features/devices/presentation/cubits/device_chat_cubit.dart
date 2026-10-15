@@ -45,7 +45,10 @@ class DeviceChatState {
 }
 
 class DeviceChatCubit extends Cubit<DeviceChatState> {
-  DeviceChatCubit({required this.peerId}) : super(const DeviceChatState());
+  DeviceChatCubit({required this.peerId}) : super(const DeviceChatState()) {
+    // 进聊天页立刻消红点（勿等 ensureHost / WS，否则快速返回会消不掉）。
+    serviceLocator.chatUnreadStore().setViewingPeer(peerId);
+  }
 
   final String peerId;
   OfferAcceptService? _offers;

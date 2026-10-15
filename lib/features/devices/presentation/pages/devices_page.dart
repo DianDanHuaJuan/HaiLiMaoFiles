@@ -31,10 +31,8 @@ class _DevicesPageState extends State<DevicesPage> {
   List<Peer> _paired = const [];
   List<OnlinePeer> _nearby = const [];
   List<OnlinePeer> _onlinePaired = const [];
-  Map<String, int> _pendingByPeer = const {};
   StreamSubscription<List<OnlinePeer>>? _nearbySub;
   StreamSubscription<List<OnlinePeer>>? _onlineSub;
-  StreamSubscription? _offerChangesSub;
   bool _listening = false;
   bool _searching = false;
 
@@ -81,37 +79,19 @@ class _DevicesPageState extends State<DevicesPage> {
         .peerRegistry()
         .onlinePairedStream
         .listen(_onOnlinePaired);
-    unawaited(_loadTransferHints());
-    // 确保全局收包管道就绪，列表红点才能随入站消息更新。
-    unawaited(serviceLocator.offerAcceptService());
+    // 收包管道 + 过期报价清理；列表红点统一走 ChatUnreadStore。
+    unawaited(_ensureOfferInbox());
     unawaited(
       serviceLocator.localBasics.refresh(stats: false, address: true),
     );
     if (mounted) setState(() {});
   }
 
-  Future<void> _loadTransferHints() async {
+  Future<void> _ensureOfferInbox() async {
     try {
       await serviceLocator.ensureTransferStack();
       final offers = await serviceLocator.offerAcceptService();
       await offers.expireOffers();
-      _offerChangesSub ??= offers.changes.listen((_) {
-        unawaited(_refreshPendingBadges());
-      });
-      await _refreshPendingBadges();
-    } catch (_) {}
-  }
-
-  Future<void> _refreshPendingBadges() async {
-    try {
-      final store = await serviceLocator.transferTaskStore();
-      final inbound = await store.listInboundOffered();
-      final map = <String, int>{};
-      for (final t in inbound) {
-        map[t.peerFingerprint] = (map[t.peerFingerprint] ?? 0) + 1;
-      }
-      if (!mounted || !_listening) return;
-      setState(() => _pendingByPeer = Map.unmodifiable(map));
     } catch (_) {}
   }
 
@@ -121,10 +101,8 @@ class _DevicesPageState extends State<DevicesPage> {
     serviceLocator.pairedPeers.removeListener(_onPaired);
     unawaited(_nearbySub?.cancel() ?? Future.value());
     unawaited(_onlineSub?.cancel() ?? Future.value());
-    unawaited(_offerChangesSub?.cancel() ?? Future.value());
     _nearbySub = null;
     _onlineSub = null;
-    _offerChangesSub = null;
   }
 
   void _onPaired() {
@@ -171,7 +149,6 @@ class _DevicesPageState extends State<DevicesPage> {
           _DeviceRowData.paired(
             peer: peer,
             online: onlineByFp[peer.fingerprint]!,
-            pendingCount: _pendingByPeer[peer.fingerprint] ?? 0,
           ),
       for (final n in _nearby) _DeviceRowData.discovered(n),
     ];
@@ -303,13 +280,11 @@ class _DeviceRowData {
     this.peer,
     this.discovered,
     this.online,
-    this.pendingCount = 0,
   });
 
   factory _DeviceRowData.paired({
     required Peer peer,
     required OnlinePeer online,
-    int pendingCount = 0,
   }) {
     return _DeviceRowData._(
       title: peer.name,
@@ -318,7 +293,6 @@ class _DeviceRowData {
       nasOn: online.nasService,
       peer: peer,
       online: online,
-      pendingCount: pendingCount,
     );
   }
 
@@ -340,7 +314,6 @@ class _DeviceRowData {
   final Peer? peer;
   final OnlinePeer? discovered;
   final OnlinePeer? online;
-  final int pendingCount;
 
   String get subtitle => _ipLine(ip: ip, nasOn: nasOn);
 
@@ -378,12 +351,10 @@ class _RemoteDeviceCard extends StatelessWidget {
     return ListenableBuilder(
       listenable: unread,
       builder: (context, _) {
-        // 统一提醒：聊天未读 ∨ 待接收文件 → 右侧醒目红点（取消标题左侧小红点双轨）。
-        final chatUnread = fp != null &&
+        // 文字 / 图片等入站统一：仅 ChatUnreadStore 红点，不显示数目。
+        final showTip = fp != null &&
             data.kind == _DeviceKind.paired &&
             unread.hasUnread(fp);
-        final filePending = data.pendingCount;
-        final showTip = chatUnread || filePending > 0;
         return _DeviceCard(
           emoji: data.emoji,
           title: data.title,
@@ -399,38 +370,18 @@ class _RemoteDeviceCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (showTip)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: filePending > 0
-                            ? Container(
-                                constraints: const BoxConstraints(minWidth: 22),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _unreadDotRed,
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '$filePending',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.2,
-                                  ),
-                                ),
-                              )
-                            : Container(
-                                width: 12,
-                                height: 12,
-                                decoration: const BoxDecoration(
-                                  color: _unreadDotRed,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
+                      const Padding(
+                        padding: EdgeInsets.only(right: 8),
+                        child: SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: _unreadDotRed,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
                       ),
                     const Icon(
                       Icons.chevron_right,

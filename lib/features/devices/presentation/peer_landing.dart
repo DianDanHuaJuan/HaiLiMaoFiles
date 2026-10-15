@@ -103,6 +103,8 @@ Future<void> openPairedPeer(
     if (!context.mounted) return;
     _popSpinner(context, spinnerShown);
     spinnerShown = false;
+    // 点进该设备即清列表新消息红点（文字/图片统一走 ChatUnreadStore）。
+    serviceLocator.chatUnreadStore().clear(fingerprint);
     context.go(path);
   } finally {
     if (spinnerShown && context.mounted) {
