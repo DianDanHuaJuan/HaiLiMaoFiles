@@ -15,6 +15,7 @@ class OnlinePeer {
     required this.address,
     required this.lastSeenMillis,
     this.brand = '',
+    this.emoji = '',
     this.nasService = false,
   });
 
@@ -22,6 +23,7 @@ class OnlinePeer {
   final String name;
   final String brand;
   final String model;
+  final String emoji;
 
   /// host:port（announce 携带；仅作拨号地址线索）。
   final String address;
@@ -41,6 +43,7 @@ class OnlinePeer {
         name: name,
         brand: brand,
         model: model,
+        emoji: emoji,
         address: address ?? this.address,
         lastSeenMillis: millis,
         nasService: nasService ?? this.nasService,
@@ -94,6 +97,7 @@ class PeerRegistry {
       name: payload.name,
       brand: payload.brand,
       model: payload.model,
+      emoji: payload.emoji,
       address: address,
       lastSeenMillis: now,
       nasService: payload.nas,
@@ -104,6 +108,7 @@ class PeerRegistry {
         existing.name != next.name ||
         existing.brand != next.brand ||
         existing.model != next.model ||
+        existing.emoji != next.emoji ||
         existing.nasService != next.nasService;
     if (existing == null) {
       AppLogger.log(
@@ -131,6 +136,7 @@ class PeerRegistry {
     required String model,
     required String address,
     String brand = '',
+    String emoji = '',
     bool? nasService,
   }) {
     final existing = _online[fingerprint];
@@ -139,6 +145,7 @@ class PeerRegistry {
       name: name,
       brand: brand.isNotEmpty ? brand : (existing?.brand ?? ''),
       model: model,
+      emoji: emoji.isNotEmpty ? emoji : (existing?.emoji ?? ''),
       address: address,
       lastSeenMillis: _now(),
       nasService: nasService ?? existing?.nasService ?? false,

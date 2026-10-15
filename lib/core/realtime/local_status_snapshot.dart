@@ -8,12 +8,14 @@ class LocalStatusSnapshot {
     required this.runtime,
     required this.brand,
     required this.model,
+    required this.emoji,
     required this.updatedAtMs,
   });
 
   final PeerRuntime runtime;
   final String brand;
   final String model;
+  final String emoji;
   final int updatedAtMs;
 
   factory LocalStatusSnapshot.fromParts({
@@ -38,6 +40,7 @@ class LocalStatusSnapshot {
       runtime: runtime,
       brand: identity.brand,
       model: identity.model,
+      emoji: identity.emoji,
       updatedAtMs: now,
     );
   }
@@ -52,6 +55,7 @@ class LocalStatusSnapshot {
         'static': {
           'brand': brand,
           'model': model,
+          if (emoji.isNotEmpty) 'emoji': emoji,
         },
       'runtime': runtime.toJson(),
       'updatedAtMs': updatedAtMs,

@@ -38,6 +38,7 @@ class AnnouncePayload {
     required this.host,
     required this.port,
     this.brand = '',
+    this.emoji = '',
     this.wantReply = true,
     this.pend = false,
     this.nas = false,
@@ -48,6 +49,9 @@ class AnnouncePayload {
   final String name;
   final String brand;
   final String model;
+
+  /// 展示用 emoji（可选；旧包缺省为空）。
+  final String emoji;
   final String host;
   final int port;
 
@@ -66,6 +70,7 @@ class AnnouncePayload {
         'name': name,
         'brand': brand,
         'model': model,
+        if (emoji.isNotEmpty) 'emoji': emoji,
         'host': host,
         'port': port,
         'r': wantReply ? 1 : 0,
@@ -85,6 +90,7 @@ class AnnouncePayload {
         name: json['name'] as String,
         brand: json['brand'] as String? ?? '',
         model: json['model'] as String,
+        emoji: json['emoji'] as String? ?? '',
         host: json['host'] as String,
         port: json['port'] as int,
         wantReply: (json['r'] as int?) != 0,
@@ -108,6 +114,7 @@ class AnnouncePayload {
         name: name,
         brand: brand,
         model: model,
+        emoji: emoji,
         host: host ?? this.host,
         port: port,
         wantReply: wantReply ?? this.wantReply,

@@ -176,6 +176,7 @@ class OfferAcceptService {
       }
 
       final assetId = mediaAssetIdByPath?[file.path];
+      ChatOfferPoster.rememberMediaAssetId(task.id, assetId);
       unawaited(
         _poster
             .ensureLocalPoster(task: task, mediaAssetId: assetId)
@@ -366,6 +367,12 @@ class OfferAcceptService {
     );
     _markUnread(peerFingerprint);
     _notify();
+    // 发送方 poster 异步生成：入站后预拉，避免气泡一试 404 后永久占位。
+    if (ChatOfferPoster.isPosterFileName(task.fileName)) {
+      unawaited(
+        _poster.ensureRemotePoster(task).then((_) => _notify()),
+      );
+    }
   }
 
   /// 接收方确认：流式下载原件 → 落盘 → 校验 → 回执。

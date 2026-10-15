@@ -65,6 +65,13 @@ class PeerRepository implements PeerWriter {
     );
   }
 
+  /// v8：展示 emoji（announce / WS static；可随对端更换而更新）。
+  Future<void> addEmojiColumn(Database database) async {
+    await database.execute(
+      "ALTER TABLE $table ADD COLUMN emoji TEXT NOT NULL DEFAULT ''",
+    );
+  }
+
   /// upsert：enroll 成功后写入；若 [Peer.stableIdHash] 命中旧行则合并。
   @override
   Future<void> upsert(Peer peer) async {
@@ -80,6 +87,7 @@ class PeerRepository implements PeerWriter {
           pairedAt: existing.pairedAt,
           brand: peer.brand.trim().isNotEmpty ? peer.brand : existing.brand,
           model: peer.model.trim().isNotEmpty ? peer.model : existing.model,
+          emoji: peer.emoji.trim().isNotEmpty ? peer.emoji : existing.emoji,
         );
         await revoke(existing.fingerprint);
         await _remapRelatedTables(
@@ -98,10 +106,13 @@ class PeerRepository implements PeerWriter {
     }
 
     final previous = await findByFingerprint(toWrite.fingerprint);
-    if (previous != null &&
-        toWrite.brand.trim().isEmpty &&
-        previous.brand.trim().isNotEmpty) {
-      toWrite = toWrite.copyWith(brand: previous.brand);
+    if (previous != null) {
+      if (toWrite.brand.trim().isEmpty && previous.brand.trim().isNotEmpty) {
+        toWrite = toWrite.copyWith(brand: previous.brand);
+      }
+      if (toWrite.emoji.trim().isEmpty && previous.emoji.trim().isNotEmpty) {
+        toWrite = toWrite.copyWith(emoji: previous.emoji);
+      }
     }
 
     await db().insert(
@@ -177,6 +188,21 @@ class PeerRepository implements PeerWriter {
     await db().update(
       table,
       {'model': m},
+      where: 'fingerprint = ?',
+      whereArgs: [fingerprint],
+    );
+    return true;
+  }
+
+  /// 对端展示 emoji：非空且与库内不同则更新（允许更换）。返回是否写入。
+  Future<bool> updateEmoji(String fingerprint, String emoji) async {
+    final e = emoji.trim();
+    if (e.isEmpty) return false;
+    final existing = await findByFingerprint(fingerprint);
+    if (existing == null || existing.emoji == e) return false;
+    await db().update(
+      table,
+      {'emoji': e},
       where: 'fingerprint = ?',
       whereArgs: [fingerprint],
     );

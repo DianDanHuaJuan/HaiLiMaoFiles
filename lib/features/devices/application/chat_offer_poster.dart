@@ -10,7 +10,7 @@ import '../../../core/network/peer_api_client.dart';
 import '../../../core/task/transfer_task.dart';
 import '../../nas/data/api/services/thumbnail_service.dart';
 
-/// 互传视频封面：系统媒体库缩略图优先，否则现场抽帧；对端拉 poster。
+/// 互传图/视频气泡封面：优先系统媒体库 thumb，落盘供对端 `/transfer/poster`。
 ///
 /// 磁盘 poster 仅服务未下载入站；条数上限见 [maxPosterFiles]。
 class ChatOfferPoster {
@@ -23,6 +23,9 @@ class ChatOfferPoster {
 
   /// 未下载封面磁盘条数上限（超限按 mtime 淘汰最旧）。
   final int maxPosterFiles;
+
+  /// 进程内记住相册 AssetEntity.id（任务表无此列；供二次 ensure / Endpoint 使用）。
+  static final Map<String, String> _mediaAssetIdByTask = {};
 
   ThumbnailService? _thumbs;
   PeerApiClient? _api;
@@ -37,6 +40,35 @@ class ChatOfferPoster {
     const videos = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.3gp'];
     return videos.any(lower.endsWith);
   }
+
+  static bool isImageFileName(String name) {
+    final lower = name.toLowerCase();
+    const images = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.heic'];
+    return images.any(lower.endsWith);
+  }
+
+  static bool isPosterFileName(String name) =>
+      isVideoFileName(name) || isImageFileName(name);
+
+  /// 绝对路径 / file URI 不是 MediaStore id（文件管理器曾误把 path 当 id）。
+  static bool isLikelyMediaStoreId(String? raw) {
+    final id = raw?.trim() ?? '';
+    if (id.isEmpty) return false;
+    if (id.startsWith('/') || id.startsWith('file:')) return false;
+    if (id.length >= 2 && id[1] == ':') return false; // Windows 盘符
+    return true;
+  }
+
+  static void rememberMediaAssetId(String taskId, String? mediaAssetId) {
+    if (!isLikelyMediaStoreId(mediaAssetId)) {
+      _mediaAssetIdByTask.remove(taskId);
+      return;
+    }
+    _mediaAssetIdByTask[taskId] = mediaAssetId!.trim();
+  }
+
+  static String? rememberedMediaAssetId(String taskId) =>
+      _mediaAssetIdByTask[taskId];
 
   Future<Directory> _dir() async {
     final root = await getTemporaryDirectory();
@@ -56,18 +88,23 @@ class ChatOfferPoster {
     return null;
   }
 
-  /// 发送方：生成并缓存封面。
+  /// 发送方：生成并缓存封面（图/视频）。优先系统库，再 path 抽帧/缩放。
   Future<String?> ensureLocalPoster({
     required TransferTask task,
     String? mediaAssetId,
   }) async {
-    if (!isVideoFileName(task.fileName)) return null;
+    if (!isPosterFileName(task.fileName)) return null;
     final existing = await cachedPathIfReady(task.id);
     if (existing != null) return existing;
 
+    if (isLikelyMediaStoreId(mediaAssetId)) {
+      rememberMediaAssetId(task.id, mediaAssetId);
+    }
+    final assetId = rememberedMediaAssetId(task.id) ??
+        (isLikelyMediaStoreId(mediaAssetId) ? mediaAssetId!.trim() : null);
+
     Uint8List? bytes;
-    final assetId = mediaAssetId?.trim();
-    if (assetId != null && assetId.isNotEmpty) {
+    if (assetId != null) {
       bytes = await _thumbFromMediaStore(assetId);
     }
     final path = task.localPath;
@@ -87,13 +124,14 @@ class ChatOfferPoster {
 
   /// 已下载后删磁盘 poster；气泡改为对 localPath 抽帧 / 系统库。
   Future<void> discard(String taskId) async {
+    _mediaAssetIdByTask.remove(taskId);
     try {
       final f = await posterFile(taskId);
       if (await f.exists()) await f.delete();
     } catch (_) {}
   }
 
-  /// 对已落盘视频抽一帧（内存字节，不强制写 poster）。
+  /// 对已落盘媒体抽缩略图（内存字节，不强制写 poster）。
   Future<Uint8List?> thumbBytesForLocalFile(String absolutePath) async {
     if (absolutePath.isEmpty) return null;
     final file = File(absolutePath);
@@ -120,27 +158,41 @@ class ChatOfferPoster {
     }
   }
 
-  /// 接收方：拉取对端 poster。
+  /// 接收方：拉取对端 poster；发送方异步生成时带退避重试。
   Future<String?> ensureRemotePoster(TransferTask task) async {
-    if (!isVideoFileName(task.fileName)) return null;
+    if (!isPosterFileName(task.fileName)) return null;
     final existing = await cachedPathIfReady(task.id);
     if (existing != null) return existing;
 
+    const delays = <Duration>[
+      Duration.zero,
+      Duration(milliseconds: 500),
+      Duration(milliseconds: 1200),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+    ];
     final dest = await posterFile(task.id);
-    final n = await _peerApi.downloadToFile(
-      task.peerFingerprint,
-      '/api/v1/transfer/poster',
-      destFile: dest,
-      query: {'id': task.id},
-    );
-    if (n == null || n <= 0 || !await dest.exists()) {
+    for (final delay in delays) {
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+        final ready = await cachedPathIfReady(task.id);
+        if (ready != null) return ready;
+      }
+      final n = await _peerApi.downloadToFile(
+        task.peerFingerprint,
+        '/api/v1/transfer/poster',
+        destFile: dest,
+        query: {'id': task.id},
+      );
+      if (n != null && n > 0 && await dest.exists() && await dest.length() > 0) {
+        await _evictOverCount(protectPath: dest.path);
+        return dest.path;
+      }
       try {
         if (await dest.exists()) await dest.delete();
       } catch (_) {}
-      return null;
     }
-    await _evictOverCount(protectPath: dest.path);
-    return dest.path;
+    return null;
   }
 
   Future<void> _evictOverCount({String? protectPath}) async {

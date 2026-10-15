@@ -9,10 +9,12 @@ class ChatMessageFrame extends StatelessWidget {
     required this.message,
     required this.senderName,
     required this.child,
+    this.senderEmoji = '',
   });
 
   final ChatMessage message;
   final String senderName;
+  final String senderEmoji;
   final Widget child;
 
   bool get _mine => message.direction == ChatDirection.outbound;
@@ -51,6 +53,8 @@ class ChatMessageFrame extends StatelessWidget {
       ],
     );
 
+    final avatar = _ChatAvatar(emoji: senderEmoji);
+
     return Align(
       alignment: _mine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -63,13 +67,13 @@ class ChatMessageFrame extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (!_mine) ...[
-              _ChatAvatar(name: senderName),
+              avatar,
               const SizedBox(width: 8),
             ],
             Flexible(child: column),
             if (_mine) ...[
               const SizedBox(width: 8),
-              _ChatAvatar(name: senderName),
+              avatar,
             ],
           ],
         ),
@@ -91,49 +95,22 @@ class ChatMessageFrame extends StatelessWidget {
 }
 
 class _ChatAvatar extends StatelessWidget {
-  const _ChatAvatar({required this.name});
+  const _ChatAvatar({required this.emoji});
 
-  final String name;
+  final String emoji;
 
   @override
   Widget build(BuildContext context) {
-    final label = _initial(name);
-    final bg = _colorFor(name);
-    return CircleAvatar(
-      radius: 20,
-      backgroundColor: bg,
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          fontSize: 16,
-        ),
+    final face = emoji.trim().isEmpty ? '🙂' : emoji.trim();
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF3EC),
+        borderRadius: BorderRadius.circular(14),
       ),
+      child: Text(face, style: const TextStyle(fontSize: 22)),
     );
-  }
-
-  static String _initial(String name) {
-    final t = name.trim();
-    if (t.isEmpty) return '?';
-    final runes = t.runes;
-    if (runes.isEmpty) return '?';
-    return String.fromCharCode(runes.first).toUpperCase();
-  }
-
-  static Color _colorFor(String name) {
-    const palette = <Color>[
-      Color(0xFF5B8C5A),
-      Color(0xFF4A7C9B),
-      Color(0xFFB07D4B),
-      Color(0xFF8B6B9E),
-      Color(0xFFC45C5C),
-      Color(0xFF3D8A7A),
-    ];
-    var h = 0;
-    for (final c in name.codeUnits) {
-      h = (h * 31 + c) & 0x7fffffff;
-    }
-    return palette[h % palette.length];
   }
 }

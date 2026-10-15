@@ -300,7 +300,7 @@ class ServiceLocator {
     hostAddressListenable.value = address;
   }
 
-  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + stable_id v5 + backup v6 + brand v7。
+  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + stable_id v5 + backup v6 + brand v7 + emoji v8。
   Future<Database> sqlite() {
     return _sqliteFuture ??= () async {
       final appDb = AppDatabase(migrations: [
@@ -310,6 +310,7 @@ class ServiceLocator {
         identity.identityStableIdMigration,
         ...backupMigrations,
         identity.identityBrandMigration,
+        identity.identityEmojiMigration,
       ]);
       return appDb.database;
     }();
@@ -809,6 +810,7 @@ class ServiceLocator {
           name: identity?.deviceName ?? '未知设备',
           brand: identity?.brand ?? '',
           model: identity?.model ?? 'unknown',
+          emoji: identity?.emoji ?? '',
           host: hostAddress,
           port: _hostPort,
           pend: _announcePendCount > 0,
@@ -931,8 +933,9 @@ class ServiceLocator {
     _announceSubscription = discovery.announceStream.listen((payload) {
       registry.onAnnounce(payload);
       unawaited(_syncPairedAddress(payload));
-      if (payload.brand.trim().isNotEmpty) {
-        unawaited(_fillPairedBrandFromAnnounce(payload));
+      if (payload.brand.trim().isNotEmpty ||
+          payload.emoji.trim().isNotEmpty) {
+        unawaited(_fillPairedStaticFromAnnounce(payload));
       }
     });
     _sweepTimer?.cancel();
@@ -1028,13 +1031,34 @@ class ServiceLocator {
     return result;
   }
 
-  /// 已配对设备 announce 到达时回写 lastSeenAddress（拨号用）。
-  Future<void> _fillPairedBrandFromAnnounce(AnnouncePayload payload) async {
+  /// 已配对设备 announce 到达时补全 brand / emoji（持久 Static）。
+  Future<void> _fillPairedStaticFromAnnounce(AnnouncePayload payload) async {
     try {
       final repo = await peerRepository();
-      final changed =
-          await repo.fillBrandIfEmpty(payload.fingerprint, payload.brand);
+      var changed = false;
+      if (payload.brand.trim().isNotEmpty) {
+        changed = await repo.fillBrandIfEmpty(
+              payload.fingerprint,
+              payload.brand,
+            ) ||
+            changed;
+      }
+      if (payload.emoji.trim().isNotEmpty) {
+        changed = await repo.updateEmoji(
+              payload.fingerprint,
+              payload.emoji,
+            ) ||
+            changed;
+      }
       if (changed) await refreshPairedPeers();
+    } catch (_) {}
+  }
+
+  /// 本机显示名 / emoji 变更后：立刻 announce，并向已连对端再推 WS static。
+  Future<void> publishLocalIdentityDisplay() async {
+    discoveryService().announceNow();
+    try {
+      await peerStatusService().republishStaticToConnected();
     } catch (_) {}
   }
 

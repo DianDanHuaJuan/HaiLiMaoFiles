@@ -68,6 +68,8 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
   final _focus = FocusNode();
   String _selfName = '我';
   String _peerName = '对方';
+  String _selfEmoji = '';
+  String _peerEmoji = '';
   var _canSend = false;
   var _toolsOpen = false;
 
@@ -103,12 +105,23 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
       final self = await serviceLocator.deviceIdentityService.identity;
       final peer = await (await serviceLocator.peerRepository())
           .findByFingerprint(widget.peerId);
+      final registry = serviceLocator.peerRegistry();
+      var onlineEmoji = '';
+      for (final o in [...registry.onlinePaired, ...registry.nearby]) {
+        if (o.fingerprint == widget.peerId && o.emoji.trim().isNotEmpty) {
+          onlineEmoji = o.emoji.trim();
+          break;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _selfName = self.deviceName.trim().isEmpty ? '我' : self.deviceName.trim();
+        _selfEmoji = self.emoji.trim();
         _peerName = peer?.name.trim().isNotEmpty == true
             ? peer!.name.trim()
             : '对方';
+        final stored = peer?.emoji.trim() ?? '';
+        _peerEmoji = stored.isNotEmpty ? stored : onlineEmoji;
       });
     } catch (_) {}
   }
@@ -125,6 +138,9 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   String _senderName(ChatMessage msg) =>
       msg.direction == ChatDirection.outbound ? _selfName : _peerName;
+
+  String _senderEmoji(ChatMessage msg) =>
+      msg.direction == ChatDirection.outbound ? _selfEmoji : _peerEmoji;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +211,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                           child: ChatMessageFrame(
                             message: msg,
                             senderName: _senderName(msg),
+                            senderEmoji: _senderEmoji(msg),
                             child: OfferCardWidget(
                               message: msg,
                               task: task,
@@ -229,6 +246,7 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                         child: ChatMessageFrame(
                           message: msg,
                           senderName: _senderName(msg),
+                          senderEmoji: _senderEmoji(msg),
                           child: ChatBubbleWidget(message: msg),
                         ),
                       );

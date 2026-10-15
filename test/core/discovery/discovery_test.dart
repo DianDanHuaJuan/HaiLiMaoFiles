@@ -30,11 +30,32 @@ void main() {
       expect(decoded.wantReply, isTrue);
     });
 
-    test('缺省 brand 兼容旧包', () {
+    test('缺省 brand / emoji 兼容旧包', () {
       final legacy = AnnouncePayload.decode(
         '{"v":1,"fp":"x","name":"n","model":"m","host":"h","port":1}',
       );
       expect(legacy!.brand, '');
+      expect(legacy.emoji, '');
+    });
+
+    test('emoji 编解码', () {
+      final decoded = AnnouncePayload.decode(
+        '{"v":1,"fp":"x","name":"n","model":"m","emoji":"🦊",'
+        '"host":"h","port":1}',
+      );
+      expect(decoded!.emoji, '🦊');
+      expect(
+        AnnouncePayload(
+          version: 1,
+          fingerprint: 'x',
+          name: 'n',
+          model: 'm',
+          emoji: '🦊',
+          host: 'h',
+          port: 1,
+        ).toJson()['emoji'],
+        '🦊',
+      );
     });
 
     test('r=0 → 回声包不再触发回声；缺省 r 视为需要回声', () {

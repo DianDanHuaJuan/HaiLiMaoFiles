@@ -124,6 +124,7 @@ class PeerStatusService {
     if (staticMap is Map) {
       final brand = '${staticMap['brand'] ?? ''}'.trim();
       final model = '${staticMap['model'] ?? ''}'.trim();
+      final emoji = '${staticMap['emoji'] ?? ''}'.trim();
       var changed = false;
       try {
         final repo = await _peerRepository();
@@ -134,6 +135,10 @@ class PeerStatusService {
         if (model.isNotEmpty) {
           changed = await repo.fillModelIfEmpty(peerFingerprint, model) ||
               changed;
+        }
+        if (emoji.isNotEmpty) {
+          changed =
+              await repo.updateEmoji(peerFingerprint, emoji) || changed;
         }
       } catch (_) {}
       if (changed) {
@@ -236,9 +241,22 @@ class PeerStatusService {
       final peer = await (await _peerRepository()).findByFingerprint(
         peerFingerprint,
       );
-      return peer == null || peer.brand.trim().isEmpty;
+      return peer == null ||
+          peer.brand.trim().isEmpty ||
+          peer.emoji.trim().isEmpty;
     } catch (_) {
       return true;
+    }
+  }
+
+  /// 本机 static（含 emoji）变更后，向已连接对端再推一帧带 static 的 status。
+  Future<void> republishStaticToConnected() async {
+    final fps = <String>{
+      ...hubRegistry.connectedFingerprints,
+      if (session.connectedPeer != null) session.connectedPeer!,
+    };
+    for (final fp in fps) {
+      await _sendStatus(to: fp, includeStatic: true);
     }
   }
 

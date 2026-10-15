@@ -25,7 +25,7 @@ class DevicesPage extends StatefulWidget {
 }
 
 class _DevicesPageState extends State<DevicesPage> {
-  late final Future<DeviceIdentity> _identity =
+  Future<DeviceIdentity> _identity =
       serviceLocator.deviceIdentityService.identity;
 
   List<Peer> _paired = const [];
@@ -55,6 +55,12 @@ class _DevicesPageState extends State<DevicesPage> {
   void _onVisibility() {
     if (serviceLocator.devicesVisible.value) {
       _startListening();
+      // 从设置改名/换 emoji 返回时刷新本机卡。
+      if (mounted) {
+        setState(() {
+          _identity = serviceLocator.deviceIdentityService.identity;
+        });
+      }
     } else {
       _stopListening();
       if (_searching && mounted) setState(() => _searching = false);
@@ -197,6 +203,7 @@ class _DevicesPageState extends State<DevicesPage> {
                           final name = snapshot.data?.deviceName ?? '本机';
                           final ip = _displayIp(hostIp);
                           return _DeviceCard(
+                            emoji: snapshot.data?.emoji ?? '',
                             title: name,
                             tags: const [
                               _DeviceTagLabel(
@@ -337,6 +344,13 @@ class _DeviceRowData {
 
   String get subtitle => _ipLine(ip: ip, nasOn: nasOn);
 
+  /// 优先 peers 表，其次 announce 在线视图。
+  String get emoji {
+    final stored = peer?.emoji.trim() ?? '';
+    if (stored.isNotEmpty) return stored;
+    return online?.emoji.trim() ?? '';
+  }
+
   /// 已信任（已配对在线）/ 新发现（未配对在线）。
   List<_DeviceTagLabel> get tags {
     if (kind == _DeviceKind.paired) {
@@ -371,6 +385,7 @@ class _RemoteDeviceCard extends StatelessWidget {
         final filePending = data.pendingCount;
         final showTip = chatUnread || filePending > 0;
         return _DeviceCard(
+          emoji: data.emoji,
           title: data.title,
           tags: data.tags,
           subtitle: data.subtitle,
@@ -473,10 +488,12 @@ class _DeviceCard extends StatelessWidget {
     required this.tags,
     required this.subtitle,
     required this.onTap,
+    this.emoji = '',
     this.onLongPress,
     this.trailing,
   });
 
+  final String emoji;
   final String title;
   final List<_DeviceTagLabel> tags;
   final String subtitle;
@@ -486,6 +503,7 @@ class _DeviceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final face = emoji.trim().isEmpty ? '🙂' : emoji.trim();
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -511,9 +529,20 @@ class _DeviceCard extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 14, 18),
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
             child: Row(
               children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEAF3EC),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(face, style: const TextStyle(fontSize: 24)),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

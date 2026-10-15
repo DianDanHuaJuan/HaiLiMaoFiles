@@ -8,6 +8,7 @@ import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/common/app_exception.dart';
+import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/storage/storage_constants.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_volumes.dart';
@@ -23,10 +24,21 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  late Future<DeviceIdentity> _identity =
+      serviceLocator.deviceIdentityService.identity;
+
   void _comingSoon(BuildContext context, [String? label]) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(label ?? '建设中')),
     );
+  }
+
+  Future<void> _openIdentity() async {
+    await context.push(RoutePaths.settingsIdentity);
+    if (!mounted) return;
+    setState(() {
+      _identity = serviceLocator.deviceIdentityService.identity;
+    });
   }
 
   @override
@@ -38,29 +50,49 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             const SectionHeader(title: '设置'),
             const SizedBox(height: 24),
-            SettingsGroup(
-              children: [
-                SettingsEntryTile(
-                  icon: Icons.badge_outlined,
-                  title: '设备身份',
-                  onTap: () => _comingSoon(context, '设备身份建设中'),
-                ),
-                SettingsEntryTile(
-                  icon: Icons.folder_outlined,
-                  title: '存储位置',
-                  onTap: () => unawaited(_showShareLocationSheet(context)),
-                ),
-                SettingsEntryTile(
-                  icon: Icons.backup_outlined,
-                  title: '文件备份',
-                  onTap: () => context.push(RoutePaths.backupPlans),
-                ),
-                SettingsEntryTile(
-                  icon: Icons.info_outline,
-                  title: '关于',
-                  onTap: () => _comingSoon(context, '关于页建设中'),
-                ),
-              ],
+            FutureBuilder<DeviceIdentity>(
+              future: _identity,
+              builder: (context, snapshot) {
+                final emoji = snapshot.data?.emoji.trim() ?? '';
+                final face = emoji.isEmpty ? '🙂' : emoji;
+                return SettingsGroup(
+                  children: [
+                    SettingsEntryTile(
+                      leading: Container(
+                        width: 42,
+                        height: 42,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEAF3EC),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Text(
+                          face,
+                          style: const TextStyle(fontSize: 22),
+                        ),
+                      ),
+                      title: '设备身份',
+                      onTap: () => unawaited(_openIdentity()),
+                    ),
+                    SettingsEntryTile(
+                      icon: Icons.folder_outlined,
+                      title: '存储位置',
+                      onTap: () =>
+                          unawaited(_showShareLocationSheet(context)),
+                    ),
+                    SettingsEntryTile(
+                      icon: Icons.backup_outlined,
+                      title: '文件备份',
+                      onTap: () => context.push(RoutePaths.backupPlans),
+                    ),
+                    SettingsEntryTile(
+                      icon: Icons.info_outline,
+                      title: '关于',
+                      onTap: () => _comingSoon(context, '关于页建设中'),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),

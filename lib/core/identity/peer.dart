@@ -7,6 +7,7 @@ class Peer {
     required this.pairedAt,
     required this.secret,
     this.brand = '',
+    this.emoji = '',
     this.lastSeenAddress,
     this.stableIdHash,
   });
@@ -27,6 +28,9 @@ class Peer {
   /// 设备型号（配对时带入）。
   final String model;
 
+  /// 展示用 emoji（announce / WS static；本机别名体系，非身份主键）。
+  final String emoji;
+
   /// 配对时间（Unix 毫秒）；同物理设备合并时保留首次配对时间。
   final int pairedAt;
 
@@ -40,6 +44,7 @@ class Peer {
     String? name,
     String? brand,
     String? model,
+    String? emoji,
     String? lastSeenAddress,
     String? secret,
     int? pairedAt,
@@ -51,6 +56,7 @@ class Peer {
         name: name ?? this.name,
         brand: brand ?? this.brand,
         model: model ?? this.model,
+        emoji: emoji ?? this.emoji,
         pairedAt: pairedAt ?? this.pairedAt,
         secret: secret ?? this.secret,
         lastSeenAddress: lastSeenAddress ?? this.lastSeenAddress,
@@ -63,6 +69,7 @@ class Peer {
         'name': name,
         'brand': brand,
         'model': model,
+        'emoji': emoji,
         'paired_at': pairedAt,
         'last_seen_address': lastSeenAddress,
         'secret': secret,
@@ -74,6 +81,7 @@ class Peer {
         name: map['name']! as String,
         brand: map['brand'] as String? ?? '',
         model: map['model']! as String,
+        emoji: map['emoji'] as String? ?? '',
         pairedAt: map['paired_at']! as int,
         secret: map['secret'] as String? ?? '',
         lastSeenAddress: map['last_seen_address'] as String?,

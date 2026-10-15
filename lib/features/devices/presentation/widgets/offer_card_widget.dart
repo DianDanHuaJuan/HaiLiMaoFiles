@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -33,11 +34,23 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
   String? _thumbPath;
   Uint8List? _thumbBytes;
   var _resolving = false;
+  /// 入站图/视频：封面未到时转圈，而不是永久空白。
+  var _awaitingThumb = false;
+  Timer? _posterRetryTimer;
+  /// 入站图片多等一会儿；视频稍短。
+  var _posterRetryLeft = 0;
 
   @override
   void initState() {
     super.initState();
+    _resetRetryBudget();
     _resolveThumb();
+  }
+
+  @override
+  void dispose() {
+    _posterRetryTimer?.cancel();
+    super.dispose();
   }
 
   @override
@@ -46,7 +59,19 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
     if (oldWidget.task?.id != widget.task?.id ||
         oldWidget.task?.localPath != widget.task?.localPath ||
         oldWidget.task?.state != widget.task?.state) {
+      _resetRetryBudget();
       _resolveThumb();
+    }
+  }
+
+  void _resetRetryBudget() {
+    final name = widget.task?.fileName ?? '';
+    if (_isImageName(name)) {
+      _posterRetryLeft = 40; // ~1 分钟（1.5s 间隔）
+    } else if (_isVideoName(name)) {
+      _posterRetryLeft = 20;
+    } else {
+      _posterRetryLeft = 0;
     }
   }
 
@@ -57,6 +82,7 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
         setState(() {
           _thumbPath = null;
           _thumbBytes = null;
+          _awaitingThumb = false;
         });
       }
       return;
@@ -70,6 +96,7 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
         setState(() {
           _thumbPath = null;
           _thumbBytes = null;
+          _awaitingThumb = false;
         });
       }
       return;
@@ -82,6 +109,7 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
         setState(() {
           _thumbPath = local;
           _thumbBytes = null;
+          _awaitingThumb = false;
         });
       }
       return;
@@ -89,14 +117,23 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
 
     if (_resolving) return;
     _resolving = true;
+    if (mounted && _thumbPath == null && _thumbBytes == null) {
+      setState(() => _awaitingThumb = true);
+    }
     try {
-      final cached = await ChatOfferMediaCache().cachedPathIfReady(task);
-      if (mounted) {
-        setState(() {
-          _thumbPath = cached;
-          _thumbBytes = null;
-        });
+      final preview = await ChatOfferMediaCache().cachedPathIfReady(task);
+      if (preview != null) {
+        if (mounted) {
+          setState(() {
+            _thumbPath = preview;
+            _thumbBytes = null;
+            _awaitingThumb = false;
+          });
+        }
+        return;
       }
+      // 入站未下载：拉轻量 poster，转圈等待，不为气泡拉原图。
+      await _resolveRemoteOrLocalPoster(task);
     } finally {
       _resolving = false;
     }
@@ -105,10 +142,15 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
   Future<void> _resolveVideoThumb(TransferTask task) async {
     if (_resolving) return;
     _resolving = true;
+    if (mounted &&
+        task.type == TransferTaskType.p2pDownload &&
+        _thumbPath == null &&
+        _thumbBytes == null) {
+      setState(() => _awaitingThumb = true);
+    }
     try {
       final poster = ChatOfferPoster();
       final local = task.localPath;
-      // 已落盘：对实文件抽帧（内存），不依赖长期 chat_poster。
       if (local != null &&
           local.isNotEmpty &&
           File(local).existsSync()) {
@@ -117,6 +159,7 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
           setState(() {
             _thumbBytes = bytes;
             _thumbPath = null;
+            _awaitingThumb = false;
           });
         }
         return;
@@ -128,26 +171,60 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
           setState(() {
             _thumbPath = cached;
             _thumbBytes = null;
+            _awaitingThumb = false;
           });
         }
         return;
       }
 
-      String? path;
-      if (task.type == TransferTaskType.p2pOffer) {
-        path = await poster.ensureLocalPoster(task: task);
-      } else if (task.type == TransferTaskType.p2pDownload) {
-        path = await poster.ensureRemotePoster(task);
-      }
-      if (mounted) {
-        setState(() {
-          _thumbPath = path;
-          _thumbBytes = null;
-        });
-      }
+      await _resolveRemoteOrLocalPoster(task);
     } finally {
       _resolving = false;
     }
+  }
+
+  Future<void> _resolveRemoteOrLocalPoster(TransferTask task) async {
+    final poster = ChatOfferPoster();
+    String? path;
+    if (task.type == TransferTaskType.p2pOffer) {
+      path = await poster.ensureLocalPoster(
+        task: task,
+        mediaAssetId: ChatOfferPoster.rememberedMediaAssetId(task.id),
+      );
+    } else if (task.type == TransferTaskType.p2pDownload) {
+      path = await poster.ensureRemotePoster(task);
+    }
+    if (!mounted) return;
+    if (path != null) {
+      setState(() {
+        _thumbPath = path;
+        _thumbBytes = null;
+        _awaitingThumb = false;
+      });
+      return;
+    }
+    final lateHit = await poster.cachedPathIfReady(task.id);
+    if (mounted && lateHit != null) {
+      setState(() {
+        _thumbPath = lateHit;
+        _thumbBytes = null;
+        _awaitingThumb = false;
+      });
+      return;
+    }
+    // 发送方仍在生成：转圈并稍后重试（图片尤甚，尽量不永久缺失）。
+    if (task.type == TransferTaskType.p2pDownload && _posterRetryLeft > 0) {
+      _posterRetryLeft--;
+      if (mounted) setState(() => _awaitingThumb = true);
+      _posterRetryTimer?.cancel();
+      _posterRetryTimer = Timer(const Duration(milliseconds: 1500), () {
+        if (mounted && _thumbPath == null && _thumbBytes == null && !_resolving) {
+          _resolveThumb();
+        }
+      });
+      return;
+    }
+    if (mounted) setState(() => _awaitingThumb = false);
   }
 
   @override
@@ -179,6 +256,8 @@ class _OfferCardWidgetState extends State<OfferCardWidget> {
                   bytes: _thumbBytes,
                   showPlayBadge: isVideo,
                 )
+              else if (_awaitingThumb || _resolving)
+                _MediaThumbLoading(isVideo: isVideo)
               else
                 _MediaPlaceholder(isVideo: isVideo),
               if (state == TransferTaskState.transferring &&
@@ -402,6 +481,44 @@ class _MediaThumb extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MediaThumbLoading extends StatelessWidget {
+  const _MediaThumbLoading({required this.isVideo});
+
+  final bool isVideo;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: ColoredBox(
+        color: const Color(0xFFEAF3EC),
+        child: SizedBox(
+          width: _MediaThumb._edge,
+          height: _MediaThumb._edge,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Icon(
+                isVideo ? Icons.videocam_outlined : Icons.image_outlined,
+                color: const Color(0xFF3D8A5A).withValues(alpha: 0.35),
+                size: 36,
+              ),
+              const SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: Color(0xFF3D8A5A),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -42,6 +42,7 @@ class OverviewCubit extends Cubit<OverviewState> {
 
   Future<void> renameDevice(String newName) async {
     await serviceLocator.deviceIdentityService.rename(newName);
+    await serviceLocator.publishLocalIdentityDisplay();
     reloadFutures();
   }
 }

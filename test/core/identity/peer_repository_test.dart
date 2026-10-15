@@ -25,6 +25,7 @@ void main() {
     }
     await identity.identityStableIdMigration.up(database);
     await identity.identityBrandMigration.up(database);
+    await identity.identityEmojiMigration.up(database);
     return database;
   }
 

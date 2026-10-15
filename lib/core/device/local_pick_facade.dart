@@ -68,7 +68,8 @@ class LocalPickFacade {
       final name = p.basename(path);
       items.add(
         PickedLocalMediaItem(
-          id: path,
+          // 非相册选取：无 MediaStore id（勿把 path 冒充 id）。
+          id: '',
           localPath: path,
           displayName: name,
           size: await file.length(),

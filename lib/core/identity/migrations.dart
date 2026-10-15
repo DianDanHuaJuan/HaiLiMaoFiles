@@ -36,6 +36,13 @@ const identityBrandMigration = SchemaMigration(
   up: _addPeerBrand,
 );
 
+/// peers.emoji；schema v8。
+const identityEmojiMigration = SchemaMigration(
+  version: 8,
+  feature: 'identity',
+  up: _addPeerEmoji,
+);
+
 Future<void> _createPeers(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.createTable(db);
@@ -54,4 +61,9 @@ Future<void> _addPeerStableIdHash(Database db) async {
 Future<void> _addPeerBrand(Database db) async {
   final repository = PeerRepository(db: () => db);
   await repository.addBrandColumn(db);
+}
+
+Future<void> _addPeerEmoji(Database db) async {
+  final repository = PeerRepository(db: () => db);
+  await repository.addEmojiColumn(db);
 }
