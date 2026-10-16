@@ -9,6 +9,7 @@ import 'di/service_locator.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
 import 'ui/app_dialog.dart';
+import 'ui/stable_keyboard_insets.dart';
 
 /// Root widget of the app.
 class DiuBangApp extends StatefulWidget {
@@ -99,6 +100,11 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
       theme: buildAppTheme(),
       routerConfig: DiuBangApp.router,
       debugShowCheckedModeBanner: false,
+      builder: (context, child) {
+        return StableKeyboardInsets(
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
   }
 }

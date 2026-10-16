@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
-import '../../../../core/common/app_logger.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/chat_media_preview.dart';
@@ -22,259 +19,6 @@ import '../widgets/chat_image_preview_page.dart';
 import '../widgets/chat_message_frame.dart';
 import '../widgets/chat_video_preview_page.dart';
 import '../widgets/offer_card_widget.dart';
-
-/// 键盘弹出排障日志（flutter run 过滤 `chat.kb`）。用完后可删。
-abstract final class _ChatKbDiag {
-  static const scope = 'chat.kb';
-  static const _slowMs = 16.7;
-
-  static var _pageBuilds = 0;
-  static var _listBuilds = 0;
-  static var _composerBuilds = 0;
-  static var _itemBuilds = 0;
-  static var _itemBuildsThisFrame = 0;
-  static var _jumpCalls = 0;
-  static var _insetSamples = 0;
-  static var _slowFrames = 0;
-  static var _frames = 0;
-  static var _maxBuildMs = 0.0;
-  static var _maxRasterMs = 0.0;
-  static var _maxTotalMs = 0.0;
-  static double? _lastInset;
-  static double? _lastListMaxHeight;
-  static Stopwatch? _session;
-  static var _frameListenerOn = false;
-  static var _frameDumpScheduled = false;
-
-  static int get _elapsedMs => _session?.elapsedMilliseconds ?? -1;
-
-  static void focus({
-    required bool hasFocus,
-    required bool toolsOpen,
-  }) {
-    AppLogger.log(
-      hasFocus ? 'FOCUS_GAIN' : 'FOCUS_LOSS',
-      scope: scope,
-      details: {
-        'tMs': _elapsedMs,
-        'toolsOpen': toolsOpen,
-      },
-    );
-    if (hasFocus) {
-      _beginSession();
-    } else {
-      _endSession(reason: 'focus_loss');
-    }
-  }
-
-  static void pageBuild({required int msgHint}) {
-    _pageBuilds++;
-    if (_session == null) return;
-    AppLogger.log(
-      'PAGE_BUILD',
-      scope: scope,
-      details: {
-        'tMs': _elapsedMs,
-        'n': _pageBuilds,
-        'msgHint': msgHint,
-      },
-    );
-  }
-
-  static void listBuild({
-    required int msgCount,
-    required double maxHeight,
-  }) {
-    _listBuilds++;
-    if (_session == null) return;
-    final heightDelta = _lastListMaxHeight == null
-        ? null
-        : maxHeight - _lastListMaxHeight!;
-    _lastListMaxHeight = maxHeight;
-    AppLogger.log(
-      'LIST_BUILD',
-      scope: scope,
-      details: {
-        'tMs': _elapsedMs,
-        'n': _listBuilds,
-        'msgCount': msgCount,
-        'maxH': maxHeight.toStringAsFixed(1),
-        if (heightDelta != null) 'dH': heightDelta.toStringAsFixed(1),
-      },
-    );
-  }
-
-  static void composerBuild(double inset) {
-    _composerBuilds++;
-    final changed = _lastInset == null || (_lastInset! - inset).abs() > 0.5;
-    if (_session == null && inset <= 0) {
-      _lastInset = inset;
-      return;
-    }
-    if (_session == null && inset > 0) {
-      _beginSession();
-    }
-    if (changed) {
-      _insetSamples++;
-      AppLogger.log(
-        'INSET',
-        scope: scope,
-        details: {
-          'tMs': _elapsedMs,
-          'inset': inset.toStringAsFixed(1),
-          'prev': _lastInset?.toStringAsFixed(1),
-          'composerBuilds': _composerBuilds,
-        },
-      );
-      _lastInset = inset;
-      if (inset <= 0.5 && (_session?.elapsedMilliseconds ?? 0) > 80) {
-        _endSession(reason: 'inset_zero');
-      }
-    }
-  }
-
-  static void itemBuild() {
-    if (_session == null) return;
-    _itemBuilds++;
-    _itemBuildsThisFrame++;
-    if (_frameDumpScheduled) return;
-    _frameDumpScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _frameDumpScheduled = false;
-      if (_session == null) return;
-      if (_itemBuildsThisFrame <= 0) return;
-      AppLogger.log(
-        'ITEMS_BUILT_FRAME',
-        scope: scope,
-        details: {
-          'tMs': _elapsedMs,
-          'itemsThisFrame': _itemBuildsThisFrame,
-          'itemsTotal': _itemBuilds,
-        },
-      );
-      _itemBuildsThisFrame = 0;
-    });
-  }
-
-  static void jumpBottom({required String reason, required double offset}) {
-    _jumpCalls++;
-    AppLogger.log(
-      'JUMP_BOTTOM',
-      scope: scope,
-      details: {
-        'tMs': _elapsedMs,
-        'reason': reason,
-        'offset': offset.toStringAsFixed(1),
-        'n': _jumpCalls,
-        'active': _session != null,
-      },
-    );
-  }
-
-  static void cubitEmit({
-    required int msgCount,
-    required bool busy,
-    String? error,
-  }) {
-    if (_session == null) return;
-    AppLogger.log(
-      'CUBIT_EMIT',
-      scope: scope,
-      details: {
-        'tMs': _elapsedMs,
-        'msgCount': msgCount,
-        'busy': busy,
-        if (error != null) 'error': error,
-      },
-    );
-  }
-
-  static void _beginSession() {
-    if (_session != null) return;
-    _session = Stopwatch()..start();
-    _pageBuilds = 0;
-    _listBuilds = 0;
-    _composerBuilds = 0;
-    _itemBuilds = 0;
-    _itemBuildsThisFrame = 0;
-    _jumpCalls = 0;
-    _insetSamples = 0;
-    _slowFrames = 0;
-    _frames = 0;
-    _maxBuildMs = 0;
-    _maxRasterMs = 0;
-    _maxTotalMs = 0;
-    _lastListMaxHeight = null;
-    _ensureFrameListener(true);
-    AppLogger.log('SESSION_START', scope: scope, details: {'tMs': 0});
-  }
-
-  static void _endSession({required String reason}) {
-    final sw = _session;
-    if (sw == null) return;
-    sw.stop();
-    AppLogger.log(
-      'SESSION_SUMMARY',
-      scope: scope,
-      details: {
-        'reason': reason,
-        'durationMs': sw.elapsedMilliseconds,
-        'pageBuilds': _pageBuilds,
-        'listBuilds': _listBuilds,
-        'composerBuilds': _composerBuilds,
-        'itemBuilds': _itemBuilds,
-        'jumpCalls': _jumpCalls,
-        'insetSamples': _insetSamples,
-        'frames': _frames,
-        'slowFrames': _slowFrames,
-        'maxBuildMs': _maxBuildMs.toStringAsFixed(1),
-        'maxRasterMs': _maxRasterMs.toStringAsFixed(1),
-        'maxTotalMs': _maxTotalMs.toStringAsFixed(1),
-        'lastInset': _lastInset?.toStringAsFixed(1),
-      },
-    );
-    _session = null;
-    _ensureFrameListener(false);
-  }
-
-  static void _ensureFrameListener(bool on) {
-    if (on == _frameListenerOn) return;
-    _frameListenerOn = on;
-    if (on) {
-      SchedulerBinding.instance.addTimingsCallback(_onTimings);
-    } else {
-      SchedulerBinding.instance.removeTimingsCallback(_onTimings);
-    }
-  }
-
-  static void _onTimings(List<FrameTiming> timings) {
-    if (_session == null) return;
-    for (final t in timings) {
-      _frames++;
-      final buildMs = t.buildDuration.inMicroseconds / 1000.0;
-      final rasterMs = t.rasterDuration.inMicroseconds / 1000.0;
-      final totalMs = t.totalSpan.inMicroseconds / 1000.0;
-      if (buildMs > _maxBuildMs) _maxBuildMs = buildMs;
-      if (rasterMs > _maxRasterMs) _maxRasterMs = rasterMs;
-      if (totalMs > _maxTotalMs) _maxTotalMs = totalMs;
-      if (totalMs > _slowMs) {
-        _slowFrames++;
-        AppLogger.log(
-          'SLOW_FRAME',
-          scope: scope,
-          details: {
-            'tMs': _elapsedMs,
-            'buildMs': buildMs.toStringAsFixed(1),
-            'rasterMs': rasterMs.toStringAsFixed(1),
-            'totalMs': totalMs.toStringAsFixed(1),
-            'vsyncOverheadMs':
-                (t.vsyncOverhead.inMicroseconds / 1000.0).toStringAsFixed(1),
-          },
-        );
-      }
-    }
-  }
-}
 
 bool _peerHasNas(String peerId) {
   for (final o in serviceLocator.peerRegistry().onlinePaired) {
@@ -337,7 +81,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
   }
 
   void _onFocusChanged() {
-    _ChatKbDiag.focus(hasFocus: _focus.hasFocus, toolsOpen: _toolsOpen);
     if (_focus.hasFocus && _toolsOpen) {
       setState(() => _toolsOpen = false);
     }
@@ -379,7 +122,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   void dispose() {
-    _ChatKbDiag.focus(hasFocus: false, toolsOpen: _toolsOpen);
     _focus.removeListener(_onFocusChanged);
     _controller.dispose();
     _focus.dispose();
@@ -395,7 +137,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
 
   @override
   Widget build(BuildContext context) {
-    _ChatKbDiag.pageBuild(msgHint: -1);
     // canPop:false 时回调里只用 goToDevicesList（go），禁止 pop/maybePop。
     return PopScope(
       canPop: false,
@@ -418,18 +159,14 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                 )
               : null,
         ),
-        // Stack：列表视口高度恒定；输入栏浮层上移。键盘只重建 spacer/输入栏。
+        // 列表视口高度不变。键盘动画只平移列表，不改占位高度。
         body: Stack(
           fit: StackFit.expand,
           children: [
             Positioned.fill(
-              child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
+              child: _ChatListKeyboardShift(
+                child: BlocConsumer<DeviceChatCubit, DeviceChatState>(
                 listener: (context, state) {
-                  _ChatKbDiag.cubitEmit(
-                    msgCount: state.messages.length,
-                    busy: state.busy,
-                    error: state.error,
-                  );
                   if (state.error != null) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(state.error!)),
@@ -438,10 +175,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                   // reverse 列表贴底偏移为 0。
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (_scroll.hasClients) {
-                      _ChatKbDiag.jumpBottom(
-                        reason: 'cubit_emit',
-                        offset: _scroll.offset,
-                      );
                       _scroll.jumpTo(0);
                     }
                   });
@@ -462,14 +195,8 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                     );
                   }
                   final messages = state.messages;
-                  return LayoutBuilder(
-                    builder: (context, constraints) {
-                      _ChatKbDiag.listBuild(
-                        msgCount: messages.length,
-                        maxHeight: constraints.maxHeight,
-                      );
-                      // +1：reverse 下 index0 为底部 spacer（单独订阅键盘高度）。
-                      return ListView.builder(
+                  // +1：reverse 下 index0 为固定高度占位，不随键盘逐帧变高。
+                  return ListView.builder(
                         controller: _scroll,
                         reverse: true,
                         padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -478,7 +205,6 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                           if (index == 0) {
                             return _ChatKeyboardSpacer(toolsOpen: _toolsOpen);
                           }
-                          _ChatKbDiag.itemBuild();
                           final msg = messages[messages.length - index];
                           if (msg.kind == ChatMessageKind.offer) {
                             final task = state.tasksById[msg.body];
@@ -531,9 +257,8 @@ class _DeviceChatViewState extends State<_DeviceChatView> {
                           );
                         },
                       );
-                    },
-                  );
                 },
+              ),
               ),
             ),
             Positioned(
@@ -870,7 +595,26 @@ class _ChatVideoPreviewHost extends StatelessWidget {
   }
 }
 
-/// reverse 列表底部占位：仅本 widget 订阅键盘高度，气泡不重建。
+/// 键盘动画期间只平移列表，不让 [child] 因为 inset 重建。
+class _ChatListKeyboardShift extends StatelessWidget {
+  const _ChatListKeyboardShift({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final navPad = MediaQuery.paddingOf(context).bottom;
+    final shift = inset > navPad ? inset - navPad : 0.0;
+    return Transform.translate(
+      offset: Offset(0, -shift),
+      child: child,
+    );
+  }
+}
+
+/// reverse 列表底部占位。高度固定：输入栏 + 底栏。
+/// 键盘升起时由 [_ChatListKeyboardShift] 平移，这里不读 viewInsets。
 class _ChatKeyboardSpacer extends StatelessWidget {
   const _ChatKeyboardSpacer({required this.toolsOpen});
 
@@ -882,12 +626,9 @@ class _ChatKeyboardSpacer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final navPad = MediaQuery.paddingOf(context).bottom;
     final composer = toolsOpen ? _barH + _toolsH : _barH;
-    // 无键盘时计入底部安全区（与输入栏 SafeArea 一致）；有键盘时由 viewInsets 承担。
-    final safe = keyboard > 0 ? 0.0 : safeBottom;
-    return SizedBox(height: composer + keyboard + safe);
+    return SizedBox(height: composer + navPad);
   }
 }
 
@@ -916,15 +657,15 @@ class _ChatComposerBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    _ChatKbDiag.composerBuild(keyboard);
+    final navPad = MediaQuery.paddingOf(context).bottom;
+    // 收起时躲开底栏；弹起后键盘已盖住底栏，不再把底栏高度叠上去。
+    final lift = keyboard > navPad ? keyboard : navPad;
     return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: SafeArea(
-        top: false,
-        child: Material(
-          color: const Color(0xFFF7F7F7),
-          elevation: 8,
-          child: Column(
+      padding: EdgeInsets.only(bottom: lift),
+      child: Material(
+        color: const Color(0xFFF7F7F7),
+        elevation: 8,
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
@@ -999,7 +740,6 @@ class _ChatComposerBar extends StatelessWidget {
             ],
           ),
         ),
-      ),
     );
   }
 }

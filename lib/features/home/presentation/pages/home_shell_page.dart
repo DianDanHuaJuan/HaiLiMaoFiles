@@ -29,6 +29,9 @@ class HomeShellPage extends StatelessWidget {
     _applyTabVisibility(navigationShell.currentIndex);
     return Scaffold(
       extendBody: true,
+      // 默认 true 会在键盘动画里逐帧压矮 body，并清掉子树的 viewInsets。
+      // 聊天页因此整表重排。键盘避让交给当前页（聊天输入栏 / 配对页自己的 Scaffold）。
+      resizeToAvoidBottomInset: false,
       body: navigationShell,
       bottomNavigationBar: _BottomNavigationBar(
         selectedIndex: navigationShell.currentIndex,
