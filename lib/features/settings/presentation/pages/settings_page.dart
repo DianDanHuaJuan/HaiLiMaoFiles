@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -9,9 +10,8 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/common/app_exception.dart';
 import '../../../../core/identity/device_identity_service.dart';
-import '../../../../core/storage/storage_constants.dart';
 import '../../../../core/storage/storage_root.dart';
-import '../../../../core/storage/storage_volumes.dart';
+import '../../../../core/storage/storage_root_store.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
 
@@ -28,9 +28,9 @@ class _SettingsPageState extends State<SettingsPage> {
       serviceLocator.deviceIdentityService.identity;
 
   void _comingSoon(BuildContext context, [String? label]) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(label ?? '建设中')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(label ?? '建设中')));
   }
 
   Future<void> _openIdentity(DeviceIdentity? seed) async {
@@ -69,10 +69,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           color: const Color(0xFFEAF3EC),
                           borderRadius: BorderRadius.circular(11),
                         ),
-                        child: Text(
-                          face,
-                          style: const TextStyle(fontSize: 22),
-                        ),
+                        child: Text(face, style: const TextStyle(fontSize: 22)),
                       ),
                       title: '设备身份',
                       onTap: () => unawaited(_openIdentity(snapshot.data)),
@@ -80,8 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     SettingsEntryTile(
                       icon: Icons.folder_outlined,
                       title: '存储位置',
-                      onTap: () =>
-                          unawaited(_showShareLocationSheet(context)),
+                      onTap: () => unawaited(_showShareLocationSheet(context)),
                     ),
                     SettingsEntryTile(
                       icon: Icons.backup_outlined,
@@ -106,15 +102,15 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _showShareLocationSheet(BuildContext context) async {
     final changed = await AppSheet.show<bool>(
       context: context,
-      heightFactor: 0.78,
+      heightFactor: 0.48,
       builder: (sheetContext) => _ShareLocationSheet(
         onChanged: () => Navigator.of(sheetContext).pop(true),
       ),
     );
     if (changed == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('存储位置已更新')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('存储位置已更新')));
     }
   }
 }
@@ -129,17 +125,45 @@ class _ShareLocationSheet extends StatefulWidget {
 }
 
 class _ShareLocationSheetState extends State<_ShareLocationSheet> {
-  StorageRoot? _current;
-  List<StorageRoot> _history = const [];
-  List<StorageVolumeInfo> _volumes = const [];
+  static const _surface = Color(0xFFFCFBF9);
+  static const _muted = Color(0xFF8B867C);
+  static const _ink = Color(0xFF1A1918);
+  static const _primary = Color(0xFF3D8A5A);
+
   bool _loading = true;
   bool _busy = false;
+  bool _pathDirty = false;
   String? _error;
+  String _committedPath = '';
+  String? _defaultPath;
+
+  /// `/Download` 之前的部分，输入框里不显示。
+  String _downloadPrefix = '/storage/emulated/0/';
+
+  late final TextEditingController _pathController;
+  late final FocusNode _pathFocus;
 
   @override
   void initState() {
     super.initState();
+    _pathController = TextEditingController();
+    _pathFocus = FocusNode();
+    _pathController.addListener(_onPathEdited);
     unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _pathController.removeListener(_onPathEdited);
+    _pathController.dispose();
+    _pathFocus.dispose();
+    super.dispose();
+  }
+
+  void _onPathEdited() {
+    final dirty =
+        _absoluteFromField(_pathController.text) != _normPath(_committedPath);
+    setState(() => _pathDirty = dirty);
   }
 
   Future<void> _reload() async {
@@ -150,13 +174,13 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     try {
       final store = serviceLocator.storageRootStore();
       final current = await store.ensureCurrent();
-      final history = await store.historyRoots();
-      final volumes = await serviceLocator.switchShareRoot().listVolumes();
+      final fallback = await resolveDefaultShareDirectory();
       if (!mounted) return;
+      _rememberDownloadPrefix(current.uriOrPath);
+      _rememberDownloadPrefix(fallback.path);
+      _setPath(current.uriOrPath, committed: true);
       setState(() {
-        _current = current;
-        _history = history.where((r) => !r.revoked).toList(growable: false);
-        _volumes = volumes;
+        _defaultPath = fallback.path;
         _loading = false;
       });
     } catch (e) {
@@ -168,9 +192,34 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     }
   }
 
+  void _setPath(String path, {required bool committed}) {
+    final full = _normPath(path);
+    _pathController.removeListener(_onPathEdited);
+    if (committed) _committedPath = full;
+    final display = _shortStoragePath(full);
+    _pathController.text = display;
+    _pathDirty = _absoluteFromField(display) != _normPath(_committedPath);
+    _pathController.addListener(_onPathEdited);
+  }
+
+  void _rememberDownloadPrefix(String path) {
+    final prefix = _prefixBeforeDownload(path);
+    if (prefix.isNotEmpty) _downloadPrefix = prefix;
+  }
+
+  String _absoluteFromField(String field) {
+    final text = _normPath(field);
+    if (text.isEmpty || text.startsWith('/')) return text;
+    final prefix = _downloadPrefix.endsWith('/')
+        ? _downloadPrefix
+        : '$_downloadPrefix/';
+    return _normPath('$prefix$text');
+  }
+
   Future<bool> _ensureManageStorage() async {
-    final result =
-        await serviceLocator.permissionService().requestAllStorageForNas();
+    final result = await serviceLocator
+        .permissionService()
+        .requestAllStorageForNas();
     if (result.manageExternalOk) return true;
     if (!mounted) return false;
     final open = await AppDialog.confirm(
@@ -207,259 +256,245 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     }
   }
 
+  void _restoreDefault() {
+    final path = _defaultPath;
+    if (path == null || _busy) return;
+    final display = _shortStoragePath(path);
+    _pathController.value = TextEditingValue(
+      text: display,
+      selection: TextSelection.collapsed(offset: display.length),
+    );
+    setState(() => _error = null);
+  }
+
   Future<void> _pickFolder() async {
     if (!await _ensureManageStorage()) return;
     final path = await serviceLocator.deviceFileService().pickDirectory();
     if (path == null || path.isEmpty || !mounted) return;
-    await _runSwitch(
-      () => serviceLocator.switchShareRoot().toDirectory(path),
-    );
+    await _runSwitch(() => serviceLocator.switchShareRoot().toDirectory(path));
   }
 
-  Future<void> _useVolume(StorageVolumeInfo vol) async {
-    if (!vol.writable) {
-      setState(() => _error = '该卷只读，无法作为共享写根');
+  Future<void> _applyTypedPath() async {
+    final path = _absoluteFromField(_pathController.text);
+    final problem = await _pathProblem(path);
+    if (!mounted) return;
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
     if (!await _ensureManageStorage()) return;
-    if (!mounted) return;
-    final label = vol.description.trim().isEmpty ? vol.path : vol.description;
-    final ok = await AppDialog.confirm(
-      context,
-      title: vol.isExternal ? '使用外置存储' : '使用本机存储',
-      message: '将在「$label」下创建 ${StorageConstants.folderName} 作为共享写根。'
-          '旧位置仍可在文件浏览的「外置/历史」中查看。\n\n${vol.path}',
-      okLabel: '切换',
-    );
-    if (!ok || !mounted) return;
     await _runSwitch(
       () => serviceLocator.switchShareRoot().toDirectory(
-            vol.path,
-            displayName: vol.isExternal
-                ? 'U盘/${StorageConstants.folderName}'
-                : null,
-          ),
+        path,
+        nestShareFolder: false,
+      ),
     );
   }
 
-  Future<void> _useHistory(StorageRoot root) async {
-    if (!await _ensureManageStorage()) return;
-    await _runSwitch(
-      () => serviceLocator.switchShareRoot().toExisting(root),
-    );
+  /// 应用前只接受已存在、可识别的绝对目录，不替用户新建路径。
+  Future<String?> _pathProblem(String path) async {
+    if (path.isEmpty) return '请输入目录路径';
+    if (!path.startsWith('/')) return '路径无法对应到真实目录';
+    final type = await FileSystemEntity.type(path);
+    if (type == FileSystemEntityType.notFound) return '目录不存在';
+    if (type != FileSystemEntityType.directory) return '这不是文件夹';
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final external =
-        _volumes.where((v) => v.isExternal && v.writable).toList();
-    final internal =
-        _volumes.where((v) => v.isPrimary && v.writable).toList();
-
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('存储位置', style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text(
-            '接收文件只写入当前共享根，不自动切盘。可改到外置 OTG U 盘；'
-            '切换后旧根仍可浏览。需「所有文件访问」权限。',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else ...[
-            _CurrentRootCard(root: _current),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: const Color(0xFFB3261E),
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+      child: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '存储位置',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleLarge,
                 ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _busy ? null : () => unawaited(_pickFolder()),
-              icon: _busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.folder_open),
-              label: Text(_busy ? '正在切换…' : '选择文件夹'),
+                const SizedBox(height: 22),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '当前位置',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: _muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Material(
+                        color: _surface,
+                        elevation: 1.5,
+                        shadowColor: Colors.black.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(14),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: _pathController,
+                                  focusNode: _pathFocus,
+                                  enabled: !_busy,
+                                  textInputAction: TextInputAction.done,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: _ink,
+                                    height: 1.3,
+                                  ),
+                                  cursorColor: _primary,
+                                  decoration: const InputDecoration(
+                                    isDense: true,
+                                    hintText: '输入存储目录',
+                                    hintStyle: TextStyle(
+                                      color: _muted,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    contentPadding: EdgeInsets.symmetric(
+                                      vertical: 18,
+                                    ),
+                                  ),
+                                  onSubmitted: (_) {
+                                    if (_pathDirty) {
+                                      unawaited(_applyTypedPath());
+                                    }
+                                  },
+                                ),
+                              ),
+                              if (_pathDirty || _busy)
+                                TextButton(
+                                  onPressed: _busy || !_pathDirty
+                                      ? null
+                                      : () => unawaited(_applyTypedPath()),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: _primary,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                  ),
+                                  child: _busy
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: _primary,
+                                          ),
+                                        )
+                                      : const Text(
+                                          '应用',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _error!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFFB3261E),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _FloatPathButton(
+                      label: '恢复默认',
+                      onPressed: _busy || _defaultPath == null
+                          ? null
+                          : _restoreDefault,
+                    ),
+                    const SizedBox(width: 28),
+                    _FloatPathButton(
+                      label: '选择新路径',
+                      onPressed: _busy ? null : () => unawaited(_pickFolder()),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            if (external.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Text(
-                '外置存储（OTG / SD）',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ...external.map(
-                (v) => _VolumeTile(
-                  volume: v,
-                  enabled: !_busy,
-                  onTap: () => unawaited(_useVolume(v)),
-                ),
-              ),
-            ],
-            if (internal.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                '本机存储',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ...internal.map(
-                (v) => _VolumeTile(
-                  volume: v,
-                  enabled: !_busy,
-                  onTap: () => unawaited(_useVolume(v)),
-                ),
-              ),
-            ],
-            if (_history.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                '历史位置',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ..._history.map(
-                (r) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.history),
-                  title: Text(r.displayName),
-                  subtitle: Text(
-                    r.uriOrPath,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: TextButton(
-                    onPressed:
-                        _busy ? null : () => unawaited(_useHistory(r)),
-                    child: const Text('设为当前'),
-                  ),
-                ),
-              ),
-            ],
-            if (!_loading &&
-                external.isEmpty &&
-                _volumes.isEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                '未检测到可枚举的存储卷。插入 OTG U 盘后下拉关闭再打开本页，'
-                '或用「选择文件夹」手动指定。',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ],
-        ],
-      ),
     );
   }
 }
 
-class _CurrentRootCard extends StatelessWidget {
-  const _CurrentRootCard({required this.root});
+class _FloatPathButton extends StatelessWidget {
+  const _FloatPathButton({required this.label, required this.onPressed});
 
-  final StorageRoot? root;
+  final String label;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final display = root?.displayName ?? StorageConstants.displayPathLabel;
-    final pathHint = root?.uriOrPath ?? '';
-    return Material(
-      color: const Color(0xFFEAF3EC),
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.folder, color: Color(0xFF3D8A5A)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    display,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const Text(
-                  '当前',
-                  style: TextStyle(
-                    color: Color(0xFF3D8A5A),
-                    fontWeight: FontWeight.w700,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-            if (pathHint.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                pathHint,
-                style: Theme.of(context).textTheme.bodySmall,
+    final enabled = onPressed != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: Material(
+        elevation: enabled ? 3 : 0,
+        shadowColor: Colors.black.withValues(alpha: 0.18),
+        color: const Color(0xFFEAF3EC),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+            child: Text(
+              label,
+              style: const TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-class _VolumeTile extends StatelessWidget {
-  const _VolumeTile({
-    required this.volume,
-    required this.onTap,
-    required this.enabled,
-  });
-
-  final StorageVolumeInfo volume;
-  final VoidCallback onTap;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      enabled: enabled,
-      leading: Icon(
-        volume.isExternal ? Icons.usb : Icons.phone_android,
-        color: const Color(0xFF3D8A5A),
-      ),
-      title: Text(
-        volume.description.isEmpty ? volume.path : volume.description,
-      ),
-      subtitle: Text(
-        volume.path,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: enabled ? onTap : null,
-    );
+String _normPath(String path) {
+  var value = path.trim().replaceAll('\\', '/');
+  while (value.length > 1 && value.endsWith('/')) {
+    value = value.substring(0, value.length - 1);
   }
+  return value;
+}
+
+/// 从 `Download` 起显示，去掉它前面的存储根。
+String _shortStoragePath(String path) {
+  final full = _normPath(path);
+  final at = full.indexOf('/Download');
+  if (at < 0) return full;
+  return full.substring(at + 1);
+}
+
+String _prefixBeforeDownload(String path) {
+  final full = _normPath(path);
+  final at = full.indexOf('/Download');
+  if (at < 0) return '';
+  return full.substring(0, at + 1);
 }

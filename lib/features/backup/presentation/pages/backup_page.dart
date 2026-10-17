@@ -7,7 +7,7 @@ import '../../../../core/discovery/peer_registry.dart';
 import '../../application/backup_engine.dart';
 import '../../domain/backup_models.dart';
 
-/// 文件备份专属页（设置入口；施工方案 §7）。
+/// 文件备份专属页。交互对齐原客户端图库卡片，能力按施工方案：立即备份、继续、放弃、历史。
 class BackupPage extends StatefulWidget {
   const BackupPage({super.key});
 
@@ -16,6 +16,9 @@ class BackupPage extends StatefulWidget {
 }
 
 class _BackupPageState extends State<BackupPage> {
+  static const _green = Color(0xFF3D8A5A);
+  static const _muted = Color(0xFF6D6C6A);
+
   late final BackupEngine _engine;
   List<BackupRun> _history = const [];
   bool _busy = false;
@@ -56,36 +59,14 @@ class _BackupPageState extends State<BackupPage> {
     if (_busy) return;
     final active = _engine.activeRun;
     if (active != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先继续或放弃当前未完成的备份')),
-      );
+      _toast('请先继续或放弃当前未完成的备份');
       return;
     }
     final targets = _engine.nasOnlineTargets();
-    if (targets.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('没有在线且已开启 NAS 的设备')),
-      );
-      return;
-    }
+    if (!mounted) return;
     final selected = await showDialog<OnlinePeer>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('选择备份目标'),
-        children: [
-          for (final t in targets)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, t),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(t.name),
-                subtitle: Text(
-                  t.model.isEmpty ? t.address : '${t.model} · ${t.address}',
-                ),
-              ),
-            ),
-        ],
-      ),
+      builder: (ctx) => _GalleryBackupDialog(targets: targets),
     );
     if (selected == null || !mounted) return;
 
@@ -96,9 +77,7 @@ class _BackupPageState extends State<BackupPage> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-    }
+    if (err != null) _toast(err);
   }
 
   Future<void> _continue() async {
@@ -106,27 +85,47 @@ class _BackupPageState extends State<BackupPage> {
     final err = await _engine.continueActive();
     if (!mounted) return;
     setState(() => _busy = false);
-    if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-    }
+    if (err != null) _toast(err);
   }
 
   Future<void> _abandon() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('放弃备份'),
-        content: const Text('未传完的文件将取消；已传到对端的文件会保留。确定放弃？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('再想想'),
+      builder: (ctx) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '放弃这次备份？',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '未传完的文件会取消。已经传到对方的文件会保留。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, color: _muted, height: 1.4),
+              ),
+              const SizedBox(height: 24),
+              _DialogButton(
+                label: '继续备份',
+                background: _green,
+                foreground: Colors.white,
+                onPressed: () => Navigator.pop(ctx, false),
+              ),
+              const SizedBox(height: 12),
+              _DialogButton(
+                label: '放弃',
+                background: const Color(0xFFF3F4F6),
+                foreground: const Color(0xFF374151),
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('放弃'),
-          ),
-        ],
+        ),
       ),
     );
     if (ok != true || !mounted) return;
@@ -137,158 +136,486 @@ class _BackupPageState extends State<BackupPage> {
     setState(() => _busy = false);
   }
 
+  void _toast(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = _engine.activeRun;
-    final scheme = Theme.of(context).colorScheme;
+    final scanning = _busy && active == null;
 
     return Scaffold(
-      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('文件备份'),
-        backgroundColor: Colors.white,
-        elevation: 0,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: [
-          FilledButton.icon(
-            onPressed: _busy ? null : _start,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.backup_outlined),
-            label: const Text('立即备份'),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '仅备份本机图库中的图片与视频，目标须在线且已开启 NAS。',
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-          ),
-          if (active != null) ...[
-            const SizedBox(height: 20),
-            _ActiveCard(
-              run: active,
-              looping: _engine.isRunningLoop,
-              onContinue: active.status == BackupRunStatus.paused && !_busy
-                  ? _continue
-                  : null,
-              onAbandon: _busy ? null : _abandon,
-            ),
-          ],
-          if (_engine.lastError != null && active?.status == BackupRunStatus.paused) ...[
-            const SizedBox(height: 8),
-            Text(
-              _engine.lastError!,
-              style: TextStyle(color: scheme.error, fontSize: 13),
-            ),
-          ],
-          const SizedBox(height: 28),
-          Text(
-            '历史记录',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-          ),
-          const SizedBox(height: 8),
-          if (_history.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                '暂无备份记录',
-                style: TextStyle(color: scheme.onSurfaceVariant),
+        leadingWidth: 150,
+        leading: Tooltip(
+          message: '返回设置页',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => Navigator.of(context).maybePop(),
+            child: const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 22,
+                    color: _muted,
+                  ),
+                  SizedBox(width: 2),
+                  Text(
+                    '返回设置页',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: _muted,
+                    ),
+                  ),
+                ],
               ),
-            )
-          else
-            for (final r in _history) _HistoryTile(run: r),
+            ),
+          ),
+        ),
+      ),
+      body: Stack(
+        children: [
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _GalleryEntryCard(
+                    enabled: !scanning,
+                    onTap: _start,
+                  ),
+                  if (active != null) ...[
+                    const SizedBox(height: 12),
+                    _ActiveRunCard(
+                      run: active,
+                      looping: _engine.isRunningLoop,
+                      busy: _busy,
+                      onContinue:
+                          active.status == BackupRunStatus.paused && !_busy
+                          ? _continue
+                          : null,
+                      onAbandon: _busy ? null : _abandon,
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  _HistoryCard(runs: _history),
+                ],
+              ),
+            ),
+          ),
+          if (scanning) const _ScanOverlay(),
         ],
       ),
     );
   }
 }
 
-class _ActiveCard extends StatelessWidget {
-  const _ActiveCard({
+class _GalleryBackupDialog extends StatelessWidget {
+  const _GalleryBackupDialog({required this.targets});
+
+  final List<OnlinePeer> targets;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '即将备份图库中的全部图片和视频',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '选择一台当前在线、且已开启文件共享的设备',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Color(0xFF6D6C6A), height: 1.4),
+            ),
+            const SizedBox(height: 22),
+            if (targets.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 18),
+                child: Text(
+                  '没有在线且已开启 NAS 的设备',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: Color(0xFFB42318)),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final peer in targets) ...[
+                        _DialogButton(
+                          label: peer.name.trim().isEmpty ? '未命名设备' : peer.name,
+                          background: const Color(0xFF3D8A5A),
+                          foreground: Colors.white,
+                          onPressed: () => Navigator.pop(context, peer),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            _DialogButton(
+              label: '取消',
+              background: const Color(0xFFF3F4F6),
+              foreground: const Color(0xFF374151),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogButton extends StatelessWidget {
+  const _DialogButton({
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onPressed,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        onPressed: onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: background,
+          foregroundColor: foreground,
+          elevation: 0,
+          minimumSize: const Size.fromHeight(48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 16),
+        ),
+      ),
+    );
+  }
+}
+
+class _GalleryEntryCard extends StatelessWidget {
+  const _GalleryEntryCard({required this.enabled, required this.onTap});
+
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: enabled ? onTap : null,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE6E2DC)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF3D8A5A).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.photo_library_outlined,
+                  color: Color(0xFF3D8A5A),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  '备份图库',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: enabled
+                    ? const Color(0xFF6D6C6A)
+                    : const Color(0xFFBDB7AE),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveRunCard extends StatelessWidget {
+  const _ActiveRunCard({
     required this.run,
     required this.looping,
-    this.onContinue,
-    this.onAbandon,
+    required this.busy,
+    required this.onContinue,
+    required this.onAbandon,
   });
 
   final BackupRun run;
   final bool looping;
+  final bool busy;
   final VoidCallback? onContinue;
   final VoidCallback? onAbandon;
 
   @override
   Widget build(BuildContext context) {
+    final paused = run.status == BackupRunStatus.paused;
     final done = run.successCount + run.skippedCount + run.failedCount;
-    final progress =
-        run.totalCount == 0 ? 0.0 : done / run.totalCount;
-    return Card(
-      elevation: 0,
-      color: const Color(0xFFF0F9F0),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              run.status == BackupRunStatus.paused ? '未完成的备份' : '正在备份',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-            ),
-            const SizedBox(height: 4),
-            Text('目标：${run.peerName}'),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(value: progress.clamp(0.0, 1.0)),
-            const SizedBox(height: 6),
-            Text(
-              '$done / ${run.totalCount}'
-              ' · 成功 ${run.successCount}'
-              ' · 跳过 ${run.skippedCount}'
-              ' · 失败 ${run.failedCount}'
-              '${looping ? ' · 传输中' : ''}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF6D6C6A)),
-            ),
-            if (run.errorMessage != null &&
-                run.status == BackupRunStatus.paused) ...[
-              const SizedBox(height: 6),
-              Text(
-                run.errorMessage!,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.error,
+    final progress = run.totalCount == 0 ? 0.0 : done / run.totalCount;
+    final statusColor = paused ? const Color(0xFFB54708) : const Color(0xFF3D8A5A);
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6E2DC)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  paused ? Icons.pause_circle_outline : Icons.autorenew_rounded,
+                  color: statusColor,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      paused ? '未完成的备份' : '正在备份',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      run.peerName,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF6D6C6A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  paused ? '已中断' : (looping ? '传输中' : '进行中'),
+                  style: TextStyle(
+                    color: statusColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            Row(
+          ),
+          const SizedBox(height: 14),
+          LinearProgressIndicator(
+            value: progress.clamp(0.0, 1.0),
+            minHeight: 8,
+            borderRadius: BorderRadius.circular(999),
+            color: statusColor,
+            backgroundColor: const Color(0xFFE7E3DA),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '$done / ${run.totalCount} · 成功 ${run.successCount} · 跳过 ${run.skippedCount} · 失败 ${run.failedCount}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: const Color(0xFF6D6C6A),
+            ),
+          ),
+          if (paused && (run.errorMessage?.trim().isNotEmpty ?? false)) ...[
+            const SizedBox(height: 8),
+            Text(
+              run.errorMessage!,
+              style: const TextStyle(fontSize: 13, color: Color(0xFFB42318)),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (onContinue != null) ...[
+            _DialogButton(
+              label: '继续',
+              background: const Color(0xFF3D8A5A),
+              foreground: Colors.white,
+              onPressed: onContinue!,
+            ),
+            const SizedBox(height: 10),
+          ],
+          _DialogButton(
+            label: busy ? '正在处理…' : '放弃',
+            background: const Color(0xFFC53030),
+            foreground: Colors.white,
+            onPressed: onAbandon,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScanOverlay extends StatelessWidget {
+  const _ScanOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.28),
+        child: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 320),
+            margin: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (onContinue != null)
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: onContinue,
-                      child: const Text('继续'),
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F1FB),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: const Icon(
+                        Icons.sync_rounded,
+                        color: Color(0xFF2B6CB0),
+                      ),
                     ),
-                  ),
-                if (onContinue != null) const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: onAbandon,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFB54A3C),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        '正在读取整机图库',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                    child: const Text('放弃'),
-                  ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  '正在找出可备份的图片和视频。',
+                  style: TextStyle(color: Color(0xFF6D6C6A), height: 1.4),
+                ),
+                const SizedBox(height: 16),
+                const LinearProgressIndicator(
+                  minHeight: 8,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
                 ),
               ],
             ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.runs});
+
+  final List<BackupRun> runs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE6E2DC)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '备份记录',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '最近的立即备份结果，包含成功、跳过和失败数量。',
+            style: TextStyle(fontSize: 13, color: Color(0xFF6D6C6A), height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          if (runs.isEmpty)
+            const Text(
+              '还没有可展示的备份记录。',
+              style: TextStyle(fontSize: 13, color: Color(0xFF6D6C6A)),
+            )
+          else
+            for (final run in runs) ...[
+              _HistoryTile(run: run),
+              if (run != runs.last) const SizedBox(height: 10),
+            ],
+        ],
       ),
     );
   }
@@ -301,17 +628,61 @@ class _HistoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final labelColor = switch (run.status) {
+      BackupRunStatus.success => const Color(0xFF027A48),
+      BackupRunStatus.running || BackupRunStatus.paused => const Color(0xFF175CD3),
+      BackupRunStatus.cancelled => const Color(0xFFB54708),
+      BackupRunStatus.failed => const Color(0xFFB42318),
+    };
     final ended = run.endedAtMs ?? run.startedAtMs;
     final time = DateTime.fromMillisecondsSinceEpoch(ended);
     final stamp =
         '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')} '
         '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text('${run.peerName} · ${run.status.label}'),
-      subtitle: Text(
-        '$stamp · 共 ${run.totalCount} · 成功 ${run.successCount}'
-        ' · 跳过 ${run.skippedCount} · 失败 ${run.failedCount}',
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8F7F4),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '立即备份 · $stamp',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: labelColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  run.status.label,
+                  style: TextStyle(
+                    color: labelColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${run.peerName} · 备份 ${run.successCount} 个 · 跳过 ${run.skippedCount} 个 · 失败 ${run.failedCount} 个',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
       ),
     );
   }
