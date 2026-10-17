@@ -262,15 +262,19 @@ class _DeviceFilesView extends StatelessWidget {
     }
     final n = await cubit.uploadPicked(files);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已加入上传 $n 项'),
-        action: SnackBarAction(
-          label: '查看',
-          onPressed: () => context.push(RoutePaths.transfers),
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 3),
+          content: Text('已加入上传 $n 项'),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () => context.push(RoutePaths.transfers),
+          ),
         ),
-      ),
-    );
+      );
   }
 }
 
