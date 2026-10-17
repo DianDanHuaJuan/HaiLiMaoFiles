@@ -8,6 +8,7 @@ import '../../../../core/file_provider/file_provider.dart';
 import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/file_provider/local_file_provider.dart';
 import '../../../../core/file_provider/remote_peer_file_provider.dart';
+import '../../../../core/file_provider/share_category_files.dart';
 import '../../../../core/protocol/nas_api_paths.dart';
 import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
@@ -569,72 +570,37 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     final local = _provider as LocalFileProvider;
     _localRoots = await local.roots(includeHistory: true);
     final current = await local.ensureCurrent();
-
-    StorageRoot root;
-    switch (state.source) {
-      case ShareSourceFilter.current:
-        root = current;
-      case ShareSourceFilter.history:
-        root = _localRoots.firstWhere(
-          (r) => r.id != current.id,
-          orElse: () => current,
-        );
-      case ShareSourceFilter.all:
-        if (state.path.isEmpty) {
-          final merged = <FileEntry>[];
-          for (final r in _localRoots) {
-            merged.addAll(await local.list(rootId: r.id, path: ''));
-          }
-          if (state.category == FileCategoryFilter.other) {
-            merged.addAll(await _libraryAudioEntries());
-          }
-          merged.sort((a, b) {
-            if (a.isDirectory != b.isDirectory) {
-              return a.isDirectory ? -1 : 1;
-            }
-            return b.modifiedAtMs.compareTo(a.modifiedAtMs);
-          });
-          emit(
-            state.copyWith(
-              loading: false,
-              loadingMore: false,
-              entries: merged,
-              rootId: current.id,
-              rootDisplayName: '全部来源',
-              hasMore: false,
-              total: merged.length,
-              clearError: true,
-            ),
-          );
-          return;
-        }
-        root = _localRoots.firstWhere(
-          (r) => r.id == state.rootId,
-          orElse: () => current,
-        );
+    final roots = switch (state.source) {
+      ShareSourceFilter.current => [current],
+      ShareSourceFilter.history => [
+          _localRoots.firstWhere(
+            (r) => r.id != current.id,
+            orElse: () => current,
+          ),
+        ],
+      ShareSourceFilter.all => _localRoots,
+    };
+    final entries = <FileEntry>[];
+    for (final root in roots) {
+      entries.addAll(
+        await collectShareCategoryFiles(
+          listDirectory: (path) => local.list(rootId: root.id, path: path),
+          include: state.category.matches,
+        ),
+      );
     }
-
-    final rootId = state.rootId.isEmpty ||
-            state.rootId == MediaLibraryService.rootId
-        ? root.id
-        : state.rootId;
-    final resolved = _localRoots.firstWhere(
-      (r) => r.id == rootId,
-      orElse: () => root,
-    );
-    final entries =
-        List<FileEntry>.from(await local.list(rootId: resolved.id, path: state.path));
-    if (state.category == FileCategoryFilter.other && state.path.isEmpty) {
-      entries.addAll(await _libraryAudioEntries());
-      entries.sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
-    }
+    entries.sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
+    final label = state.source == ShareSourceFilter.all
+        ? '全部来源'
+        : (roots.first.displayName.isEmpty ? '共享区' : roots.first.displayName);
     emit(
       state.copyWith(
         loading: false,
         loadingMore: false,
         entries: entries,
-        rootId: resolved.id,
-        rootDisplayName: resolved.displayName,
+        rootId: roots.first.id,
+        rootDisplayName: label,
+        path: '',
         hasMore: false,
         total: entries.length,
         clearError: true,
@@ -649,36 +615,21 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     }
 
     final remote = _provider as RemotePeerFileProvider;
-    var entries = await remote.list(
-      rootId: 'fs',
-      path: state.path,
+    final entries = await collectShareCategoryFiles(
+      listDirectory: (path) => remote.list(rootId: 'fs', path: path),
+      include: state.category.matches,
     );
-    if (state.category == FileCategoryFilter.other && state.path.isEmpty) {
-      final audio = await remote.list(
-        rootId: MediaLibraryService.rootId,
-        path: 'audio',
-      );
-      entries = [...entries, ...audio]
-        ..sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
-    }
-    var resolvedRoot = 'fs';
-    for (final e in entries) {
-      if (e.rootId != MediaLibraryService.rootId) {
-        resolvedRoot = e.rootId;
-        break;
-      }
-    }
     emit(
       state.copyWith(
         loading: false,
         loadingMore: false,
         entries: entries,
-        rootId: resolvedRoot,
-        rootDisplayName: entries.isNotEmpty
-            ? (entries.first.rootDisplayName.isEmpty
-                ? '共享区'
-                : entries.first.rootDisplayName)
+        rootId: entries.isNotEmpty ? entries.first.rootId : 'fs',
+        rootDisplayName: entries.isNotEmpty &&
+                entries.first.rootDisplayName.isNotEmpty
+            ? entries.first.rootDisplayName
             : '共享区',
+        path: '',
         hasMore: false,
         total: entries.length,
         clearError: true,
@@ -739,13 +690,6 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         clearError: true,
       ),
     );
-  }
-
-  Future<List<FileEntry>> _libraryAudioEntries() async {
-    final assets = await serviceLocator.mediaLibraryService().listFiltered(
-          path: 'audio',
-        );
-    return [for (final a in assets) a.toFileEntry()];
   }
 
   Future<void> setCategory(FileCategoryFilter category) async {

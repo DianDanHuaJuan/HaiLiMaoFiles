@@ -146,7 +146,7 @@ class NasTransferService {
 
   Future<void> _run(String id) async {
     final task = await (await _tasks).findById(id);
-    if (task == null) return;
+    if (task == null || task.isTerminal) return;
     if (task.type == TransferTaskType.nasDownload) {
       await _runDownload(task);
     } else if (task.type == TransferTaskType.nasUpload) {
@@ -156,6 +156,8 @@ class NasTransferService {
 
   Future<void> _runDownload(TransferTask task) async {
     final store = await _tasks;
+    final latest = await store.findById(task.id);
+    if (latest == null || latest.isTerminal) return;
     final remote = decodeRemotePath(task.remotePath);
     if (remote == null) {
       await store.updateState(

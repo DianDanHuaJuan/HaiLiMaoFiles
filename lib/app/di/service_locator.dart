@@ -61,6 +61,8 @@ import '../../core/storage/inbox_catalog_service.dart';
 import '../../features/backup/application/backup_engine.dart';
 import '../../features/backup/data/backup_local_store.dart';
 import '../../features/backup/data/backup_migrations.dart';
+import '../../features/devices/application/category_download_engine.dart';
+import '../../features/devices/data/category_download_store.dart';
 import '../../features/backup/data/backup_remote_client.dart';
 import '../../features/nas/data/share_path_resolver.dart';
 import '../../features/nas/presentation/cubits/nas_control_cubit.dart';
@@ -121,6 +123,8 @@ class ServiceLocator {
   BackupReceiveService? _backupReceive;
   BackupEngine? _backupEngine;
   BackupLocalStore? _backupLocalStore;
+  CategoryDownloadEngine? _categoryDownloadEngine;
+  CategoryDownloadStore? _categoryDownloadStore;
   InboxCatalogService? _inboxCatalog;
   bool _nasStackMounted = false;
   Future<TransferTaskStore>? _transferTaskStoreFuture;
@@ -300,7 +304,7 @@ class ServiceLocator {
     hostAddressListenable.value = address;
   }
 
-  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + stable_id v5 + backup v6 + brand v7 + emoji v8。
+  /// 单库（app.db）：identity v1–v2 + task v3 + chat v4 + stable_id v5 + backup v6 + brand v7 + emoji v8 + 分类下载 v9。
   Future<Database> sqlite() {
     return _sqliteFuture ??= () async {
       final appDb = AppDatabase(migrations: [
@@ -311,6 +315,7 @@ class ServiceLocator {
         ...backupMigrations,
         identity.identityBrandMigration,
         identity.identityEmojiMigration,
+        ...categoryDownloadMigrations,
       ]);
       return appDb.database;
     }();
@@ -678,6 +683,18 @@ class ServiceLocator {
         peerRegistry: peerRegistry(),
       );
 
+  CategoryDownloadStore categoryDownloadStore() =>
+      _categoryDownloadStore ??= CategoryDownloadStore(db: sqlite);
+
+  CategoryDownloadEngine categoryDownloadEngine() =>
+      _categoryDownloadEngine ??= CategoryDownloadEngine(
+        store: categoryDownloadStore(),
+        tasks: transferTaskStore,
+        transfers: nasTransferService(),
+        peers: peerRegistry(),
+        api: peerApiClient(),
+      );
+
   InboxCatalogService inboxCatalogService() =>
       _inboxCatalog ??= InboxCatalogService(
         rootStore: storageRootStore(),
@@ -995,6 +1012,7 @@ class ServiceLocator {
     });
     // 反影子：若进程曾被杀，running 降为 paused，不自动弹窗续传。
     unawaited(backupEngine().bootstrap());
+    unawaited(categoryDownloadEngine().bootstrap());
     final sw = Stopwatch()..start();
     final result = await ensureDiscovery(rebuild: true);
     ResumeDiag.log('nas.resume.discoveryDone', {

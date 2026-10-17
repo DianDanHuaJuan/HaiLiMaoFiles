@@ -76,37 +76,31 @@ extension FileCategoryFilterX on FileCategoryFilter {
       this == FileCategoryFilter.photo || this == FileCategoryFilter.video;
 
   bool matches(FileEntry e) {
-    // 目录始终可见，便于在筛选态下继续下钻。
-    if (e.isDirectory) return true;
+    // 文档 / 其他只认共享目录里的文件，文件夹不占分类格子。
+    if (e.isDirectory) return false;
     return switch (this) {
       FileCategoryFilter.photo => e.isImage,
       FileCategoryFilter.video => e.isVideo,
-      FileCategoryFilter.document => const {
-          'pdf',
-          'doc',
-          'docx',
-          'xls',
-          'xlsx',
-          'ppt',
-          'pptx',
-          'txt',
-        }.contains(e.extension),
+      FileCategoryFilter.document => _documentExtensions.contains(e.extension),
       FileCategoryFilter.other =>
         !e.isImage &&
             !e.isVideo &&
-            !const {
-              'pdf',
-              'doc',
-              'docx',
-              'xls',
-              'xlsx',
-              'ppt',
-              'pptx',
-              'txt',
-            }.contains(e.extension),
+            !_documentExtensions.contains(e.extension),
     };
   }
 }
+
+const _documentExtensions = {
+  'pdf',
+  'doc',
+  'docx',
+  'xls',
+  'xlsx',
+  'ppt',
+  'pptx',
+  'txt',
+  'csv',
+};
 
 enum ShareSourceFilter { all, current, history }
 

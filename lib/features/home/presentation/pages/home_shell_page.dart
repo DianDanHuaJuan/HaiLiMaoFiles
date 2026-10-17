@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../widgets/transfer_progress_bar.dart';
 
 /// 三导航壳：概览/设备/设置（doc/04 §1.1）。
 /// 底栏视觉对齐旧客户端自定义导航（白底、72+inset、选中绿）。
@@ -33,23 +34,41 @@ class HomeShellPage extends StatelessWidget {
       // 聊天页因此整表重排。键盘避让交给当前页（聊天输入栏 / 配对页自己的 Scaffold）。
       resizeToAvoidBottomInset: false,
       body: navigationShell,
-      bottomNavigationBar: _BottomNavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onSelect: (index) {
-          // 已在「设备」Tab 再点一次：initialLocation 重置到列表，须结束对端 WS。
-          final resetDevicesList =
-              index == 1 && index == navigationShell.currentIndex;
-          navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
-          );
-          if (resetDevicesList) {
-            unawaited(
-              serviceLocator.peerWsSession().leaveToDevicesList(),
-            );
-          }
-          _applyTabVisibility(index);
-        },
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 16,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const TransferProgressBar(),
+            _BottomNavigationBar(
+              selectedIndex: navigationShell.currentIndex,
+              onSelect: (index) {
+                // 已在「设备」Tab 再点一次：initialLocation 重置到列表，须结束对端 WS。
+                final resetDevicesList =
+                    index == 1 && index == navigationShell.currentIndex;
+                navigationShell.goBranch(
+                  index,
+                  initialLocation: index == navigationShell.currentIndex,
+                );
+                if (resetDevicesList) {
+                  unawaited(
+                    serviceLocator.peerWsSession().leaveToDevicesList(),
+                  );
+                }
+                _applyTabVisibility(index);
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -70,16 +89,7 @@ class _BottomNavigationBar extends StatelessWidget {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Container(
       height: 72 + bottomInset,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
+      decoration: const BoxDecoration(color: Colors.white),
       padding: EdgeInsets.fromLTRB(16, 10, 16, 10 + bottomInset),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceAround,
