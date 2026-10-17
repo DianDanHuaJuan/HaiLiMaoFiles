@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
@@ -43,17 +44,14 @@ class DeviceFilesPage extends StatelessWidget {
 class _DeviceFilesView extends StatelessWidget {
   const _DeviceFilesView();
 
-  /// 浏览层是否应「吃掉」返回（上一级目录 / 退出外置面）。
+  /// 浏览层是否应「吃掉」返回。只在外置目录内退一层，不改系统/外置切换。
   bool _consumeBrowseBack(DeviceFilesCubit cubit, DeviceFilesState state) {
     if (state.path.isNotEmpty ||
         (state.isExternalSurface &&
             state.externalVolumePath != null &&
+            state.externalVolumePath!.isNotEmpty &&
             state.externalVolumes.length > 1)) {
       cubit.goUp();
-      return true;
-    }
-    if (state.isExternalSurface) {
-      cubit.setSurface(LocalBrowseSurface.local);
       return true;
     }
     return false;
@@ -63,8 +61,13 @@ class _DeviceFilesView extends StatelessWidget {
   /// `canPop: false` + `pop/maybePop` 死循环。
   bool _interceptSystemBack(DeviceFilesCubit cubit, DeviceFilesState state) {
     if (state.path.isNotEmpty) return true;
-    if (state.isExternalSurface) return true;
-    // 对端根：须 leave + go，不能裸 pop。
+    if (state.isExternalSurface &&
+        state.externalVolumePath != null &&
+        state.externalVolumePath!.isNotEmpty &&
+        state.externalVolumes.length > 1) {
+      return true;
+    }
+    // 对端根：须 leave + go，不能裸 pop。外置最外层同样离开页面。
     return !cubit.isSelf;
   }
 
@@ -116,7 +119,9 @@ class _DeviceFilesView extends StatelessWidget {
             body: Stack(
               children: [
                 Positioned.fill(
-                  child: Column(
+                  child: _PeerFileSignals(
+                    enabled: !cubit.isSelf,
+                    child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // 方案 D：图标+短文案软分段，白滑块选中；对端右侧聊天入口。
@@ -149,20 +154,38 @@ class _DeviceFilesView extends StatelessWidget {
                           state.externalVolumes.length > 1 &&
                           state.externalVolumePath != null)
                         _ExternalVolumeChips(state: state),
-                      // 根目录不再显示「系统存储」字样；有子路径时才出面包屑。
-                      if (state.breadcrumbSegments.isNotEmpty)
+                      // 对端外置用下方路径行；其余有子路径时才出面包屑。
+                      if (state.breadcrumbSegments.isNotEmpty &&
+                          (cubit.isSelf || !state.isExternalSurface))
                         _BreadcrumbBar(state: state),
-                      if (state.isExternalSurface)
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-                          child: Text(
-                            '外置文件按文件夹浏览，不会加入手机系统相册。',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF8B867C),
+                      if (state.isExternalSurface) ...[
+                        if (!cubit.isSelf)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 0, 8, 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _OtgPathLabel(text: _otgPathLabel(state)),
+                                ),
+                                TextButton.icon(
+                                  onPressed: state.path.isNotEmpty ||
+                                          (state.externalVolumePath != null &&
+                                              state
+                                                  .externalVolumePath!
+                                                  .isNotEmpty &&
+                                              state.externalVolumes.length > 1)
+                                      ? cubit.goUp
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.arrow_upward,
+                                    size: 18,
+                                  ),
+                                  label: const Text('返回上一级'),
+                                ),
+                              ],
                             ),
                           ),
-                        )
+                      ]
                       else
                         const Padding(
                           padding: EdgeInsets.fromLTRB(24, 4, 24, 12),
@@ -188,16 +211,21 @@ class _DeviceFilesView extends StatelessWidget {
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
                 if (cubit.canUpload && cubit.peerId != null)
                   UploadFloatingActions(
                     peerId: cubit.peerId!,
-                    showUploadAction:
-                        !state.isExternalSurface && !state.selectionMode,
+                    showUploadAction: !state.selectionMode &&
+                        (!state.isExternalSurface ||
+                            (state.externalVolumePath != null &&
+                                state.externalVolumePath!.isNotEmpty)),
                     onUploadMediaTap: () => _upload(context, media: true),
                     onUploadFilesTap: () => _upload(context, media: false),
                   ),
+                if (!cubit.isSelf && state.selectionMode)
+                  const _PeerSelectionBar(),
               ],
             ),
           ),
@@ -668,7 +696,7 @@ class _FilesScrollBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    if (state.loading && state.entries.isEmpty) {
+    if (state.loading && state.visibleEntries.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: const [
@@ -677,7 +705,7 @@ class _FilesScrollBody extends StatelessWidget {
         ],
       );
     }
-    if (state.visibleEntries.isEmpty) {
+    if (state.visibleEntries.isEmpty && state.error == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
@@ -766,6 +794,64 @@ class _SourceFilterBar extends StatelessWidget {
   }
 }
 
+class _OtgPathLabel extends StatefulWidget {
+  const _OtgPathLabel({required this.text});
+
+  final String text;
+
+  @override
+  State<_OtgPathLabel> createState() => _OtgPathLabelState();
+}
+
+class _OtgPathLabelState extends State<_OtgPathLabel> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _pinEnd();
+  }
+
+  @override
+  void didUpdateWidget(covariant _OtgPathLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _pinEnd();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _pinEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      child: Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        style: const TextStyle(fontSize: 13, color: Color(0xFF2F2E2B)),
+      ),
+    );
+  }
+}
+
+String _otgPathLabel(DeviceFilesState state) {
+  final root = state.rootDisplayName.isEmpty ? '外置存储' : state.rootDisplayName;
+  if (state.path.isEmpty) return root;
+  return '$root / ${state.breadcrumbSegments.join(' / ')}';
+}
+
 /// 外置：列表式文件夹浏览（非媒体分类墙）。
 class _ExternalListBody extends StatelessWidget {
   const _ExternalListBody({required this.entries});
@@ -784,50 +870,43 @@ class _ExternalListBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final cubit = context.read<DeviceFilesCubit>();
     final scheme = Theme.of(context).colorScheme;
+    final bottom = cubit.state.selectionMode && !cubit.isSelf ? 168.0 : 100.0;
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 100),
+      padding: EdgeInsets.fromLTRB(8, 0, 8, bottom),
       itemCount: entries.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
+        itemBuilder: (context, index) {
         final entry = entries[index];
         final selected = cubit.isSelected(entry);
-        return ListTile(
-          leading: Icon(
-            _icon(entry),
-            color: entry.isDirectory
-                ? const Color(0xFF3D8A5A)
-                : scheme.onSurfaceVariant,
+        return _PeerFileTouch(
+          entry: entry,
+          child: IgnorePointer(
+            child: ListTile(
+            leading: Icon(
+              _icon(entry),
+              color: entry.isDirectory
+                  ? const Color(0xFF3D8A5A)
+                  : scheme.onSurfaceVariant,
+            ),
+            title: Text(
+              entry.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: entry.isDirectory
+                ? const Text('文件夹')
+                : Text(entry.sizeLabel),
+            trailing: cubit.state.selectionMode && !entry.isDirectory
+                ? Icon(
+                    selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                    color: selected ? scheme.primary : null,
+                  )
+                : entry.isDirectory
+                ? const Icon(Icons.chevron_right)
+                : null,
+            ),
           ),
-          title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: entry.isDirectory
-              ? const Text('文件夹')
-              : Text(entry.sizeLabel),
-          trailing: cubit.state.selectionMode && !entry.isDirectory
-              ? Icon(
-                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: selected ? scheme.primary : null,
-                )
-              : entry.isDirectory
-              ? const Icon(Icons.chevron_right)
-              : null,
-          onTap: () {
-            if (cubit.state.selectionMode) {
-              if (!entry.isDirectory) cubit.toggleSelect(entry);
-              return;
-            }
-            if (entry.isDirectory) {
-              cubit.openEntry(entry);
-              return;
-            }
-            openFilePreview(context, entry);
-          },
-          onLongPress: () {
-            if (!cubit.state.selectionMode && !entry.isDirectory) {
-              cubit.enterSelection();
-              cubit.toggleSelect(entry);
-            }
-          },
         );
       },
     );
@@ -1045,7 +1124,15 @@ class _GridBodyState extends State<_GridBody> {
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         cacheExtent: MediaQuery.sizeOf(context).height,
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 100),
+        padding: EdgeInsets.fromLTRB(
+          24,
+          0,
+          24,
+          context.read<DeviceFilesCubit>().state.selectionMode &&
+                  !context.read<DeviceFilesCubit>().isSelf
+              ? 168
+              : 100,
+        ),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: _crossAxisCount,
           crossAxisSpacing: 4,
@@ -1081,30 +1168,9 @@ class _EntryTile extends StatelessWidget {
     final state = cubit.state;
     final selected = cubit.isSelected(entry);
 
-    void onTap() {
-      if (state.selectionMode) {
-        if (!entry.isDirectory) cubit.toggleSelect(entry);
-        return;
-      }
-      if (entry.isDirectory) {
-        cubit.openEntry(entry);
-        return;
-      }
-      openFilePreview(context, entry);
-    }
-
-    void onLongPress() {
-      if (!state.selectionMode && !entry.isDirectory) {
-        cubit.enterSelection();
-        cubit.toggleSelect(entry);
-      }
-    }
-
     return RepaintBoundary(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        onLongPress: onLongPress,
+      child: _PeerFileTouch(
+        entry: entry,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1248,6 +1314,408 @@ class _ThumbOrIcon extends StatelessWidget {
           filterQuality: FilterQuality.low,
         );
       },
+    );
+  }
+}
+
+String _fileKey(FileEntry entry) => '${entry.rootId}|${entry.relativePath}';
+
+/// 对端：点不可预览文件只留一条 0.5 秒提示；长按松手弹窗，滑动则多选。
+class _PeerFileSignals extends StatefulWidget {
+  const _PeerFileSignals({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  static _PeerFileSignalsState? maybeOf(BuildContext context) {
+    return context.findAncestorStateOfType<_PeerFileSignalsState>();
+  }
+
+  @override
+  State<_PeerFileSignals> createState() => _PeerFileSignalsState();
+}
+
+class _PeerFileSignalsState extends State<_PeerFileSignals> {
+  static const _slop = 12.0;
+
+  Timer? _hintTimer;
+  bool _hint = false;
+  FileEntry? _pressEntry;
+  Offset? _pressOrigin;
+  bool _dragged = false;
+  String? _lastHitKey;
+
+  @override
+  void dispose() {
+    _hintTimer?.cancel();
+    super.dispose();
+  }
+
+  void showUnpreviewable() {
+    if (!widget.enabled) return;
+    _hintTimer?.cancel();
+    setState(() => _hint = true);
+    _hintTimer = Timer(const Duration(milliseconds: 500), () {
+      if (!mounted) return;
+      setState(() => _hint = false);
+    });
+  }
+
+  void onPressStart(FileEntry entry, Offset global) {
+    if (!widget.enabled || entry.isDirectory) return;
+    _pressEntry = entry;
+    _pressOrigin = global;
+    _dragged = false;
+    _lastHitKey = null;
+  }
+
+  void onPressMove(Offset global) {
+    final origin = _pressOrigin;
+    final entry = _pressEntry;
+    if (!widget.enabled || origin == null || entry == null) return;
+    if (!_dragged) {
+      if ((global - origin).distance < _slop) return;
+      _dragged = true;
+      final cubit = context.read<DeviceFilesCubit>();
+      if (!cubit.state.selectionMode) cubit.enterSelection();
+      cubit.selectEntry(entry);
+      _lastHitKey = _fileKey(entry);
+    }
+    _selectAt(global);
+  }
+
+  void onPressEnd() {
+    final entry = _pressEntry;
+    final dragged = _dragged;
+    _pressEntry = null;
+    _pressOrigin = null;
+    _dragged = false;
+    _lastHitKey = null;
+    if (!widget.enabled || entry == null || dragged || !mounted) return;
+    final cubit = context.read<DeviceFilesCubit>();
+    if (cubit.state.selectionMode) return;
+    _showPeerFileActions(context, cubit, entry);
+  }
+
+  void onPressCancel() {
+    _pressEntry = null;
+    _pressOrigin = null;
+    _dragged = false;
+    _lastHitKey = null;
+  }
+
+  void _selectAt(Offset global) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(
+      result,
+      global,
+      View.of(context).viewId,
+    );
+    for (final item in result.path) {
+      final target = item.target;
+      if (target is! RenderMetaData || target.metaData is! String) continue;
+      final key = target.metaData! as String;
+      if (key == _lastHitKey) return;
+      _lastHitKey = key;
+      final cubit = context.read<DeviceFilesCubit>();
+      for (final entry in cubit.state.entries) {
+        if (_fileKey(entry) != key || entry.isDirectory) continue;
+        cubit.selectEntry(entry);
+        return;
+      }
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    return Stack(
+      children: [
+        widget.child,
+        if (_hint)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 72 + mq.viewPadding.bottom + 16,
+            child: const IgnorePointer(
+              child: Center(child: _UnpreviewableChip()),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _UnpreviewableChip extends StatelessWidget {
+  const _UnpreviewableChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xFF2F2E2B),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Text(
+          '无法预览该文件',
+          style: TextStyle(color: Colors.white, fontSize: 13),
+        ),
+      ),
+    );
+  }
+}
+
+class _PeerFileTouch extends StatelessWidget {
+  const _PeerFileTouch({required this.entry, required this.child});
+
+  final FileEntry entry;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<DeviceFilesCubit>();
+    final signals = _PeerFileSignals.maybeOf(context);
+    final peer = signals != null && signals.widget.enabled;
+    return MetaData(
+      metaData: _fileKey(entry),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (cubit.state.selectionMode) {
+            if (!entry.isDirectory) cubit.toggleSelect(entry);
+            return;
+          }
+          if (entry.isDirectory) {
+            cubit.openEntry(entry);
+            return;
+          }
+          if (entry.isImage || entry.isVideo) {
+            openFilePreview(context, entry);
+            return;
+          }
+          if (peer) {
+            signals.showUnpreviewable();
+            return;
+          }
+          openFilePreview(context, entry);
+        },
+        onLongPress: peer
+            ? null
+            : () {
+                if (!cubit.state.selectionMode && !entry.isDirectory) {
+                  cubit.enterSelection();
+                  cubit.toggleSelect(entry);
+                }
+              },
+        onLongPressStart: peer
+            ? (details) => signals.onPressStart(entry, details.globalPosition)
+            : null,
+        onLongPressMoveUpdate: peer
+            ? (details) => signals.onPressMove(details.globalPosition)
+            : null,
+        onLongPressEnd: peer ? (_) => signals.onPressEnd() : null,
+        onLongPressCancel: peer ? signals.onPressCancel : null,
+        child: child,
+      ),
+    );
+  }
+}
+
+Future<void> _showPeerFileActions(
+  BuildContext context,
+  DeviceFilesCubit cubit,
+  FileEntry entry,
+) {
+  return showDialog<void>(
+    context: context,
+    useRootNavigator: true,
+    builder: (dialogContext) {
+      return Dialog(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: SizedBox(
+          width: 300,
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_peerActionIcon(entry), size: 42, color: const Color(0xFF3D8A5A)),
+                const SizedBox(height: 16),
+                Text(
+                  entry.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2F2E2B),
+                    height: 1.3,
+                  ),
+                ),
+                if (entry.sizeLabel.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    entry.sizeLabel,
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF6D6C6A)),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      unawaited(cubit.downloadEntry(entry));
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF3D8A5A),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.download_rounded, size: 18),
+                    label: const Text('下载'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      unawaited(cubit.deleteEntry(entry));
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFB64848),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('删除'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF6D6C6A),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      '取消',
+                      style: TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+IconData _peerActionIcon(FileEntry entry) {
+  if (entry.isImage) return Icons.image;
+  if (entry.isVideo) return Icons.videocam;
+  if (entry.isAudio) return Icons.audio_file;
+  switch (entry.extension) {
+    case 'pdf':
+      return Icons.picture_as_pdf;
+    case 'doc':
+    case 'docx':
+      return Icons.article;
+    case 'xls':
+    case 'xlsx':
+    case 'csv':
+      return Icons.grid_on;
+    case 'ppt':
+    case 'pptx':
+      return Icons.slideshow;
+    case 'zip':
+    case 'rar':
+    case '7z':
+      return Icons.folder_zip;
+    default:
+      return Icons.insert_drive_file;
+  }
+}
+
+class _PeerSelectionBar extends StatelessWidget {
+  const _PeerSelectionBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<DeviceFilesCubit>();
+    final count = cubit.state.selected.length;
+    final bottom = 72 + MediaQuery.viewPaddingOf(context).bottom + 12;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: bottom,
+      child: Material(
+        color: Colors.white,
+        elevation: 8,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '已选 $count 个',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF2F2E2B),
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: count == 0 ? null : () => cubit.downloadSelected(),
+                child: const Text('下载'),
+              ),
+              TextButton(
+                onPressed: count == 0
+                    ? null
+                    : () async {
+                        final ok = await AppDialog.confirm(
+                          context,
+                          title: '删除已选文件？',
+                          message: '将删除已选的 $count 个文件。',
+                          okLabel: '删除',
+                          destructive: true,
+                        );
+                        if (ok) await cubit.deleteSelected();
+                      },
+                child: const Text(
+                  '删除',
+                  style: TextStyle(color: Color(0xFFB64848)),
+                ),
+              ),
+              TextButton(
+                onPressed: cubit.exitSelection,
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

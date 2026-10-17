@@ -6,6 +6,7 @@ import 'package:shelf/shelf.dart';
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
+import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../share_path_resolver.dart';
@@ -200,6 +201,15 @@ class BatchDeleteHandler {
             final bool ok;
             if (rootId == MediaLibraryService.rootId) {
               ok = await mediaLibrary.deleteByRelativePath(rel);
+            } else if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+              final browser = ExternalVolumeBrowser();
+              final vol = browser.volumePathFromRootId(rootId);
+              ok = vol == null
+                  ? false
+                  : await browser.deleteEntry(
+                      volumePath: vol,
+                      relativePath: rel,
+                    );
             } else {
               if (rootId == 'fs') {
                 // shareReader 需要真实 root id；fs 别名在此不解析，交给调用方。
@@ -286,6 +296,38 @@ class FileUploadHandler {
           <int>[],
           (prev, chunk) => prev..addAll(chunk),
         );
+        final rootId = request.url.queryParameters['rootId'] ?? '';
+        if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+          final browser = ExternalVolumeBrowser();
+          final vol = browser.volumePathFromRootId(rootId);
+          if (vol == null || vol.isEmpty) {
+            return Response.badRequest(body: 'invalid external root');
+          }
+          try {
+            final stored = await browser.writeFile(
+              volumePath: vol,
+              relativeDir: request.url.queryParameters['dir'] ?? '',
+              fileName: p.basename(name),
+              bytes: bytes,
+            );
+            if (stored == null) {
+              return Response.notFound('external directory not found');
+            }
+            return Response.ok(
+              jsonEncode({
+                'ok': true,
+                'name': stored,
+                'rootId': rootId,
+              }),
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          } catch (e) {
+            return Response.internalServerError(
+              body: '$e',
+              headers: {'content-type': 'text/plain; charset=utf-8'},
+            );
+          }
+        }
         try {
           final result = await writeBytes(
             preferredFileName: p.basename(name),

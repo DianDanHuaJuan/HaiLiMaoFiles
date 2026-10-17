@@ -104,6 +104,51 @@ class ExternalVolumeBrowser {
     return false;
   }
 
+  /// 把文件写入卷内某个目录。重名时在主文件名后加序号。不扫进系统相册。
+  Future<String?> writeFile({
+    required String volumePath,
+    required String relativeDir,
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    final root = _norm(volumePath);
+    if (root.isEmpty || !await isVolumeMounted(root)) return null;
+    final dirRel = relativeDir.replaceAll('\\', '/').trim();
+    final baseName = p.basename(fileName.replaceAll('\\', '/')).trim();
+    if (baseName.isEmpty ||
+        baseName == '.' ||
+        baseName == '..' ||
+        baseName.contains('\x00')) {
+      return null;
+    }
+    if (dirRel.contains('..') ||
+        dirRel.startsWith('/') ||
+        dirRel.contains('\x00')) {
+      return null;
+    }
+    final dirAbs = dirRel.isEmpty
+        ? root
+        : _norm(p.join(root, dirRel.replaceAll('/', p.separator)));
+    if (dirAbs != root && !dirAbs.startsWith('$root/')) return null;
+    final dir = Directory(dirAbs.replaceAll('/', p.separator));
+    if (!await dir.exists()) return null;
+    final stored = await _uniqueFileName(dir, baseName);
+    final file = File(p.join(dir.path, stored));
+    await file.writeAsBytes(bytes, flush: true);
+    return stored;
+  }
+
+  Future<String> _uniqueFileName(Directory dir, String preferred) async {
+    if (!await File(p.join(dir.path, preferred)).exists()) return preferred;
+    final stem = p.basenameWithoutExtension(preferred);
+    final ext = p.extension(preferred);
+    for (var i = 1; i < 10000; i++) {
+      final name = '$stem ($i)$ext';
+      if (!await File(p.join(dir.path, name)).exists()) return name;
+    }
+    return '$stem (${DateTime.now().millisecondsSinceEpoch})$ext';
+  }
+
   /// 卷是否仍挂载（拔盘检测）。
   Future<bool> isVolumeMounted(String volumePath) async {
     final list = await listExternalVolumes();

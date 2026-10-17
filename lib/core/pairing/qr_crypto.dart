@@ -54,30 +54,52 @@ class PairingCrypto {
     return derived.extractBytes();
   }
 
-  /// 密码派生密钥（密码配对路径，PBKDF2-SHA256，100k 轮）。
-  /// 同实例对同一密码缓存，避免 build+consume / 宿主重复派生超时。
-  Future<List<int>> deriveKeyFromPassword(String password) async {
+  /// 一轮 8 位配对码的工作因子。不是长期存库密码，局域网里 4096 轮足够。
+  static const passwordKdfIterations = 4096;
+
+  /// 密码派生密钥（PBKDF2-SHA256）。同一密码只算一次，进行中的计算会共用。
+  Future<List<int>> deriveKeyFromPassword(String password) {
     if (_cachedPassword == password && _cachedPasswordKey != null) {
-      return _cachedPasswordKey!;
+      return Future<List<int>>.value(_cachedPasswordKey!);
     }
-    final salt = utf8.encode('diubangwenjian/pair-password');
+    final pending = _pendingKey;
+    if (pending != null && _pendingPassword == password) return pending;
+    final future = _computePasswordKey(password);
+    _pendingPassword = password;
+    _pendingKey = future;
+    return future;
+  }
+
+  void clearPasswordKey() {
+    _cachedPassword = null;
+    _cachedPasswordKey = null;
+    _pendingPassword = null;
+  }
+
+  Future<List<int>> _computePasswordKey(String password) async {
     final kdf = Pbkdf2(
       macAlgorithm: Hmac.sha256(),
-      iterations: 100000,
+      iterations: passwordKdfIterations,
       bits: 256,
     );
     final key = await kdf.deriveKey(
       secretKey: SecretKey(utf8.encode(password)),
-      nonce: salt,
+      nonce: utf8.encode('diubangwenjian/pair-password'),
     );
     final bytes = await key.extractBytes();
-    _cachedPassword = password;
-    _cachedPasswordKey = bytes;
+    if (_pendingPassword == password) {
+      _cachedPassword = password;
+      _cachedPasswordKey = bytes;
+      _pendingPassword = null;
+      _pendingKey = null;
+    }
     return bytes;
   }
 
   String? _cachedPassword;
   List<int>? _cachedPasswordKey;
+  String? _pendingPassword;
+  Future<List<int>>? _pendingKey;
 
   /// AES-256-GCM 加密（enroll 载荷）。
   Future<String> seal({

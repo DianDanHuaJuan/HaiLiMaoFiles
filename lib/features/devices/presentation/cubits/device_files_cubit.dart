@@ -697,20 +697,34 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     final isMedia = category.isMediaLibraryCategory;
     emit(
       state.copyWith(
+        loading: true,
         category: category,
+        entries: const [],
         path: wasMedia != isMedia ? '' : state.path,
         rootId: wasMedia != isMedia ? '' : state.rootId,
         selectionMode: false,
         selected: {},
         hasMore: false,
         total: 0,
+        clearError: true,
       ),
     );
     await refresh();
   }
 
   Future<void> setSource(ShareSourceFilter source) async {
-    emit(state.copyWith(source: source, path: '', rootId: '', hasMore: false));
+    emit(
+      state.copyWith(
+        loading: true,
+        source: source,
+        entries: const [],
+        path: '',
+        rootId: '',
+        hasMore: false,
+        total: 0,
+        clearError: true,
+      ),
+    );
     await refresh();
   }
 
@@ -724,6 +738,13 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   void exitSelection() {
     emit(state.copyWith(selectionMode: false, selected: {}));
+  }
+
+  void selectEntry(FileEntry entry) {
+    if (entry.isDirectory) return;
+    final key = '${entry.rootId}|${entry.relativePath}';
+    if (state.selected.contains(key)) return;
+    emit(state.copyWith(selected: {...state.selected, key}));
   }
 
   void toggleSelect(FileEntry entry) {
@@ -835,34 +856,30 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     await refresh();
   }
 
+  Future<bool> deleteEntry(FileEntry entry) async {
+    if (entry.isDirectory) return false;
+    emit(state.copyWith(busy: true, clearError: true));
+    try {
+      final ok = await _deleteKey(entry.rootId, entry.relativePath);
+      emit(state.copyWith(busy: false));
+      if (ok) await refresh();
+      return ok;
+    } catch (e) {
+      emit(state.copyWith(busy: false, error: '$e'));
+      return false;
+    }
+  }
+
   Future<int> deleteSelected() async {
     final keys = state.selected.toList();
     if (keys.isEmpty) return 0;
-    emit(state.copyWith(busy: true));
+    emit(state.copyWith(busy: true, clearError: true));
     var n = 0;
     try {
       for (final key in keys) {
         final parts = key.split('|');
         if (parts.length < 2) continue;
-        final rootId = parts.first;
-        final rel = parts.sublist(1).join('|');
-        final bool ok;
-        if (isSelf && rootId == MediaLibraryService.rootId) {
-          ok = await serviceLocator.mediaLibraryService().deleteByRelativePath(rel);
-        } else if (isSelf &&
-            state.isExternalSurface &&
-            rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
-          final vol = _externalBrowser.volumePathFromRootId(rootId) ??
-              state.externalVolumePath;
-          ok = vol == null
-              ? false
-              : await _externalBrowser.deleteEntry(
-                  volumePath: vol,
-                  relativePath: rel,
-                );
-        } else {
-          ok = await _provider.delete(rootId: rootId, relativePath: rel);
-        }
+        final ok = await _deleteKey(parts.first, parts.sublist(1).join('|'));
         if (ok) n++;
       }
       emit(state.copyWith(busy: false, selectionMode: false, selected: {}));
@@ -872,6 +889,21 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       emit(state.copyWith(busy: false, error: '$e'));
       return n;
     }
+  }
+
+  Future<bool> _deleteKey(String rootId, String rel) async {
+    if (isSelf && rootId == MediaLibraryService.rootId) {
+      return serviceLocator.mediaLibraryService().deleteByRelativePath(rel);
+    }
+    if (isSelf &&
+        state.isExternalSurface &&
+        rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+      final vol = _externalBrowser.volumePathFromRootId(rootId) ??
+          state.externalVolumePath;
+      if (vol == null) return false;
+      return _externalBrowser.deleteEntry(volumePath: vol, relativePath: rel);
+    }
+    return _provider.delete(rootId: rootId, relativePath: rel);
   }
 
   List<FileEntry> selectedEntries() {
@@ -890,23 +922,32 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   bool get canDelete => true;
 
+  Future<bool> downloadEntry(FileEntry entry) async {
+    if (!canDownload || entry.isDirectory) return false;
+    try {
+      await serviceLocator.nasTransferService().enqueueDownload(
+        peerFingerprint: peerId!,
+        rootId: entry.rootId,
+        relativePath: entry.relativePath,
+        fileName: entry.name,
+        sizeBytes: entry.sizeBytes,
+      );
+      return true;
+    } catch (e) {
+      emit(state.copyWith(error: '$e'));
+      return false;
+    }
+  }
+
   Future<int> downloadSelected() async {
     if (!canDownload) return 0;
     final entries = selectedEntries().where((e) => !e.isDirectory).toList();
     if (entries.isEmpty) return 0;
-    emit(state.copyWith(busy: true));
+    emit(state.copyWith(busy: true, clearError: true));
     var n = 0;
     try {
-      final nas = serviceLocator.nasTransferService();
-      for (final e in entries) {
-        await nas.enqueueDownload(
-          peerFingerprint: peerId!,
-          rootId: e.rootId,
-          relativePath: e.relativePath,
-          fileName: e.name,
-          sizeBytes: e.sizeBytes,
-        );
-        n++;
+      for (final entry in entries) {
+        if (await downloadEntry(entry)) n++;
       }
       emit(state.copyWith(busy: false, selectionMode: false, selected: {}));
       return n;
@@ -924,12 +965,19 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     var n = 0;
     try {
       final nas = serviceLocator.nasTransferService();
+      final onExternal = state.isExternalSurface &&
+          state.externalVolumePath != null &&
+          state.externalVolumePath!.isNotEmpty;
       for (final f in files) {
         await nas.enqueueUpload(
           peerFingerprint: peerId!,
           localPath: f.path,
           fileName: f.name,
           sizeBytes: f.size,
+          rootId: onExternal
+              ? _externalBrowser.rootIdFor(state.externalVolumePath!)
+              : null,
+          directory: onExternal ? state.path : '',
         );
         n++;
       }

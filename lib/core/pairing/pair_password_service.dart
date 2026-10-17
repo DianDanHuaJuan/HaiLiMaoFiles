@@ -37,6 +37,8 @@ class PairPasswordService {
     _roundExpiresAt = DateTime.now().add(validity);
     _resetFailures();
     _clearKeyCache();
+    // 展示时就算好，对方输完码再来时直接用缓存。
+    unawaited(deriveKey(_roundPassword!));
     return _roundPassword!;
   }
 
@@ -107,8 +109,10 @@ class PairPasswordService {
       return _cachedKey!;
     }
     final key = await _crypto.deriveKeyFromPassword(password);
-    _cachedPassword = password;
-    _cachedKey = key;
+    if (_roundPassword == password) {
+      _cachedPassword = password;
+      _cachedKey = key;
+    }
     return key;
   }
 
@@ -120,6 +124,7 @@ class PairPasswordService {
   void _clearKeyCache() {
     _cachedPassword = null;
     _cachedKey = null;
+    _crypto.clearPasswordKey();
   }
 
   String? _cachedPassword;

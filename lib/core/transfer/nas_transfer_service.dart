@@ -104,6 +104,8 @@ class NasTransferService {
     required String localPath,
     required String fileName,
     int sizeBytes = 0,
+    String? rootId,
+    String directory = '',
   }) async {
     final id = _newId('nasul');
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -117,6 +119,12 @@ class NasTransferService {
       createdAtMs: now,
       updatedAtMs: now,
       localPath: localPath,
+      remotePath: rootId == null || rootId.isEmpty
+          ? null
+          : jsonEncode({
+              'rootId': rootId,
+              'dir': directory,
+            }),
     );
     await (await _tasks).upsert(task);
     _notify();
@@ -236,6 +244,18 @@ class NasTransferService {
     }
   }
 
+  ({String rootId, String dir})? _uploadTarget(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final rootId = map['rootId'] as String? ?? '';
+      if (rootId.isEmpty) return null;
+      return (rootId: rootId, dir: map['dir'] as String? ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _runUpload(TransferTask task) async {
     final store = await _tasks;
     final local = task.localPath;
@@ -270,11 +290,16 @@ class NasTransferService {
         TransferTaskState.transferring,
         bytesTransferred: 0,
       );
+      final placed = _uploadTarget(task.remotePath);
       final response = await _api.putBytes(
         task.peerFingerprint,
         NasApiPaths.filesUpload,
         bytes: bytes,
-        query: {'name': p.basename(task.fileName)},
+        query: {
+          'name': p.basename(task.fileName),
+          if (placed != null) 'rootId': placed.rootId,
+          if (placed != null) 'dir': placed.dir,
+        },
       );
       if (response == null) {
         throw const AppException(code: 'upload', message: '上传失败');
