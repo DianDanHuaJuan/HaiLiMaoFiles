@@ -23,6 +23,7 @@ import '../../../devices/presentation/pairing_scan_helper.dart';
 import '../../../devices/presentation/peer_landing.dart';
 import '../../../devices/presentation/widgets/pairing_sheet.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
+import '../../../nas/presentation/widgets/nas_share_scope_section.dart';
 import '../cubits/overview_cubit.dart';
 
 /// 概览 · 方案 A：身份头 + 胶囊操作 + 弱化指标 / 伙伴设备列表。
@@ -175,6 +176,19 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
                             onTap: () {
                               _dismiss();
                               unawaited(pairByScanningQr(context));
+                            },
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: _dividerColor,
+                          ),
+                          _menuItem(
+                            icon: Icons.lock_outline_rounded,
+                            label: '密码连接',
+                            onTap: () {
+                              _dismiss();
+                              unawaited(pairByPassword(context));
                             },
                           ),
                           const Divider(
@@ -567,8 +581,7 @@ class _NasServiceChip extends StatelessWidget {
     final cubit = serviceLocator.nasControlCubit();
     return AppSheet.show<void>(
       context: context,
-      // 单开关档；后续加选项时再同步加高。
-      heightFactor: 0.26,
+      heightFactor: 0.4,
       builder: (sheetContext) {
         return BlocProvider.value(
           value: cubit,
@@ -577,51 +590,57 @@ class _NasServiceChip extends StatelessWidget {
               return AppSheetBody(
                 title: 'NAS 服务',
                 // 顶对齐，避免 Expanded 把选项行纵向撑满。
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Material(
-                    color: const Color(0xFFF5F4F1),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.dns_outlined,
-                            size: 22,
-                            color: Color(0xFF3D8A5A),
-                          ),
-                          const SizedBox(width: 12),
-                          const Expanded(
-                            child: Text(
-                              'NAS服务',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF1A1918),
+                child: Column(
+                  children: [
+                    Material(
+                      color: const Color(0xFFF5F4F1),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.dns_outlined,
+                              size: 22,
+                              color: Color(0xFF3D8A5A),
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(
+                              child: Text(
+                                'NAS服务',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1A1918),
+                                ),
                               ),
                             ),
-                          ),
-                          Text(
-                            state.enabled ? '开启' : '关闭',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: Color(0xFF8B867C),
+                            Text(
+                              state.enabled ? '开启' : '关闭',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: Color(0xFF8B867C),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Switch.adaptive(
-                            value: state.enabled,
-                            onChanged: (value) =>
-                                _setEnabled(context, cubit, value),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            Switch.adaptive(
+                              value: state.enabled,
+                              onChanged: (value) =>
+                                  _setEnabled(context, cubit, value),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
+                    const Expanded(
+                      child: SingleChildScrollView(
+                        child: NasShareScopeSection(),
+                      ),
+                    ),
+                  ],
                 ),
               );
             },

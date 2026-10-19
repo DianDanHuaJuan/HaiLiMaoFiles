@@ -14,6 +14,7 @@ import 'package:diubangwenjian/core/storage/storage_root.dart';
 import 'package:diubangwenjian/core/storage/storage_root_store.dart';
 import 'package:diubangwenjian/features/nas/application/nas_service_switch.dart';
 import 'package:diubangwenjian/features/nas/data/api/handlers/file_list_handler.dart';
+import 'package:diubangwenjian/features/nas/data/nas_share_scope.dart';
 import 'package:diubangwenjian/features/nas/data/share_path_resolver.dart';
 
 void main() {
@@ -104,5 +105,67 @@ void main() {
     final body = await response.readAsString();
     expect(body, contains('a.jpg'));
     expect(body, contains('"isDirectory":false'));
+  });
+
+  test('自定义共享范围只列出已选文件夹', () async {
+    final other = await Directory.systemTemp.createTemp('nas_scope_');
+    try {
+      await File(p.join(other.path, 'secret.pdf')).writeAsString('x');
+      final scope = NasShareScope(keyValueStore: store);
+      expect(await scope.addFolder(other.path), isTrue);
+      expect(scope.isCustom, isTrue);
+      expect(scope.coversDirectory(tempDir.path), isFalse);
+      expect(scope.allows(p.join(other.path, 'secret.pdf')), isTrue);
+      expect(scope.allows(p.join(tempDir.path, 'hello.txt')), isFalse);
+
+      final resolver = SharePathResolver(rootStore: roots);
+      final handler = FileListHandler(
+        shareReader: reader,
+        resolver: resolver,
+        mediaLibrary: MediaLibraryService(),
+        shareScope: scope,
+      ).handler;
+      final root = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/api/v1/files?rootId=fs'),
+          context: {peerKey: peer},
+        ),
+      );
+      final rootBody = await root.readAsString();
+      expect(rootBody, isNot(contains('hello.txt')));
+      expect(rootBody, contains('s0'));
+
+      final nested = await handler(
+        Request(
+          'GET',
+          Uri.parse('http://localhost/api/v1/files?rootId=fs&path=s0'),
+          context: {peerKey: peer},
+        ),
+      );
+      expect(await nested.readAsString(), contains('secret.pdf'));
+
+      final content = FileContentHandler(
+        resolver: resolver,
+        mediaLibrary: MediaLibraryService(),
+        shareScope: scope,
+      ).handler;
+      final blocked = await content(
+        Request(
+          'GET',
+          Uri.parse(
+            'http://localhost/api/v1/files/content?rootId=fs&path=hello.txt',
+          ),
+          context: {peerKey: peer},
+        ),
+      );
+      expect(blocked.statusCode, 404);
+
+      await scope.restoreDefault();
+      expect(scope.isCustom, isFalse);
+      expect(scope.allows(p.join(tempDir.path, 'hello.txt')), isTrue);
+    } finally {
+      if (await other.exists()) await other.delete(recursive: true);
+    }
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:shelf/shelf.dart';
@@ -35,17 +36,37 @@ class HttpHostService {
 
   HttpServer? _server;
   bool _starting = false;
+  bool _userStopped = false;
+  int _rebindLeft = 0;
 
-  bool get isRunning => _server != null;
+  /// 套接字仍绑在端口上才算在听。对象还在但端口已松开时为 false。
+  bool get isRunning => boundPort != null;
 
-  /// 实际监听端口（port=0 时由系统分配；未启动为 null）。
-  int? get boundPort => _server?.port;
-
-  /// 启动（幂等；bootstrap 调用）。
-  Future<void> start() async {
-    if (_server != null || _starting) return;
-    _starting = true;
+  /// 实际监听端口（port=0 时由系统分配；未绑定为 null，不抛异常）。
+  int? get boundPort {
+    final server = _server;
+    if (server == null) return null;
     try {
+      return server.port;
+    } on HttpException {
+      return null;
+    }
+  }
+
+  /// 启动（幂等；bootstrap 调用）。套接字已松开时会丢掉旧对象再绑定。
+  Future<void> start() async {
+    if (_starting || isRunning) return;
+    _starting = true;
+    _userStopped = false;
+    try {
+      final stale = _server;
+      _server = null;
+      if (stale != null) {
+        try {
+          await stale.close(force: true);
+        } catch (_) {}
+      }
+
       var pipeline = const Pipeline().addMiddleware(_logRequests());
       for (final middleware in middlewares) {
         pipeline = pipeline.addMiddleware(middleware);
@@ -60,20 +81,58 @@ class HttpHostService {
       );
       server.listen(
         (httpRequest) => _handleRequest(httpRequest, handler),
-        onError: (Object error) =>
-            AppLogger.log('Host stream error: $error', scope: 'host'),
-        cancelOnError: true,
+        onError: (Object error, StackTrace stackTrace) {
+          AppLogger.log(
+            'Host stream error: $error',
+            scope: 'host',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        },
+        onDone: () {
+          if (!identical(_server, server)) return;
+          _server = null;
+          if (_userStopped || _starting) return;
+          _rebindLeft = 3;
+          unawaited(_rebind());
+        },
       );
       _server = server;
-      AppLogger.log('Host listening on :$port (TLS)', scope: 'host');
+      _rebindLeft = 0;
+      AppLogger.log(
+        'Host listening on :${server.port} (TLS)',
+        scope: 'host',
+      );
     } finally {
       _starting = false;
     }
   }
 
+  Future<void> _rebind() async {
+    if (_userStopped || _starting || isRunning || _rebindLeft <= 0) return;
+    _rebindLeft--;
+    try {
+      await start();
+    } catch (error, stackTrace) {
+      AppLogger.log(
+        'Host rebind failed: $error',
+        scope: 'host',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (_userStopped || _rebindLeft <= 0) return;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await _rebind();
+    }
+  }
+
   Future<void> stop() async {
-    await _server?.close();
+    _userStopped = true;
+    _rebindLeft = 0;
+    final server = _server;
     _server = null;
+    if (server == null) return;
+    await server.close(force: true);
   }
 
   /// 请求分发（仿 shelf_io.handleRequest：hijack 旁路 + 500 兜底）。

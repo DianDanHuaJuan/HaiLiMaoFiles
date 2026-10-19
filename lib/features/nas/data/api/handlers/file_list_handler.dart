@@ -11,16 +11,18 @@ import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
+import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
 
 /// GET /api/v1/storage/volumes —— 非主卷（OTG/SD）列表。
 class StorageVolumesHandler {
   static const path = NasApiPaths.storageVolumes;
 
-  StorageVolumesHandler({ExternalVolumeBrowser? browser})
+  StorageVolumesHandler({ExternalVolumeBrowser? browser, this.shareScope})
       : _browser = browser ?? ExternalVolumeBrowser();
 
   final ExternalVolumeBrowser _browser;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -28,6 +30,12 @@ class StorageVolumesHandler {
           return Response.unauthorized('peer required');
         }
         try {
+          if (shareScope?.isCustom == true) {
+            return Response.ok(
+              jsonEncode({'count': 0, 'items': <Map<String, dynamic>>[]}),
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }
           final vols = await _browser.listExternalVolumes();
           return Response.ok(
             jsonEncode({
@@ -67,12 +75,14 @@ class FileListHandler {
     required this.shareReader,
     required this.resolver,
     required this.mediaLibrary,
+    this.shareScope,
     ExternalVolumeBrowser? externalBrowser,
   }) : externalBrowser = externalBrowser ?? ExternalVolumeBrowser();
 
   final ShareReader shareReader;
   final SharePathResolver resolver;
   final MediaLibraryService mediaLibrary;
+  final NasShareScope? shareScope;
   final ExternalVolumeBrowser externalBrowser;
 
   Handler get handler => (Request request) async {
@@ -106,6 +116,10 @@ class FileListHandler {
 
           if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
             return _externalResponse(rootId, relPath);
+          }
+
+          if (shareScope?.isCustom == true) {
+            return _scopeResponse(relPath);
           }
 
           if (rootId == 'fs') {
@@ -165,11 +179,20 @@ class FileListHandler {
         break;
       }
     }
-    final entries = await externalBrowser.listDirectory(
+    var entries = await externalBrowser.listDirectory(
       volumePath: volPath,
       volumeLabel: label.isEmpty ? '外置存储' : label,
       relativePath: relPath,
     );
+    if (shareScope?.isCustom == true) {
+      entries = [
+        for (final e in entries)
+          if (e.absolutePath != null &&
+              e.absolutePath!.isNotEmpty &&
+              shareScope!.allows(e.absolutePath!))
+            e,
+      ];
+    }
     return Response.ok(
       jsonEncode({
         'rootId': rootId,
@@ -192,6 +215,36 @@ class FileListHandler {
     );
   }
 
+  bool _inShareScope(MediaLibraryAsset asset) {
+    final path = asset.absolutePath;
+    if (path == null || path.isEmpty) return false;
+    return shareScope!.allows(path);
+  }
+
+  Future<Response> _scopeResponse(String relPath) async {
+    final nodes = await shareScope!.list(relPath);
+    return Response.ok(
+      jsonEncode({
+        'rootId': 'fs',
+        'path': relPath,
+        'count': nodes.length,
+        'items': [
+          for (final e in nodes)
+            {
+              'name': e.name,
+              'relativePath': e.relativePath,
+              'isDirectory': e.isDirectory,
+              'sizeBytes': e.sizeBytes,
+              'modifiedAtMs': e.modifiedAtMs,
+              'rootId': 'fs',
+              'rootDisplayName': '共享范围',
+            },
+        ],
+      }),
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
+
   Future<Response> _libraryResponse(
     String pathFilter, {
     int offset = 0,
@@ -201,7 +254,25 @@ class FileListHandler {
       // limit<=0：兼容旧客户端全量；否则分页（默认页 120）。
       final pageLimit = limit <= 0 ? 0 : limit.clamp(1, 500);
       final MediaLibraryPage page;
-      if (pageLimit == 0) {
+      if (shareScope?.isCustom == true) {
+        final assets = await mediaLibrary
+            .listFiltered(path: pathFilter)
+            .timeout(const Duration(seconds: 45));
+        final kept = [
+          for (final asset in assets)
+            if (_inShareScope(asset)) asset,
+        ];
+        final start = offset < 0 ? 0 : offset;
+        final size = pageLimit == 0 ? kept.length : pageLimit;
+        final slice = kept.skip(start).take(size).toList();
+        page = MediaLibraryPage(
+          items: slice,
+          total: kept.length,
+          offset: start,
+          limit: size,
+          hasMore: start + slice.length < kept.length,
+        );
+      } else if (pageLimit == 0) {
         final assets = await mediaLibrary
             .listFiltered(path: pathFilter)
             .timeout(const Duration(seconds: 45));
@@ -274,11 +345,13 @@ class FileContentHandler {
   FileContentHandler({
     required this.resolver,
     required this.mediaLibrary,
+    this.shareScope,
     ExternalVolumeBrowser? externalBrowser,
   }) : externalBrowser = externalBrowser ?? ExternalVolumeBrowser();
 
   final SharePathResolver resolver;
   final MediaLibraryService mediaLibrary;
+  final NasShareScope? shareScope;
   final ExternalVolumeBrowser externalBrowser;
 
   Handler get handler => (Request request) async {
@@ -307,6 +380,26 @@ class FileContentHandler {
             relativePath: rel,
           );
           if (file == null) {
+            return Response.notFound('file not found');
+          }
+          if (shareScope?.isCustom == true && !shareScope!.allows(file.path)) {
+            return Response.notFound('file not found');
+          }
+          final length = await file.length();
+          final name = p.basename(file.path);
+          return fileRangeResponse(
+            request: request,
+            file: file,
+            length: length,
+            fileName: name,
+            mimeType: guessMime(name),
+          );
+        }
+        if (shareScope?.isCustom == true) {
+          final file = shareScope!.resolveFile(rel);
+          if (file == null ||
+              !await file.exists() ||
+              !shareScope!.allows(file.path)) {
             return Response.notFound('file not found');
           }
           final length = await file.length();
@@ -343,9 +436,18 @@ class FileContentHandler {
         );
       };
 
+  bool _inShareScope(MediaLibraryAsset asset) {
+    final path = asset.absolutePath;
+    if (path == null || path.isEmpty) return false;
+    return shareScope!.allows(path);
+  }
+
   Future<Response> _libraryContent(Request request, String rel) async {
     final asset = await mediaLibrary.findByRelativePath(rel);
     if (asset == null) return Response.notFound('file not found');
+    if (shareScope?.isCustom == true && !_inShareScope(asset)) {
+      return Response.notFound('file not found');
+    }
     final path = asset.absolutePath;
     if (path != null && path.isNotEmpty) {
       final file = File(path);

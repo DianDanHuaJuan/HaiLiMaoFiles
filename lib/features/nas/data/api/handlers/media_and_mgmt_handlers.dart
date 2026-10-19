@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
@@ -9,6 +10,7 @@ import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
+import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
 import '../services/thumbnail_service.dart';
 
@@ -20,11 +22,13 @@ class ThumbnailHandler {
     required this.resolver,
     required this.thumbnails,
     required this.mediaLibrary,
+    this.shareScope,
   });
 
   final SharePathResolver resolver;
   final ThumbnailService thumbnails;
   final MediaLibraryService mediaLibrary;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -39,6 +43,9 @@ class ThumbnailHandler {
         if (rootId == MediaLibraryService.rootId) {
           final asset = await mediaLibrary.findByRelativePath(name);
           if (asset == null) return Response.notFound('file not found');
+          if (!libraryAssetAllowed(shareScope, asset)) {
+            return Response.notFound('file not found');
+          }
           final bytes = await mediaLibrary.thumbnailFor(
             asset,
             maxPx: max.clamp(32, 512),
@@ -53,11 +60,12 @@ class ThumbnailHandler {
             },
           );
         }
-        if (rootId == 'fs') {
-          rootId = (await resolver.currentRoot()).id;
-        }
-        final file =
-            await resolver.resolveFile(rootId: rootId, relativePath: name);
+        final file = await resolveScopedFile(
+          scope: shareScope,
+          resolver: resolver,
+          rootId: rootId,
+          name: name,
+        );
         if (file == null || !await file.exists()) {
           return Response.notFound('file not found');
         }
@@ -83,11 +91,13 @@ class BatchThumbnailHandler {
     required this.resolver,
     required this.thumbnails,
     required this.mediaLibrary,
+    this.shareScope,
   });
 
   final SharePathResolver resolver;
   final ThumbnailService thumbnails;
   final MediaLibraryService mediaLibrary;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -113,7 +123,7 @@ class BatchThumbnailHandler {
             }
             if (rootId == MediaLibraryService.rootId) {
               final asset = await mediaLibrary.findByRelativePath(name);
-              if (asset == null) {
+              if (asset == null || !libraryAssetAllowed(shareScope, asset)) {
                 return {'rootId': rootId, 'name': name, 'ok': false};
               }
               final bytes = await mediaLibrary.thumbnailFor(
@@ -130,11 +140,12 @@ class BatchThumbnailHandler {
                 'jpegBase64': base64Encode(bytes),
               };
             }
-            if (rootId == 'fs') {
-              rootId = (await resolver.currentRoot()).id;
-            }
-            final file =
-                await resolver.resolveFile(rootId: rootId, relativePath: name);
+            final file = await resolveScopedFile(
+              scope: shareScope,
+              resolver: resolver,
+              rootId: rootId,
+              name: name,
+            );
             if (file == null || !await file.exists()) {
               return {'rootId': rootId, 'name': name, 'ok': false};
             }
@@ -168,10 +179,12 @@ class BatchDeleteHandler {
   BatchDeleteHandler({
     required this.shareReader,
     required this.mediaLibrary,
+    this.shareScope,
   });
 
   final ShareReader shareReader;
   final MediaLibraryService mediaLibrary;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -200,16 +213,37 @@ class BatchDeleteHandler {
           try {
             final bool ok;
             if (rootId == MediaLibraryService.rootId) {
-              ok = await mediaLibrary.deleteByRelativePath(rel);
+              final asset = await mediaLibrary.findByRelativePath(rel);
+              if (asset == null || !libraryAssetAllowed(shareScope, asset)) {
+                ok = false;
+              } else {
+                ok = await mediaLibrary.deleteByRelativePath(rel);
+              }
+            } else if (shareScope?.isCustom == true &&
+                !rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+              ok = await shareScope!.deleteRelative(rel);
             } else if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
               final browser = ExternalVolumeBrowser();
               final vol = browser.volumePathFromRootId(rootId);
-              ok = vol == null
-                  ? false
-                  : await browser.deleteEntry(
+              if (vol == null) {
+                ok = false;
+              } else if (shareScope?.isCustom == true) {
+                final file = await browser.resolveFile(
+                  volumePath: vol,
+                  relativePath: rel,
+                );
+                ok = file != null &&
+                    shareScope!.allows(file.path) &&
+                    await browser.deleteEntry(
                       volumePath: vol,
                       relativePath: rel,
                     );
+              } else {
+                ok = await browser.deleteEntry(
+                  volumePath: vol,
+                  relativePath: rel,
+                );
+              }
             } else {
               if (rootId == 'fs') {
                 // shareReader 需要真实 root id；fs 别名在此不解析，交给调用方。
@@ -350,4 +384,29 @@ class FileUploadHandler {
           );
         }
       };
+}
+
+bool libraryAssetAllowed(NasShareScope? scope, MediaLibraryAsset asset) {
+  if (scope?.isCustom != true) return true;
+  final path = asset.absolutePath;
+  if (path == null || path.isEmpty) return false;
+  return scope!.allows(path);
+}
+
+Future<File?> resolveScopedFile({
+  required NasShareScope? scope,
+  required SharePathResolver resolver,
+  required String rootId,
+  required String name,
+}) async {
+  if (scope?.isCustom == true) {
+    final file = scope!.resolveFile(name);
+    if (file == null || !scope.allows(file.path)) return null;
+    return file;
+  }
+  var id = rootId;
+  if (id == 'fs') {
+    id = (await resolver.currentRoot()).id;
+  }
+  return resolver.resolveFile(rootId: id, relativePath: name);
 }

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../app/ui/app_dialog.dart';
+import '../grid_selection_chrome.dart';
 import '../widgets/transfer_progress_bar.dart';
 
 /// 三导航壳：概览/设备/设置（doc/04 §1.1）。
@@ -45,29 +47,37 @@ class HomeShellPage extends StatelessWidget {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const TransferProgressBar(),
-            _BottomNavigationBar(
-              selectedIndex: navigationShell.currentIndex,
-              onSelect: (index) {
-                // 已在「设备」Tab 再点一次：initialLocation 重置到列表，须结束对端 WS。
-                final resetDevicesList =
-                    index == 1 && index == navigationShell.currentIndex;
-                navigationShell.goBranch(
-                  index,
-                  initialLocation: index == navigationShell.currentIndex,
-                );
-                if (resetDevicesList) {
-                  unawaited(
-                    serviceLocator.peerWsSession().leaveToDevicesList(),
-                  );
-                }
-                _applyTabVisibility(index);
-              },
-            ),
-          ],
+        child: ListenableBuilder(
+          listenable: gridSelectionChrome,
+          builder: (context, _) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (gridSelectionChrome.active)
+                  const _GridSelectionActions()
+                else
+                  const TransferProgressBar(),
+                _BottomNavigationBar(
+                  selectedIndex: navigationShell.currentIndex,
+                  onSelect: (index) {
+                    // 已在「设备」Tab 再点一次：initialLocation 重置到列表，须结束对端 WS。
+                    final resetDevicesList =
+                        index == 1 && index == navigationShell.currentIndex;
+                    navigationShell.goBranch(
+                      index,
+                      initialLocation: index == navigationShell.currentIndex,
+                    );
+                    if (resetDevicesList) {
+                      unawaited(
+                        serviceLocator.peerWsSession().leaveToDevicesList(),
+                      );
+                    }
+                    _applyTabVisibility(index);
+                  },
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -159,6 +169,110 @@ class _NavigationItem extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _GridSelectionActions extends StatelessWidget {
+  const _GridSelectionActions();
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = gridSelectionChrome;
+    final count = chrome.count;
+    final canAct = count > 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Material(
+        color: Colors.white,
+        elevation: 4,
+        shadowColor: const Color(0x33000000),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: Color(0xFF8FCB9E)),
+        ),
+        child: SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              Expanded(
+                child: _SelectionActionButton(
+                  label: '下载',
+                  foreground: const Color(0xFF5EAF78),
+                  onPressed:
+                      canAct && chrome.canDownload ? chrome.onDownload : null,
+                ),
+              ),
+              const _SelectionActionDivider(),
+              Expanded(
+                child: _SelectionActionButton(
+                  label: '删除',
+                  foreground: const Color(0xFFB64848),
+                  onPressed: canAct
+                      ? () async {
+                          final ok = await AppDialog.confirm(
+                            context,
+                            title: '删除已选文件？',
+                            message: '将删除已选的 $count 个文件。',
+                            okLabel: '删除',
+                            destructive: true,
+                          );
+                          if (ok) await chrome.onDelete?.call();
+                        }
+                      : null,
+                ),
+              ),
+              const _SelectionActionDivider(),
+              Expanded(
+                child: _SelectionActionButton(
+                  label: '取消',
+                  foreground: const Color(0xFF8B867C),
+                  onPressed: chrome.onCancel,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionActionButton extends StatelessWidget {
+  const _SelectionActionButton({
+    required this.label,
+    required this.onPressed,
+    this.foreground,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Color? foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: foreground ?? const Color(0xFF1A1918),
+        minimumSize: const Size.fromHeight(44),
+        shape: const RoundedRectangleBorder(),
+      ),
+      child: Text(label),
+    );
+  }
+}
+
+class _SelectionActionDivider extends StatelessWidget {
+  const _SelectionActionDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 1,
+      height: 16,
+      child: ColoredBox(color: Color(0xFFD5D1C8)),
     );
   }
 }

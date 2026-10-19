@@ -720,6 +720,8 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         entries: const [],
         path: '',
         rootId: '',
+        selectionMode: false,
+        selected: {},
         hasMore: false,
         total: 0,
         clearError: true,
@@ -730,6 +732,15 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   void toggleGridMode() {
     emit(state.copyWith(gridMode: !state.gridMode));
+  }
+
+  void applyDragSelection(Set<String> keys) {
+    if (state.selectionMode &&
+        state.selected.length == keys.length &&
+        state.selected.containsAll(keys)) {
+      return;
+    }
+    emit(state.copyWith(selectionMode: true, selected: keys));
   }
 
   void enterSelection() {

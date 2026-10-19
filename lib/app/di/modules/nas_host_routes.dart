@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../../../core/common/app_logger.dart';
 import '../../../core/host/http_host_service.dart';
 import '../../../core/identity/device_identity_service.dart';
@@ -15,6 +17,7 @@ import '../../../features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
 import '../../../features/nas/data/api/services/dashboard_payload_builder.dart';
 import '../../../features/nas/data/api/services/thumbnail_service.dart';
 import '../../../features/nas/data/api/services/video_hls_session_service.dart';
+import '../../../features/nas/data/nas_share_scope.dart';
 import '../../../features/nas/data/share_path_resolver.dart';
 import '../../../features/nas/data/webdav/handlers/propfind_handler.dart';
 
@@ -32,10 +35,23 @@ void mountNasHostRoutes({
   required DashboardPayloadBuilder dashboardBuilder,
   required DeviceIdentityService deviceIdentity,
   required StorageRootStore storageRootStore,
+  required NasShareScope shareScope,
   required bool Function() isNasEnabled,
 }) {
   final hls = VideoHlsSessionService(
-    resolver: sharePathResolver.resolveFile,
+    resolver: ({required String rootId, required String relativePath}) {
+      if (shareScope.isCustom) {
+        final file = shareScope.resolveFile(relativePath);
+        if (file == null || !shareScope.allows(file.path)) {
+          return Future<File?>.value(null);
+        }
+        return Future<File?>.value(file);
+      }
+      return sharePathResolver.resolveFile(
+        rootId: rootId,
+        relativePath: relativePath,
+      );
+    },
     ffmpeg: FfmpegLocator(),
   );
 
@@ -54,7 +70,7 @@ void mountNasHostRoutes({
 
   router.get(
     StorageVolumesHandler.path,
-    StorageVolumesHandler().handler,
+    StorageVolumesHandler(shareScope: shareScope).handler,
   );
   router.get(
     FileListHandler.path,
@@ -62,6 +78,7 @@ void mountNasHostRoutes({
       shareReader: shareReader,
       resolver: sharePathResolver,
       mediaLibrary: mediaLibrary,
+      shareScope: shareScope,
     ).handler,
   );
   router.get(
@@ -69,6 +86,7 @@ void mountNasHostRoutes({
     FileContentHandler(
       resolver: sharePathResolver,
       mediaLibrary: mediaLibrary,
+      shareScope: shareScope,
     ).handler,
   );
   router.put(
@@ -84,6 +102,7 @@ void mountNasHostRoutes({
       resolver: sharePathResolver,
       thumbnails: thumbnailService,
       mediaLibrary: mediaLibrary,
+      shareScope: shareScope,
     ).handler,
   );
   router.post(
@@ -92,6 +111,7 @@ void mountNasHostRoutes({
       resolver: sharePathResolver,
       thumbnails: thumbnailService,
       mediaLibrary: mediaLibrary,
+      shareScope: shareScope,
     ).handler,
   );
   router.post(
@@ -99,6 +119,7 @@ void mountNasHostRoutes({
     BatchDeleteHandler(
       shareReader: shareReader,
       mediaLibrary: mediaLibrary,
+      shareScope: shareScope,
     ).handler,
   );
   router.get(
@@ -143,17 +164,17 @@ void mountNasHostRoutes({
   router.add(
     'PROPFIND',
     davRootPath,
-    PropfindHandler(shareReader: shareReader).handler,
+    PropfindHandler(shareReader: shareReader, shareScope: shareScope).handler,
   );
   router.get(
     davRootPath,
-    DavGetHandler(resolver: sharePathResolver).handler,
+    DavGetHandler(resolver: sharePathResolver, shareScope: shareScope).handler,
     prefix: true,
   );
   router.add(
     'HEAD',
     davRootPath,
-    DavGetHandler(resolver: sharePathResolver).handler,
+    DavGetHandler(resolver: sharePathResolver, shareScope: shareScope).handler,
     prefix: true,
   );
   router.put(
@@ -164,7 +185,7 @@ void mountNasHostRoutes({
   router.add(
     'DELETE',
     davRootPath,
-    DavDeleteHandler(resolver: sharePathResolver).handler,
+    DavDeleteHandler(resolver: sharePathResolver, shareScope: shareScope).handler,
     prefix: true,
   );
   router.add(

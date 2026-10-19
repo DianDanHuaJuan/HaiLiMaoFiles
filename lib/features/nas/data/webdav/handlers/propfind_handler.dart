@@ -9,6 +9,7 @@ import '../../../../../core/identity/peer.dart';
 import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../../../../core/storage/storage_root.dart';
+import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
 
 /// WebDAV 根路径前缀。
@@ -42,13 +43,17 @@ String _xmlEscape(String raw) => raw
 
 /// PROPFIND /dav
 class PropfindHandler {
-  PropfindHandler({required this.shareReader});
+  PropfindHandler({required this.shareReader, this.shareScope});
 
   final ShareReader shareReader;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
         if (peer == null) return Response.unauthorized('peer required');
+        if (shareScope?.isCustom == true) {
+          return _customListing(shareScope!);
+        }
         final entries = await shareReader.listFiles(includeHistory: true);
         final buf = StringBuffer()
           ..writeln('<?xml version="1.0" encoding="utf-8"?>')
@@ -96,13 +101,72 @@ class PropfindHandler {
           headers: {'content-type': 'application/xml; charset=utf-8'},
         );
       };
+
+  Future<Response> _customListing(NasShareScope scope) async {
+    final buf = StringBuffer()
+      ..writeln('<?xml version="1.0" encoding="utf-8"?>')
+      ..writeln('<D:multistatus xmlns:D="DAV:">')
+      ..writeln('  <D:response>')
+      ..writeln('    <D:href>$davRootPath/</D:href>')
+      ..writeln('    <D:propstat>')
+      ..writeln('      <D:prop>')
+      ..writeln('        <D:resourcetype><D:collection/></D:resourcetype>')
+      ..writeln('        <D:displayname>共享范围</D:displayname>')
+      ..writeln('      </D:prop>')
+      ..writeln('      <D:status>HTTP/1.1 200 OK</D:status>')
+      ..writeln('    </D:propstat>')
+      ..writeln('  </D:response>');
+    final dirs = scope.folders;
+    for (var i = 0; i < dirs.length; i++) {
+      final children = await scope.list('s$i');
+      for (final e in children) {
+        if (e.isDirectory) continue;
+        final href = '$davRootPath/fs/${_davSlotHref(e.relativePath)}';
+        final modified = HttpDate.format(
+          DateTime.fromMillisecondsSinceEpoch(e.modifiedAtMs),
+        );
+        buf
+          ..writeln('  <D:response>')
+          ..writeln('    <D:href>$href</D:href>')
+          ..writeln('    <D:propstat>')
+          ..writeln('      <D:prop>')
+          ..writeln('        <D:resourcetype/>')
+          ..writeln(
+            '        <D:displayname>${_xmlEscape(e.name)}</D:displayname>',
+          )
+          ..writeln('        <D:getcontentlength>${e.sizeBytes}</D:getcontentlength>')
+          ..writeln(
+            '        <D:getlastmodified>${_xmlEscape(modified)}</D:getlastmodified>',
+          )
+          ..writeln('      </D:prop>')
+          ..writeln('      <D:status>HTTP/1.1 200 OK</D:status>')
+          ..writeln('    </D:propstat>')
+          ..writeln('  </D:response>');
+      }
+    }
+    buf.writeln('</D:multistatus>');
+    return Response(
+      207,
+      body: buf.toString(),
+      headers: {'content-type': 'application/xml; charset=utf-8'},
+    );
+  }
+}
+
+String _davSlotHref(String relativePath) {
+  return relativePath
+      .split('/')
+      .where((s) => s.isNotEmpty)
+      .map(Uri.encodeComponent)
+      .join('/');
 }
 
 /// GET|HEAD /dav/...
 class DavGetHandler {
-  DavGetHandler({required this.resolver});
+  DavGetHandler({required this.resolver, this.shareScope});
 
   final SharePathResolver resolver;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -113,10 +177,18 @@ class DavGetHandler {
             parsed.relative!.isEmpty) {
           return Response.notFound('not found');
         }
-        final file = await resolver.resolveFile(
-          rootId: parsed.rootId!,
-          relativePath: parsed.relative!,
-        );
+        final File? file;
+        if (shareScope?.isCustom == true) {
+          final scoped = shareScope!.resolveFile(parsed.relative!);
+          file = scoped != null && shareScope!.allows(scoped.path)
+              ? scoped
+              : null;
+        } else {
+          file = await resolver.resolveFile(
+            rootId: parsed.rootId!,
+            relativePath: parsed.relative!,
+          );
+        }
         if (file == null || !await file.exists()) {
           return Response.notFound('file not found');
         }
@@ -182,9 +254,10 @@ class DavPutHandler {
 
 /// DELETE /dav/rootId/name
 class DavDeleteHandler {
-  DavDeleteHandler({required this.resolver});
+  DavDeleteHandler({required this.resolver, this.shareScope});
 
   final SharePathResolver resolver;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -194,6 +267,11 @@ class DavDeleteHandler {
             parsed.relative == null ||
             parsed.relative!.isEmpty) {
           return Response.badRequest(body: 'path required');
+        }
+        if (shareScope?.isCustom == true) {
+          final deleted = await shareScope!.deleteRelative(parsed.relative!);
+          if (!deleted) return Response.notFound('not found');
+          return Response(204);
         }
         final file = await resolver.resolveFile(
           rootId: parsed.rootId!,

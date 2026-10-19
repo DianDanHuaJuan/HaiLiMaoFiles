@@ -64,6 +64,7 @@ import '../../features/backup/data/backup_migrations.dart';
 import '../../features/devices/application/category_download_engine.dart';
 import '../../features/devices/data/category_download_store.dart';
 import '../../features/backup/data/backup_remote_client.dart';
+import '../../features/nas/data/nas_share_scope.dart';
 import '../../features/nas/data/share_path_resolver.dart';
 import '../../features/nas/presentation/cubits/nas_control_cubit.dart';
 import 'modules/nas_host_routes.dart';
@@ -118,6 +119,7 @@ class ServiceLocator {
   NasServiceSwitch? _nasServiceSwitch;
   NasControlCubit? _nasControlCubit;
   SharePathResolver? _sharePathResolver;
+  NasShareScope? _nasShareScope;
   ThumbnailService? _thumbnailService;
   DashboardPayloadBuilder? _dashboardBuilder;
   BackupReceiveService? _backupReceive;
@@ -650,6 +652,7 @@ class ServiceLocator {
       dashboardBuilder: dashboardPayloadBuilder(),
       deviceIdentity: deviceIdentityService,
       storageRootStore: storageRootStore(),
+      shareScope: nasShareScope(),
       isNasEnabled: () => isNasServiceEnabled,
     );
     _nasStackMounted = true;
@@ -657,6 +660,9 @@ class ServiceLocator {
 
   SharePathResolver sharePathResolver() =>
       _sharePathResolver ??= SharePathResolver(rootStore: storageRootStore());
+
+  NasShareScope nasShareScope() =>
+      _nasShareScope ??= NasShareScope(keyValueStore: keyValueStore);
 
   ThumbnailService thumbnailService() =>
       _thumbnailService ??= ThumbnailService();
