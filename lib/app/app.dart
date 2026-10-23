@@ -96,7 +96,7 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: '铥棒文件',
+      title: '铥棒文件Beta',
       theme: buildAppTheme(),
       routerConfig: DiuBangApp.router,
       debugShowCheckedModeBanner: false,

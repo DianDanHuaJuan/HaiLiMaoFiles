@@ -31,7 +31,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
-        android:label="铥棒文件"
+        android:label="铥棒文件Beta"
         android:name=".WenJianApplication"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
