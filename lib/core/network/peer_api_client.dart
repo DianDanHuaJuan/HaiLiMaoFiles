@@ -58,15 +58,9 @@ class PeerApiClient {
   Future<String> _requireSelfFingerprint() async {
     var fp = (await _resolveSelfFingerprint()).trim();
     if (fp.isEmpty || fp == 'unavailable') {
-      AppLogger.log(
-        'selfFp.empty.retry',
-        scope: 'dial',
-        details: {'first': fp},
-      );
       fp = (await _resolveSelfFingerprint()).trim();
     }
     if (fp.isEmpty || fp == 'unavailable') {
-      AppLogger.log('selfFp.empty.giveUp', scope: 'dial');
       throw const AppException(
         code: 'identity_not_ready',
         message: '本机身份未就绪，请稍后重试',
@@ -270,33 +264,9 @@ class PeerApiClient {
     final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
-    if (peer == null) {
-      AppLogger.log(
-        'downloadToFile.null',
-        scope: 'multidl',
-        details: {
-          'why': 'peer_not_in_table',
-          'fp': fingerprint.length >= 8 ? fingerprint.substring(0, 8) : fingerprint,
-          'path': path,
-          'query': '$query',
-        },
-      );
-      return null;
-    }
+    if (peer == null) return null;
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null) {
-      AppLogger.log(
-        'downloadToFile.null',
-        scope: 'multidl',
-        details: {
-          'why': 'bad_lastSeenAddress',
-          'fp': fingerprint.substring(0, 8),
-          'lastSeen': peer.lastSeenAddress,
-          'path': path,
-        },
-      );
-      return null;
-    }
+    if (parsed == null) return null;
 
     final dio = _dioFor(peer);
     dio.options.receiveTimeout = const Duration(minutes: 30);
@@ -307,18 +277,6 @@ class PeerApiClient {
       headers['range'] = 'bytes=$rangeStart-';
     }
     final uri = parsed.toHttpsUri(path);
-    AppLogger.log(
-      'downloadToFile.begin',
-      scope: 'multidl',
-      details: {
-        'fp': fingerprint.substring(0, 8),
-        'selfFp': selfFp.substring(0, 8),
-        'uri': uri.toString(),
-        'query': '$query',
-        'rangeStart': rangeStart,
-        'dest': destFile.path,
-      },
-    );
     try {
       final response = await dio.get<ResponseBody>(
         uri.toString(),
@@ -331,19 +289,7 @@ class PeerApiClient {
         ),
       );
       final body = response.data;
-      if (body == null) {
-        AppLogger.log(
-          'downloadToFile.null',
-          scope: 'multidl',
-          details: {
-            'why': 'response_body_null',
-            'status': response.statusCode,
-            'uri': uri.toString(),
-            'query': '$query',
-          },
-        );
-        return null;
-      }
+      if (body == null) return null;
 
       final sink = destFile.openWrite(
         mode: rangeStart > 0 ? FileMode.append : FileMode.write,
@@ -358,29 +304,9 @@ class PeerApiClient {
         }
         await sink.flush();
         await sink.close();
-        AppLogger.log(
-          'downloadToFile.ok',
-          scope: 'multidl',
-          details: {
-            'status': response.statusCode,
-            'written': written,
-            'uri': uri.toString(),
-            'dest': destFile.path,
-          },
-        );
         return written;
       } catch (e) {
         await sink.close();
-        AppLogger.log(
-          'downloadToFile.streamError',
-          scope: 'multidl',
-          error: e,
-          details: {
-            'writtenSoFar': written,
-            'uri': uri.toString(),
-            'dest': destFile.path,
-          },
-        );
         rethrow;
       }
     } on AppException {
@@ -395,34 +321,8 @@ class PeerApiClient {
           'rangeStart': rangeStart,
         },
       );
-      AppLogger.log(
-        'downloadToFile.null',
-        scope: 'multidl',
-        details: {
-          'why': 'dio_exception',
-          'classify': _classifyDialFailure(error),
-          'dioType': error.type.name,
-          'status': error.response?.statusCode,
-          'statusMessage': error.response?.statusMessage,
-          'message': error.message,
-          'error': '${error.error}',
-          'uri': uri.toString(),
-          'query': '$query',
-          'rangeStart': rangeStart,
-        },
-      );
       return null;
-    } catch (e) {
-      AppLogger.log(
-        'downloadToFile.null',
-        scope: 'multidl',
-        error: e,
-        details: {
-          'why': 'other_exception',
-          'uri': uri.toString(),
-          'query': '$query',
-        },
-      );
+    } catch (_) {
       return null;
     }
   }

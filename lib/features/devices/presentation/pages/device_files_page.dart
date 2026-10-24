@@ -9,7 +9,6 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
-import '../../../../core/common/app_logger.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../../../home/presentation/grid_selection_chrome.dart';
 import '../cubits/device_files_cubit.dart';
@@ -1454,35 +1453,13 @@ class _ExitGridSelectionOffFilesState extends State<_ExitGridSelectionOffFiles> 
     if (cubit == null) return;
     final state = cubit.state;
     if (!state.selectionMode || state.isExternalSurface) {
-      AppLogger.log(
-        'filesPage.chrome.clearGate',
-        scope: 'multidl',
-        details: {
-          'selectionMode': state.selectionMode,
-          'external': state.isExternalSurface,
-          'busy': state.busy,
-          'selected': state.selected.length,
-        },
-      );
       gridSelectionChrome.clear();
       return;
     }
-    AppLogger.log(
-      'filesPage.chrome.publishGate',
-      scope: 'multidl',
-      details: {
-        'selected': state.selected.length,
-        'busy': state.busy,
-        'canDownload': cubit.canDownload,
-      },
-    );
     gridSelectionChrome.publish(
       count: state.selected.length,
       canDownload: cubit.canDownload,
-      onDownload: () {
-        AppLogger.log('filesPage.tapDownload', scope: 'multidl');
-        unawaited(cubit.downloadSelected());
-      },
+      onDownload: () => unawaited(cubit.downloadSelected()),
       onDelete: () async {
         await cubit.deleteSelected();
       },

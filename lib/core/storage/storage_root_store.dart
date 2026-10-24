@@ -237,37 +237,8 @@ Future<void> _ensureAndroidManageExternalStorage() async {
   if (!Platform.isAndroid) return;
   final manage = permission_handler.Permission.manageExternalStorage;
   final status = await manage.status;
-  AppLogger.log(
-    'storage.permission.check',
-    scope: 'multidl',
-    details: {
-      'manageExternal': status.name,
-      'isGranted': status.isGranted,
-    },
-  );
   if (status.isGranted) return;
-  AppLogger.log(
-    'storage.permission.request.begin',
-    scope: 'multidl',
-    details: {
-      'note': '并发下载若同时走到这里会触发 PermissionManager already running',
-    },
-  );
-  try {
-    final after = await manage.request();
-    AppLogger.log(
-      'storage.permission.request.end',
-      scope: 'multidl',
-      details: {'after': after.name, 'isGranted': after.isGranted},
-    );
-  } catch (e) {
-    AppLogger.log(
-      'storage.permission.request.fail',
-      scope: 'multidl',
-      error: e,
-    );
-    rethrow;
-  }
+  await manage.request();
 }
 
 Future<Directory?> _tryPublicDownloadDir() async {

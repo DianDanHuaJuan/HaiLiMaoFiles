@@ -1,6 +1,5 @@
 import 'package:sqflite/sqflite.dart';
 
-import '../common/app_logger.dart';
 import '../database/migration_registry.dart';
 import 'transfer_task.dart';
 
@@ -153,32 +152,9 @@ class TransferTaskStore {
         state == TransferTaskState.failed ||
         state == TransferTaskState.cancelled ||
         state == TransferTaskState.expired;
-    // 禁止终态被进度回写改回 transferring（底栏卡死根因之一）。
+    // 禁止终态被进度回写改回 transferring。
     if (prev != null && prev.isTerminal && !nextTerminal) {
-      AppLogger.log(
-        'state.ignore_regress',
-        scope: 'multidl',
-        details: {
-          'taskId': id,
-          'from': prev.state.name,
-          'to': state.name,
-          'fileName': prev.fileName,
-        },
-      );
       return;
-    }
-    if (prev != null && prev.state != state) {
-      AppLogger.log(
-        'state.transition',
-        scope: 'multidl',
-        details: {
-          'taskId': id,
-          'from': prev.state.name,
-          'to': state.name,
-          'bytes': bytesTransferred ?? prev.bytesTransferred,
-          'fileName': prev.fileName,
-        },
-      );
     }
 
     final now = DateTime.now().millisecondsSinceEpoch;

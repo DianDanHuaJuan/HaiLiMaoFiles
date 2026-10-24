@@ -47,10 +47,13 @@ class NasTransferService {
   var _coldStartDone = false;
   Future<void>? _coldStartFuture;
 
-  /// 当前这一波下载（从空队列入队开始）的成败统计，供底栏解释「下载完成」文案。
+  /// 当前这一波下载成败 / 计划数（底栏批次文案与进度）。
   var _batchDlOk = 0;
   var _batchDlFail = 0;
-  final List<String> _batchFailReasons = [];
+  var _batchDlPlanned = 0;
+  var _batchUlOk = 0;
+  var _batchUlFail = 0;
+  var _batchUlPlanned = 0;
 
   /// 本进程正在排队或执行的任务 id（底栏唯一数据源）。
   List<String> get liveTaskIds => [..._runningIds, ..._pendingIds];
@@ -60,70 +63,32 @@ class NasTransferService {
   Map<String, Object?> batchDownloadStats() => {
         'ok': _batchDlOk,
         'fail': _batchDlFail,
-        'reasons': _batchFailReasons.take(6).join(' || '),
+        'planned': _batchDlPlanned,
       };
 
-  Map<String, Object?> get _queueSnap => {
-        'pending': _pendingIds.length,
-        'running': _runningIds.length,
-        'activeSlots': _active,
-        'listeners': _listeners.length,
-        'liveIds': liveTaskIds.take(6).join(','),
-        'batchOk': _batchDlOk,
-        'batchFail': _batchDlFail,
+  Map<String, Object?> batchUploadStats() => {
+        'ok': _batchUlOk,
+        'fail': _batchUlFail,
+        'planned': _batchUlPlanned,
       };
 
-  void _noteDlOk(String taskId) {
-    _batchDlOk++;
-    AppLogger.log(
-      'batch.dlOk',
-      scope: 'multidl',
-      details: {'taskId': taskId, ...batchDownloadStats()},
-    );
-  }
+  void _noteDlOk() => _batchDlOk++;
 
-  void _noteDlFail(String taskId, Object error) {
-    _batchDlFail++;
-    final reason = '$taskId: $error';
-    if (_batchFailReasons.length < 8) _batchFailReasons.add(reason);
-    AppLogger.log(
-      'batch.dlFail',
-      scope: 'multidl',
-      details: {
-        'taskId': taskId,
-        'error': '$error',
-        ...batchDownloadStats(),
-      },
-    );
-  }
+  void _noteDlFail() => _batchDlFail++;
+
+  void _noteUlOk() => _batchUlOk++;
+
+  void _noteUlFail() => _batchUlFail++;
 
   void addListener(void Function() listener) {
     if (!_listeners.contains(listener)) _listeners.add(listener);
-    AppLogger.log(
-      'listener.add',
-      scope: 'multidl',
-      details: {'count': _listeners.length},
-    );
   }
 
   void removeListener(void Function() listener) {
     _listeners.remove(listener);
-    AppLogger.log(
-      'listener.remove',
-      scope: 'multidl',
-      details: {'count': _listeners.length},
-    );
   }
 
-  void _notify({String reason = ''}) {
-    AppLogger.log(
-      'notify',
-      scope: 'multidl',
-      details: {
-        'reason': reason,
-        ..._queueSnap,
-      },
-    );
+  void _notify() {
     for (final cb in List<void Function()>.of(_listeners)) {
       cb();
     }
@@ -134,18 +99,10 @@ class NasTransferService {
     return _coldStartFuture ??= () async {
       if (_coldStartDone) return;
       _coldStartDone = true;
-      AppLogger.log('coldStart.begin', scope: 'multidl');
       try {
         final n = await (await _tasks).abandonInFlightNasTransfers();
-        AppLogger.log(
-          'coldStart.abandonNas',
-          scope: 'multidl',
-          details: {'count': n},
-        );
-        if (n > 0) _notify(reason: 'coldStart.abandon');
-      } catch (e) {
-        AppLogger.log('coldStart.abandonNas fail', scope: 'multidl', error: e);
-      }
+        if (n > 0) _notify();
+      } catch (_) {}
     }();
   }
 
@@ -153,19 +110,10 @@ class NasTransferService {
   Future<List<TransferTask>> snapshotLiveTasks() async {
     await ensureColdStartCleanup();
     final store = await _tasks;
-    final ids = liveTaskIds;
     final out = <TransferTask>[];
-    final skipped = <String>[];
-    for (final id in ids) {
+    for (final id in liveTaskIds) {
       final task = await store.findById(id);
-      if (task == null) {
-        skipped.add('$id:missing');
-        continue;
-      }
-      if (task.isTerminal) {
-        skipped.add('$id:${task.state.name}');
-        continue;
-      }
+      if (task == null || task.isTerminal) continue;
       final bytes = _liveBytes[id];
       out.add(
         bytes == null || bytes == task.bytesTransferred
@@ -173,17 +121,6 @@ class NasTransferService {
             : task.copyWith(bytesTransferred: bytes),
       );
     }
-    AppLogger.log(
-      'snapshotLive',
-      scope: 'multidl',
-      details: {
-        'idCount': ids.length,
-        'visible': out.length,
-        'skipped': skipped.take(8).join('|'),
-        'visibleNames': out.take(6).map((t) => '${t.fileName}:${t.state.name}').join(','),
-        ..._queueSnap,
-      },
-    );
     return out;
   }
 
@@ -235,19 +172,7 @@ class NasTransferService {
       remotePath: encodeRemotePath(rootId: rootId, relativePath: relativePath),
     );
     await (await _tasks).upsert(task);
-    AppLogger.log(
-      'enqueue.download',
-      scope: 'multidl',
-      details: {
-        'taskId': id,
-        'fileName': fileName,
-        'size': sizeBytes,
-        'rootId': rootId,
-        'path': relativePath,
-        ..._queueSnap,
-      },
-    );
-    _schedule(id);
+    _schedule(id, download: true);
     return id;
   }
 
@@ -281,35 +206,27 @@ class NasTransferService {
             }),
     );
     await (await _tasks).upsert(task);
-    AppLogger.log(
-      'enqueue.upload',
-      scope: 'multidl',
-      details: {
-        'taskId': id,
-        'fileName': fileName,
-        'size': sizeBytes,
-        ..._queueSnap,
-      },
-    );
-    _schedule(id);
+    _schedule(id, download: false);
     return id;
   }
 
-  void _schedule(String id) {
+  void _schedule(String id, {required bool download}) {
     final startingBatch = _pendingIds.isEmpty && _runningIds.isEmpty;
     if (startingBatch) {
       _batchDlOk = 0;
       _batchDlFail = 0;
-      _batchFailReasons.clear();
-      AppLogger.log('batch.reset', scope: 'multidl', details: {'firstTaskId': id});
+      _batchDlPlanned = 0;
+      _batchUlOk = 0;
+      _batchUlFail = 0;
+      _batchUlPlanned = 0;
+    }
+    if (download) {
+      _batchDlPlanned++;
+    } else {
+      _batchUlPlanned++;
     }
     _pendingIds.add(id);
-    AppLogger.log(
-      'queue.schedule',
-      scope: 'multidl',
-      details: {'taskId': id, 'startingBatch': startingBatch, ..._queueSnap},
-    );
-    _notify(reason: 'schedule:$id');
+    _notify();
     _pump();
   }
 
@@ -318,12 +235,7 @@ class NasTransferService {
       final id = _pendingIds.removeAt(0);
       _runningIds.add(id);
       _active++;
-      AppLogger.log(
-        'queue.pump.start',
-        scope: 'multidl',
-        details: {'taskId': id, ..._queueSnap},
-      );
-      _notify(reason: 'pump.start:$id');
+      _notify();
       unawaited(() async {
         try {
           await _run(id);
@@ -331,12 +243,7 @@ class NasTransferService {
           _runningIds.remove(id);
           _liveBytes.remove(id);
           _active--;
-          AppLogger.log(
-            'queue.pump.end',
-            scope: 'multidl',
-            details: {'taskId': id, ..._queueSnap},
-          );
-          _notify(reason: 'pump.end:$id');
+          _notify();
           _pump();
         }
       }());
@@ -345,19 +252,7 @@ class NasTransferService {
 
   Future<void> _run(String id) async {
     final task = await (await _tasks).findById(id);
-    if (task == null || task.isTerminal) {
-      AppLogger.log(
-        'run.skip',
-        scope: 'multidl',
-        details: {
-          'taskId': id,
-          'missing': task == null,
-          'state': task?.state.name,
-          'error': task?.errorMessage,
-        },
-      );
-      return;
-    }
+    if (task == null || task.isTerminal) return;
     if (task.type == TransferTaskType.nasDownload) {
       await _runDownload(task);
     } else if (task.type == TransferTaskType.nasUpload) {
@@ -368,56 +263,24 @@ class NasTransferService {
   Future<void> _runDownload(TransferTask task) async {
     final store = await _tasks;
     final latest = await store.findById(task.id);
-    if (latest == null || latest.isTerminal) {
-      AppLogger.log(
-        'download.skip',
-        scope: 'multidl',
-        details: {
-          'taskId': task.id,
-          'missing': latest == null,
-          'state': latest?.state.name,
-          'error': latest?.errorMessage,
-        },
-      );
-      return;
-    }
+    if (latest == null || latest.isTerminal) return;
     final remote = decodeRemotePath(task.remotePath);
     if (remote == null) {
-      AppLogger.log(
-        'download.badRemote',
-        scope: 'multidl',
-        details: {'taskId': task.id, 'raw': task.remotePath},
-      );
       await store.updateState(
         task.id,
         TransferTaskState.failed,
         errorMessage: '无效远程路径',
       );
-      _notify(reason: 'download.badRemote');
+      _noteDlFail();
+      _notify();
       return;
     }
 
-    AppLogger.log(
-      'download.start',
-      scope: 'multidl',
-      details: {
-        'taskId': task.id,
-        'fileName': task.fileName,
-        'size': task.sizeBytes,
-        'rootId': remote.rootId,
-        'path': remote.path,
-      },
-    );
     await store.updateState(task.id, TransferTaskState.transferring);
-    _notify(reason: 'download.transferring');
+    _notify();
     await TransferKeepAlive.start(title: '正在下载', text: task.fileName);
 
     try {
-      AppLogger.log(
-        'download.openSink',
-        scope: 'multidl',
-        details: {'taskId': task.id, 'fileName': task.fileName},
-      );
       final opened = await _writer.openWriteSink(
         preferredFileName: task.fileName,
         expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
@@ -425,15 +288,6 @@ class NasTransferService {
       );
       await opened.sink.close();
       final dest = File(opened.result.absolutePath);
-      AppLogger.log(
-        'download.destReady',
-        scope: 'multidl',
-        details: {
-          'taskId': task.id,
-          'localPath': dest.path,
-          'exists': await dest.exists(),
-        },
-      );
       await store.updateState(
         task.id,
         TransferTaskState.transferring,
@@ -441,10 +295,9 @@ class NasTransferService {
         bytesTransferred: 0,
       );
       _liveBytes[task.id] = 0;
-      _notify(reason: 'download.destReady');
+      _notify();
 
       var lastReported = 0;
-      var progressLogs = 0;
       final downloaded = await _api.downloadToFile(
         task.peerFingerprint,
         NasApiPaths.filesContent,
@@ -457,20 +310,7 @@ class NasTransferService {
           if (n - lastReported < 256 * 1024) return;
           lastReported = n;
           _liveBytes[task.id] = n;
-          progressLogs++;
-          if (progressLogs <= 2 || progressLogs % 8 == 0) {
-            AppLogger.log(
-              'download.progress',
-              scope: 'multidl',
-              details: {
-                'taskId': task.id,
-                'bytes': n,
-                'size': task.sizeBytes,
-                '#': progressLogs,
-              },
-            );
-          }
-          _notify(reason: 'download.progress');
+          _notify();
           unawaited(
             store.updateState(
               task.id,
@@ -482,20 +322,8 @@ class NasTransferService {
         },
       );
       if (downloaded == null) {
-        AppLogger.log(
-          'download.nullFromApi',
-          scope: 'multidl',
-          details: {
-            'taskId': task.id,
-            'fileName': task.fileName,
-            'localPath': dest.path,
-            'fileLenAfter': await dest.length(),
-            'note': 'downloadToFile 返回 null，详见同 scope 的 downloadToFile.null',
-          },
-        );
         throw const AppException(code: 'download', message: '下载失败');
       }
-      final fileLen = await dest.length();
       await _scanner.scanPath(dest.path);
       _liveBytes[task.id] = downloaded;
       await store.updateState(
@@ -504,38 +332,17 @@ class NasTransferService {
         bytesTransferred: downloaded,
         localPath: dest.path,
       );
-      _noteDlOk(task.id);
-      AppLogger.log(
-        'download.done',
-        scope: 'multidl',
-        details: {
-          'taskId': task.id,
-          'fileName': task.fileName,
-          'bytes': downloaded,
-          'fileLen': fileLen,
-          'localPath': dest.path,
-        },
-      );
-      _notify(reason: 'download.done');
+      _noteDlOk();
+      _notify();
     } catch (e) {
-      _noteDlFail(task.id, e);
-      AppLogger.log(
-        'download.fail',
-        scope: 'multidl',
-        error: e,
-        details: {
-          'taskId': task.id,
-          'fileName': task.fileName,
-          'errorType': e.runtimeType.toString(),
-        },
-      );
       AppLogger.log('nas download failed: $e', scope: 'nas');
+      _noteDlFail();
       await store.updateState(
         task.id,
         TransferTaskState.failed,
         errorMessage: '$e',
       );
-      _notify(reason: 'download.fail');
+      _notify();
     } finally {
       await TransferKeepAlive.stop();
     }
@@ -562,7 +369,8 @@ class NasTransferService {
         TransferTaskState.failed,
         errorMessage: '缺少本地路径',
       );
-      _notify(reason: 'upload.noPath');
+      _noteUlFail();
+      _notify();
       return;
     }
     final file = File(local);
@@ -572,13 +380,14 @@ class NasTransferService {
         TransferTaskState.failed,
         errorMessage: '本地文件不存在',
       );
-      _notify(reason: 'upload.missingFile');
+      _noteUlFail();
+      _notify();
       return;
     }
 
     await store.updateState(task.id, TransferTaskState.transferring);
     _liveBytes[task.id] = 0;
-    _notify(reason: 'upload.transferring');
+    _notify();
     await TransferKeepAlive.start(title: '正在上传', text: task.fileName);
 
     try {
@@ -608,20 +417,17 @@ class NasTransferService {
         TransferTaskState.done,
         bytesTransferred: bytes.length,
       );
-      AppLogger.log(
-        'upload.done',
-        scope: 'multidl',
-        details: {'taskId': task.id, 'bytes': bytes.length},
-      );
-      _notify(reason: 'upload.done');
+      _noteUlOk();
+      _notify();
     } catch (e) {
       AppLogger.log('nas upload failed: $e', scope: 'nas');
+      _noteUlFail();
       await store.updateState(
         task.id,
         TransferTaskState.failed,
         errorMessage: '$e',
       );
-      _notify(reason: 'upload.fail');
+      _notify();
     } finally {
       await TransferKeepAlive.stop();
     }

@@ -181,6 +181,10 @@ class _DragSelectScope extends InheritedWidget {
 
 class _DragSelectLayerState extends State<DragSelectLayer> {
   static const _slop = 12.0;
+  /// 贴边自动滚：慢爬，避免拖选时格子抢手指。
+  static const _autoScrollVelocity = 8.0;
+  static const _bottomEdgeFraction = 0.38;
+  static const _topEdgeFraction = 0.18;
 
   final _range = RangeDragSelection();
   EdgeDraggingAutoScroller? _auto;
@@ -244,8 +248,8 @@ class _DragSelectLayerState extends State<DragSelectLayer> {
     if (!_moved && start != null && (global - start).distance >= _slop) {
       _moved = true;
     }
+    // 未真正开始刷选前不贴边滚动，避免格子先动。
     if (!_committed && !(widget.commitOnLongPress || _moved)) {
-      _followEdge(global);
       return;
     }
     _commitAt(global);
@@ -286,10 +290,14 @@ class _DragSelectLayerState extends State<DragSelectLayer> {
     if (ctx == null) return;
     final scrollable = Scrollable.maybeOf(ctx);
     if (scrollable == null) return;
-    _auto = EdgeDraggingAutoScroller(scrollable, velocityScalar: 50);
+    _auto = EdgeDraggingAutoScroller(
+      scrollable,
+      velocityScalar: _autoScrollVelocity,
+    );
   }
 
   void _followEdge(Offset global) {
+    if (!_committed) return;
     _ensureAuto();
     final auto = _auto;
     if (auto == null || !widget.controller.hasClients) return;
@@ -297,8 +305,25 @@ class _DragSelectLayerState extends State<DragSelectLayer> {
     final box = ctx?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
     final local = box.globalToLocal(global);
+    final h = box.size.height;
+    if (h <= 0) return;
+
+    final nearBottom = local.dy >= h * (1 - _bottomEdgeFraction);
+    final nearTop = local.dy <= h * _topEdgeFraction;
+    if (!nearBottom && !nearTop) {
+      auto.stopAutoScroll();
+      return;
+    }
+
+    // 下沿更宽、探测区更大，方便缓缓露出下方未选；上沿更钝，减少内容下移盖住手指。
+    final probeH = nearBottom ? 80.0 : 28.0;
+    final biasY = nearBottom ? 20.0 : -6.0;
     auto.startAutoScrollIfNecessary(
-      Rect.fromCenter(center: local, width: 24, height: 24),
+      Rect.fromCenter(
+        center: Offset(local.dx, local.dy + biasY),
+        width: 24,
+        height: probeH,
+      ),
     );
   }
 
