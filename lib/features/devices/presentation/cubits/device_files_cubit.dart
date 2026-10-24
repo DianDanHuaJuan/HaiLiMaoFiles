@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../core/common/app_logger.dart';
 import '../../../../core/file_provider/file_entry.dart';
+import '../../../../core/storage/storage_root_store.dart';
 import '../../../../core/file_provider/file_provider.dart';
 import '../../../../core/file_provider/file_thumbnail_loader.dart';
 import '../../../../core/file_provider/local_file_provider.dart';
@@ -890,7 +892,9 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       for (final key in keys) {
         final parts = key.split('|');
         if (parts.length < 2) continue;
-        final ok = await _deleteKey(parts.first, parts.sublist(1).join('|'));
+        final rootId = parts.first;
+        final rel = parts.sublist(1).join('|');
+        final ok = await _deleteKey(rootId, rel);
         if (ok) n++;
       }
       emit(state.copyWith(busy: false, selectionMode: false, selected: {}));
@@ -921,10 +925,29 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     final map = {
       for (final e in state.entries) '${e.rootId}|${e.relativePath}': e,
     };
-    return [
-      for (final k in state.selected)
-        if (map[k] != null) map[k]!,
-    ];
+    final missing = <String>[];
+    final found = <FileEntry>[];
+    for (final k in state.selected) {
+      final hit = map[k];
+      if (hit == null) {
+        missing.add(k);
+      } else {
+        found.add(hit);
+      }
+    }
+    AppLogger.log(
+      'selectedEntries',
+      scope: 'multidl',
+      details: {
+        'selected': state.selected.length,
+        'entriesOnPage': state.entries.length,
+        'resolved': found.length,
+        'missing': missing.length,
+        'missingKeys': missing.take(6).join(','),
+        'names': found.take(8).map((e) => e.name).join(','),
+      },
+    );
+    return found;
   }
 
   bool get canUpload => !isSelf && peerId != null && peerId!.isNotEmpty;
@@ -934,35 +957,116 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   bool get canDelete => true;
 
   Future<bool> downloadEntry(FileEntry entry) async {
-    if (!canDownload || entry.isDirectory) return false;
+    if (!canDownload || entry.isDirectory) {
+      AppLogger.log(
+        'downloadEntry.skip',
+        scope: 'multidl',
+        details: {
+          'canDownload': canDownload,
+          'isDir': entry.isDirectory,
+          'name': entry.name,
+        },
+      );
+      return false;
+    }
     try {
-      await serviceLocator.nasTransferService().enqueueDownload(
+      final taskId = await serviceLocator.nasTransferService().enqueueDownload(
         peerFingerprint: peerId!,
         rootId: entry.rootId,
         relativePath: entry.relativePath,
         fileName: entry.name,
         sizeBytes: entry.sizeBytes,
       );
+      AppLogger.log(
+        'downloadEntry.ok',
+        scope: 'multidl',
+        details: {
+          'taskId': taskId,
+          'name': entry.name,
+          'rootId': entry.rootId,
+          'rel': entry.relativePath,
+          'size': entry.sizeBytes,
+        },
+      );
       return true;
     } catch (e) {
+      AppLogger.log(
+        'downloadEntry.fail',
+        scope: 'multidl',
+        error: e,
+        details: {'name': entry.name, 'rel': entry.relativePath},
+      );
       emit(state.copyWith(error: '$e'));
       return false;
     }
   }
 
   Future<int> downloadSelected() async {
-    if (!canDownload) return 0;
+    AppLogger.log(
+      'downloadSelected.begin',
+      scope: 'multidl',
+      details: {
+        'canDownload': canDownload,
+        'selectionMode': state.selectionMode,
+        'selectedCount': state.selected.length,
+        'peer': peerId,
+      },
+    );
+    if (!canDownload) {
+      AppLogger.log('downloadSelected.abort.canDownload', scope: 'multidl');
+      return 0;
+    }
     final entries = selectedEntries().where((e) => !e.isDirectory).toList();
-    if (entries.isEmpty) return 0;
+    AppLogger.log(
+      'downloadSelected.resolvedFiles',
+      scope: 'multidl',
+      details: {
+        'fileCount': entries.length,
+        'names': entries.take(12).map((e) => e.name).join(','),
+      },
+    );
+    if (entries.isEmpty) {
+      AppLogger.log('downloadSelected.abort.empty', scope: 'multidl');
+      return 0;
+    }
     emit(state.copyWith(busy: true, clearError: true));
     var n = 0;
     try {
-      for (final entry in entries) {
-        if (await downloadEntry(entry)) n++;
+      // 开下前只申请一次公共目录权限，避免并发任务各自 request 撞车。
+      await ensureShareStorageReady();
+      AppLogger.log('downloadSelected.storageReady', scope: 'multidl');
+      for (var i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        final ok = await downloadEntry(entry);
+        AppLogger.log(
+          'downloadSelected.item',
+          scope: 'multidl',
+          details: {
+            'i': i,
+            'ok': ok,
+            'name': entry.name,
+          },
+        );
+        if (ok) n++;
       }
+      AppLogger.log(
+        'downloadSelected.done.clearSelection',
+        scope: 'multidl',
+        details: {
+          'okCount': n,
+          'asked': entries.length,
+          'willExitSelection': true,
+        },
+      );
       emit(state.copyWith(busy: false, selectionMode: false, selected: {}));
       return n;
     } catch (e) {
+      AppLogger.log(
+        'downloadSelected.throw',
+        scope: 'multidl',
+        error: e,
+        details: {'okCount': n, 'asked': entries.length},
+      );
       emit(state.copyWith(busy: false, error: '$e'));
       return n;
     }

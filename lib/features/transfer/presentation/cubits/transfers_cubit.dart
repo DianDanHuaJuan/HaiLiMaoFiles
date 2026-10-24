@@ -33,6 +33,7 @@ class TransfersCubit extends Cubit<TransfersState> {
   TransfersCubit() : super(const TransfersState());
 
   Timer? _poll;
+  void Function()? _xferListener;
 
   Future<void> start() async {
     await refresh();
@@ -40,9 +41,9 @@ class TransfersCubit extends Cubit<TransfersState> {
     _poll = Timer.periodic(const Duration(seconds: 1), (_) {
       unawaited(refresh(silent: true));
     });
-    serviceLocator.nasTransferService().setOnChanged(() {
-      unawaited(refresh(silent: true));
-    });
+    final xfer = serviceLocator.nasTransferService();
+    _xferListener ??= () => unawaited(refresh(silent: true));
+    xfer.addListener(_xferListener!);
   }
 
   Future<void> refresh({bool silent = false}) async {
@@ -61,7 +62,8 @@ class TransfersCubit extends Cubit<TransfersState> {
     for (final t in state.tasks) {
       if (t.state == TransferTaskState.done ||
           t.state == TransferTaskState.cancelled ||
-          t.state == TransferTaskState.expired) {
+          t.state == TransferTaskState.expired ||
+          t.state == TransferTaskState.failed) {
         await store.delete(t.id);
       }
     }
@@ -71,7 +73,10 @@ class TransfersCubit extends Cubit<TransfersState> {
   @override
   Future<void> close() {
     _poll?.cancel();
-    serviceLocator.nasTransferService().setOnChanged(null);
+    final listener = _xferListener;
+    if (listener != null) {
+      serviceLocator.nasTransferService().removeListener(listener);
+    }
     return super.close();
   }
 }

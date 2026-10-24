@@ -3,7 +3,7 @@
 /// 正式接收/下载落点：`{根}/图片|视频|文档|其他/`（见 [ShareReceivePaths]）。
 /// 目录名 [folderName] 仅 ASCII：避免部分机型/MediaStore/跨端路径编码问题。
 abstract final class StorageConstants {
-  /// 共享根文件夹名（公共 Download 下与应用文档目录下同名）。
+  /// 共享根文件夹名（默认仅落在公共 Download 下）。
   static const folderName = 'diubangfiles';
 
   /// 历史 inbox 子目录名（新写入已废弃，仅兼容旧路径浏览）。

@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../app/di/service_locator.dart';
+import '../../../../core/common/app_logger.dart';
 import '../../../../core/task/transfer_task.dart';
+import '../../../../core/transfer/nas_transfer_service.dart';
 
-/// 贴在底栏上方的传输提示。左右留空并浮起；折叠后保持细条，直到手动展开。
+/// 贴在底栏上方的传输提示。只认本进程 [NasTransferService] live 任务，事件驱动刷新。
 class TransferProgressBar extends StatefulWidget {
   const TransferProgressBar({super.key});
 
@@ -14,7 +16,6 @@ class TransferProgressBar extends StatefulWidget {
 }
 
 class _TransferProgressBarState extends State<TransferProgressBar> {
-  Timer? _poll;
   Timer? _doneTimer;
   TransferTask? _current;
   int _waiting = 0;
@@ -22,30 +23,50 @@ class _TransferProgressBarState extends State<TransferProgressBar> {
   var _sawDownload = false;
   var _sawUpload = false;
   String? _doneText;
+  NasTransferService? _xfer;
+  var _refreshSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    _poll = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      unawaited(_refresh());
-    });
-    unawaited(_refresh());
+    AppLogger.log('bar.initState.mount', scope: 'multidl');
+    _xfer = serviceLocator.nasTransferService()..addListener(_onXferChanged);
+    unawaited(_bootstrap());
   }
+
+  Future<void> _bootstrap() async {
+    AppLogger.log('bar.bootstrap.begin', scope: 'multidl');
+    await _xfer?.ensureColdStartCleanup();
+    await _refresh(source: 'bootstrap');
+    AppLogger.log('bar.bootstrap.end', scope: 'multidl');
+  }
+
+  void _onXferChanged() => unawaited(_refresh(source: 'notify'));
 
   @override
   void dispose() {
-    _poll?.cancel();
+    AppLogger.log(
+      'bar.dispose',
+      scope: 'multidl',
+      details: {
+        'sawDownload': _sawDownload,
+        'sawUpload': _sawUpload,
+        'hasCurrent': _current != null,
+        'doneText': _doneText,
+      },
+    );
     _doneTimer?.cancel();
+    _xfer?.removeListener(_onXferChanged);
     super.dispose();
   }
 
-  Future<void> _refresh() async {
-    final store = await serviceLocator.transferTaskStore();
-    final tasks = await store.listRecent();
-    final active = [
-      for (final task in tasks)
-        if (!task.isTerminal && _isFileTransfer(task)) task,
-    ];
+  Future<void> _refresh({required String source}) async {
+    final seq = ++_refreshSeq;
+    final xfer = _xfer;
+    if (xfer == null) return;
+    final beforeSawDl = _sawDownload;
+    final beforeSawUl = _sawUpload;
+    final active = await xfer.snapshotLiveTasks();
     final downloads = active.where(_isDownload).toList();
     final uploads = active.where((task) => !_isDownload(task)).toList();
     if (downloads.isNotEmpty) _sawDownload = true;
@@ -53,7 +74,18 @@ class _TransferProgressBarState extends State<TransferProgressBar> {
 
     final finished = <String>[];
     if (_sawDownload && downloads.isEmpty) {
-      finished.add('下载完成');
+      final stats = xfer.batchDownloadStats();
+      final ok = stats['ok'] as int? ?? 0;
+      final fail = stats['fail'] as int? ?? 0;
+      if (ok > 0 && fail == 0) {
+        finished.add('下载完成');
+      } else if (ok > 0 && fail > 0) {
+        finished.add('下载结束：成功 $ok · 失败 $fail');
+      } else if (fail > 0) {
+        finished.add('下载失败（$fail）');
+      } else {
+        finished.add('下载结束');
+      }
       _sawDownload = false;
     }
     if (_sawUpload && uploads.isEmpty) {
@@ -69,9 +101,50 @@ class _TransferProgressBarState extends State<TransferProgressBar> {
       }
     }
     current ??= active.isEmpty ? null : active.first;
-    if (!mounted) return;
+
+    AppLogger.log(
+      'bar.refresh',
+      scope: 'multidl',
+      details: {
+        'seq': seq,
+        'source': source,
+        'mounted': mounted,
+        'active': active.length,
+        'downloads': downloads.length,
+        'uploads': uploads.length,
+        'beforeSawDl': beforeSawDl,
+        'afterSawDl': _sawDownload,
+        'beforeSawUl': beforeSawUl,
+        'finished': finished.join('|'),
+        'current': current == null
+            ? null
+            : '${current.fileName}:${current.state.name}:${current.bytesTransferred}/${current.sizeBytes}',
+        'stale': seq != _refreshSeq,
+      },
+    );
+
+    if (!mounted) {
+      AppLogger.log(
+        'bar.refresh.skipUnmounted',
+        scope: 'multidl',
+        details: {'seq': seq, 'finished': finished.join('|')},
+      );
+      return;
+    }
 
     if (finished.isNotEmpty) {
+      final stats = xfer.batchDownloadStats();
+      AppLogger.log(
+        'bar.SHOW_DONE_TOAST',
+        scope: 'multidl',
+        details: {
+          'seq': seq,
+          'text': finished.join(' · '),
+          'batchOk': stats['ok'],
+          'batchFail': stats['fail'],
+          'batchReasons': stats['reasons'],
+        },
+      );
       _doneTimer?.cancel();
       _doneTimer = Timer(const Duration(seconds: 2), () {
         if (!mounted) return;
@@ -86,12 +159,6 @@ class _TransferProgressBarState extends State<TransferProgressBar> {
       _waiting = current == null ? 0 : active.length - 1;
     });
   }
-
-  bool _isFileTransfer(TransferTask task) =>
-      task.type == TransferTaskType.nasDownload ||
-      task.type == TransferTaskType.nasUpload ||
-      task.type == TransferTaskType.p2pDownload ||
-      task.type == TransferTaskType.p2pOffer;
 
   bool _isDownload(TransferTask task) =>
       task.type == TransferTaskType.nasDownload ||

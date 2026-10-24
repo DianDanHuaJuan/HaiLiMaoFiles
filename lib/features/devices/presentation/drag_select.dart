@@ -257,7 +257,8 @@ class _DragSelectLayerState extends State<DragSelectLayer> {
     if (index == null || !_range.active) return;
     _committed = true;
     _listen();
-    widget.onSelection(_range.apply(index, widget.keys));
+    final next = _range.apply(index, widget.keys);
+    widget.onSelection(next);
   }
 
   void _end({required bool stationaryCallback}) {

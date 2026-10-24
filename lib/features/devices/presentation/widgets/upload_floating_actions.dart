@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/task/transfer_task.dart';
+import '../../../../core/transfer/nas_transfer_service.dart';
 
 /// 对端文件页的上传悬浮球：可拖动，点开后横向展开相册/文件；上传中换成进度条。
 class UploadFloatingActions extends StatefulWidget {
@@ -32,20 +33,20 @@ class _UploadFloatingActionsState extends State<UploadFloatingActions> {
 
   Offset? _uploadOffset;
   bool _menuExpanded = false;
-  Timer? _poll;
   String? _uploadFileName;
   double _uploadProgress = 0;
+  late final NasTransferService _xfer;
 
   bool get _isUploading => _uploadFileName != null;
 
   @override
   void initState() {
     super.initState();
-    _poll = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      unawaited(_refreshUpload());
-    });
+    _xfer = serviceLocator.nasTransferService()..addListener(_onXferChanged);
     unawaited(_refreshUpload());
   }
+
+  void _onXferChanged() => unawaited(_refreshUpload());
 
   @override
   void didUpdateWidget(UploadFloatingActions oldWidget) {
@@ -57,26 +58,22 @@ class _UploadFloatingActionsState extends State<UploadFloatingActions> {
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _xfer.removeListener(_onXferChanged);
     super.dispose();
   }
 
   Future<void> _refreshUpload() async {
-    final store = await serviceLocator.transferTaskStore();
-    final tasks = await store.listByPeer(widget.peerId);
+    final tasks = await _xfer.snapshotLiveTasks();
     TransferTask? current;
     TransferTask? queued;
     for (final task in tasks) {
       if (task.type != TransferTaskType.nasUpload) continue;
+      if (task.peerFingerprint != widget.peerId) continue;
       if (task.state == TransferTaskState.transferring) {
         current = task;
         break;
       }
-      if (queued == null &&
-          (task.state == TransferTaskState.accepted ||
-              task.state == TransferTaskState.offered)) {
-        queued = task;
-      }
+      queued ??= task;
     }
     current ??= queued;
     if (!mounted) return;

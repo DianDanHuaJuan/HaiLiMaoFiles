@@ -200,8 +200,9 @@ class _GridSelectionActions extends StatelessWidget {
                 child: _SelectionActionButton(
                   label: '下载',
                   foreground: const Color(0xFF5EAF78),
-                  onPressed:
-                      canAct && chrome.canDownload ? chrome.onDownload : null,
+                  onPressed: canAct && chrome.canDownload
+                      ? () => chrome.onDownload?.call()
+                      : null,
                 ),
               ),
               const _SelectionActionDivider(),

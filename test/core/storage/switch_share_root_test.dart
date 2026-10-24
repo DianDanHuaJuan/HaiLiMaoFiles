@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:diubangwenjian/core/common/app_exception.dart';
 import 'package:diubangwenjian/core/common/key_value_store.dart';
 import 'package:diubangwenjian/core/storage/storage_constants.dart';
 import 'package:diubangwenjian/core/storage/storage_root.dart';
@@ -92,6 +93,21 @@ void main() {
     expect(
       p.normalize(dir.path),
       p.normalize(nested.path),
+    );
+  });
+
+  test('toDirectory 拒绝应用私有目录', () async {
+    await expectLater(
+      switcher.toDirectory(
+        '/data/user/0/com.example/app_flutter/diubangfiles',
+        nestShareFolder: false,
+      ),
+      throwsA(
+        predicate(
+          (e) =>
+              e is AppException && e.code == 'storage_private_forbidden',
+        ),
+      ),
     );
   });
 }

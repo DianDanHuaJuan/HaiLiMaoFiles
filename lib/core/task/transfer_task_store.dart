@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../common/app_logger.dart';
 import '../database/migration_registry.dart';
 import 'transfer_task.dart';
 
@@ -147,6 +148,39 @@ class TransferTaskStore {
     String? localPath,
     String? sha256Hex,
   }) async {
+    final prev = await findById(id);
+    final nextTerminal = state == TransferTaskState.done ||
+        state == TransferTaskState.failed ||
+        state == TransferTaskState.cancelled ||
+        state == TransferTaskState.expired;
+    // 禁止终态被进度回写改回 transferring（底栏卡死根因之一）。
+    if (prev != null && prev.isTerminal && !nextTerminal) {
+      AppLogger.log(
+        'state.ignore_regress',
+        scope: 'multidl',
+        details: {
+          'taskId': id,
+          'from': prev.state.name,
+          'to': state.name,
+          'fileName': prev.fileName,
+        },
+      );
+      return;
+    }
+    if (prev != null && prev.state != state) {
+      AppLogger.log(
+        'state.transition',
+        scope: 'multidl',
+        details: {
+          'taskId': id,
+          'from': prev.state.name,
+          'to': state.name,
+          'bytes': bytesTransferred ?? prev.bytesTransferred,
+          'fileName': prev.fileName,
+        },
+      );
+    }
+
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db().update(
       table,
@@ -160,6 +194,29 @@ class TransferTaskStore {
       },
       where: 'id = ?',
       whereArgs: [id],
+    );
+  }
+
+  /// 冷启动收尾：NAS 上下载仍处于 accepted/transferring 的任务全部标失败。
+  Future<int> abandonInFlightNasTransfers({
+    String errorMessage = '应用退出时未完成',
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return _db().rawUpdate(
+      '''
+      UPDATE $table
+      SET state = ?, error_message = ?, updated_at_ms = ?
+      WHERE state IN (?, ?) AND type IN (?, ?)
+      ''',
+      [
+        TransferTaskState.failed.name,
+        errorMessage,
+        now,
+        TransferTaskState.accepted.name,
+        TransferTaskState.transferring.name,
+        TransferTaskType.nasDownload.name,
+        TransferTaskType.nasUpload.name,
+      ],
     );
   }
 

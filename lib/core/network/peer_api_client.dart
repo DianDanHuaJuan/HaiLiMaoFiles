@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
 import '../auth/request_signer.dart';
+import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../common/resume_diag_log.dart'; // RESUME-DIAG
 import '../identity/peer.dart';
@@ -21,24 +22,26 @@ import 'peer_address.dart';
 ///    指纹（防 MITM——announce 地址只是线索，证书才是身份）。
 ///
 /// 连接复用：每 peer 一个缓存的 Dio 实例（HttpClient keep-alive）。
+/// 本机指纹 [resolveSelfFingerprint] 用时解析，避免启动早期空串被冻死。
 class PeerApiClient {
   PeerApiClient({
     required Future<PeerRepository> Function() peerRepository,
-    required this.selfFingerprint,
+    Future<String> Function()? resolveSelfFingerprint,
+    String selfFingerprint = '',
     RequestSigner signer = const RequestSigner(),
     Dio? dio,
     Duration connectTimeout = const Duration(seconds: 8),
     Duration receiveTimeout = const Duration(seconds: 12),
   })  : _peerRepository = peerRepository,
+        _resolveSelfFingerprint = resolveSelfFingerprint ??
+            (() async => selfFingerprint),
         _signer = signer,
         _dio = dio,
         _connectTimeout = connectTimeout,
         _receiveTimeout = receiveTimeout;
 
-  /// 本机指纹（呈递己方身份——对端 peers 表按此查行验 Bearer）。
-  final String selfFingerprint;
-
   final Future<PeerRepository> Function() _peerRepository;
+  final Future<String> Function() _resolveSelfFingerprint;
   final RequestSigner _signer;
   final Dio? _dio;
 
@@ -46,6 +49,32 @@ class PeerApiClient {
   final Duration _receiveTimeout;
 
   final Map<String, Dio> _dioByFingerprint = {};
+
+  /// 最近一次成功解析的本机指纹（仅诊断/兼容；发请求请走 [_requireSelfFingerprint]）。
+  String get selfFingerprint => _lastSelfFingerprint;
+  var _lastSelfFingerprint = '';
+
+  /// 用时取本机指纹；空则再解析一次；仍空则抛错（禁止静默放弃 HTTP）。
+  Future<String> _requireSelfFingerprint() async {
+    var fp = (await _resolveSelfFingerprint()).trim();
+    if (fp.isEmpty || fp == 'unavailable') {
+      AppLogger.log(
+        'selfFp.empty.retry',
+        scope: 'dial',
+        details: {'first': fp},
+      );
+      fp = (await _resolveSelfFingerprint()).trim();
+    }
+    if (fp.isEmpty || fp == 'unavailable') {
+      AppLogger.log('selfFp.empty.giveUp', scope: 'dial');
+      throw const AppException(
+        code: 'identity_not_ready',
+        message: '本机身份未就绪，请稍后重试',
+      );
+    }
+    _lastSelfFingerprint = fp;
+    return fp;
+  }
 
   /// GET 受信端点（ping/file_list 等幂等读）。
   Future<PeerApiResponse?> get(
@@ -107,16 +136,17 @@ class PeerApiClient {
     Map<String, dynamic>? query,
     String contentType = 'application/octet-stream',
   }) async {
+    final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
     if (peer == null) return null;
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null || selfFingerprint.isEmpty) return null;
+    if (parsed == null) return null;
     final dio = _dioFor(peer);
     dio.options.receiveTimeout = const Duration(minutes: 30);
     dio.options.sendTimeout = const Duration(minutes: 30);
     final headers = _signer
-        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
     headers['content-type'] = contentType;
     if (contentLength != null) {
@@ -158,13 +188,14 @@ class PeerApiClient {
     String path, {
     Map<String, dynamic>? query,
   }) async {
+    final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
     if (peer == null) return null;
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null || selfFingerprint.isEmpty) return null;
+    if (parsed == null) return null;
     final headers = _signer
-        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
     var uri = parsed.toHttpsUri(path);
     if (query != null && query.isNotEmpty) {
@@ -186,16 +217,17 @@ class PeerApiClient {
     String path, {
     Map<String, dynamic>? query,
   }) async {
+    final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
     if (peer == null) return null;
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null || selfFingerprint.isEmpty) return null;
+    if (parsed == null) return null;
 
     final dio = _dioFor(peer);
     dio.options.receiveTimeout = const Duration(minutes: 30);
     final headers = _signer
-        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
     final uri = parsed.toHttpsUri(path);
     try {
@@ -235,21 +267,58 @@ class PeerApiClient {
     void Function(int cumulativeBytes)? onBytes,
     void Function(List<int> chunk)? onChunk,
   }) async {
+    final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
-    if (peer == null) return null;
+    if (peer == null) {
+      AppLogger.log(
+        'downloadToFile.null',
+        scope: 'multidl',
+        details: {
+          'why': 'peer_not_in_table',
+          'fp': fingerprint.length >= 8 ? fingerprint.substring(0, 8) : fingerprint,
+          'path': path,
+          'query': '$query',
+        },
+      );
+      return null;
+    }
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null || selfFingerprint.isEmpty) return null;
+    if (parsed == null) {
+      AppLogger.log(
+        'downloadToFile.null',
+        scope: 'multidl',
+        details: {
+          'why': 'bad_lastSeenAddress',
+          'fp': fingerprint.substring(0, 8),
+          'lastSeen': peer.lastSeenAddress,
+          'path': path,
+        },
+      );
+      return null;
+    }
 
     final dio = _dioFor(peer);
     dio.options.receiveTimeout = const Duration(minutes: 30);
     final headers = _signer
-        .sign(fingerprint: selfFingerprint, secret: peer.secret)
+        .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
     if (rangeStart > 0) {
       headers['range'] = 'bytes=$rangeStart-';
     }
     final uri = parsed.toHttpsUri(path);
+    AppLogger.log(
+      'downloadToFile.begin',
+      scope: 'multidl',
+      details: {
+        'fp': fingerprint.substring(0, 8),
+        'selfFp': selfFp.substring(0, 8),
+        'uri': uri.toString(),
+        'query': '$query',
+        'rangeStart': rangeStart,
+        'dest': destFile.path,
+      },
+    );
     try {
       final response = await dio.get<ResponseBody>(
         uri.toString(),
@@ -262,7 +331,19 @@ class PeerApiClient {
         ),
       );
       final body = response.data;
-      if (body == null) return null;
+      if (body == null) {
+        AppLogger.log(
+          'downloadToFile.null',
+          scope: 'multidl',
+          details: {
+            'why': 'response_body_null',
+            'status': response.statusCode,
+            'uri': uri.toString(),
+            'query': '$query',
+          },
+        );
+        return null;
+      }
 
       final sink = destFile.openWrite(
         mode: rangeStart > 0 ? FileMode.append : FileMode.write,
@@ -277,11 +358,33 @@ class PeerApiClient {
         }
         await sink.flush();
         await sink.close();
+        AppLogger.log(
+          'downloadToFile.ok',
+          scope: 'multidl',
+          details: {
+            'status': response.statusCode,
+            'written': written,
+            'uri': uri.toString(),
+            'dest': destFile.path,
+          },
+        );
         return written;
       } catch (e) {
         await sink.close();
+        AppLogger.log(
+          'downloadToFile.streamError',
+          scope: 'multidl',
+          error: e,
+          details: {
+            'writtenSoFar': written,
+            'uri': uri.toString(),
+            'dest': destFile.path,
+          },
+        );
         rethrow;
       }
+    } on AppException {
+      rethrow;
     } on DioException catch (error) {
       AppLogger.log(
         'downloadToFile failed: ${_classifyDialFailure(error)}',
@@ -290,6 +393,34 @@ class PeerApiClient {
           'fp': fingerprint.substring(0, 8),
           'uri': uri.toString(),
           'rangeStart': rangeStart,
+        },
+      );
+      AppLogger.log(
+        'downloadToFile.null',
+        scope: 'multidl',
+        details: {
+          'why': 'dio_exception',
+          'classify': _classifyDialFailure(error),
+          'dioType': error.type.name,
+          'status': error.response?.statusCode,
+          'statusMessage': error.response?.statusMessage,
+          'message': error.message,
+          'error': '${error.error}',
+          'uri': uri.toString(),
+          'query': '$query',
+          'rangeStart': rangeStart,
+        },
+      );
+      return null;
+    } catch (e) {
+      AppLogger.log(
+        'downloadToFile.null',
+        scope: 'multidl',
+        error: e,
+        details: {
+          'why': 'other_exception',
+          'uri': uri.toString(),
+          'query': '$query',
         },
       );
       return null;
@@ -305,6 +436,17 @@ class PeerApiClient {
     Duration? connectTimeout,
     Duration? receiveTimeout,
   }) async {
+    late final String selfFp;
+    try {
+      selfFp = await _requireSelfFingerprint();
+    } on AppException catch (e) {
+      AppLogger.log(
+        'dial skip: identity_not_ready',
+        scope: 'dial',
+        details: {'message': e.message},
+      );
+      return null;
+    }
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
     if (peer == null) {
@@ -325,10 +467,6 @@ class PeerApiClient {
           'address': peer.lastSeenAddress,
         },
       );
-      return null;
-    }
-    if (selfFingerprint.isEmpty) {
-      AppLogger.log('dial skip: empty self fingerprint', scope: 'dial');
       return null;
     }
 
@@ -353,7 +491,7 @@ class PeerApiClient {
     }
     final headers = _signer
         .sign(
-          fingerprint: selfFingerprint,
+          fingerprint: selfFp,
           secret: peer.secret,
         )
         .toMap();

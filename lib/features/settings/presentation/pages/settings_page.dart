@@ -174,20 +174,26 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     try {
       final store = serviceLocator.storageRootStore();
       final current = await store.ensureCurrent();
-      final fallback = await resolveDefaultShareDirectory();
       if (!mounted) return;
       _rememberDownloadPrefix(current.uriOrPath);
-      _rememberDownloadPrefix(fallback.path);
+      String? defaultPath;
+      try {
+        final fallback = await resolveDefaultShareDirectory();
+        defaultPath = fallback.path;
+        _rememberDownloadPrefix(fallback.path);
+      } catch (_) {
+        // 默认公共根暂不可用（权限等）时仍展示用户当前根，不跳盘。
+      }
       _setPath(current.uriOrPath, committed: true);
       setState(() {
-        _defaultPath = fallback.path;
+        _defaultPath = defaultPath;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '$e';
+        _error = e is AppException ? e.message : '$e';
       });
     }
   }
@@ -295,6 +301,7 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
   Future<String?> _pathProblem(String path) async {
     if (path.isEmpty) return '请输入目录路径';
     if (!path.startsWith('/')) return '路径无法对应到真实目录';
+    if (isAppPrivateStoragePath(path)) return '禁止使用应用私有目录';
     final type = await FileSystemEntity.type(path);
     if (type == FileSystemEntityType.notFound) return '目录不存在';
     if (type != FileSystemEntityType.directory) return '这不是文件夹';

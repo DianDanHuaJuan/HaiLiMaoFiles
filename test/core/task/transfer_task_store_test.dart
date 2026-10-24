@@ -87,4 +87,68 @@ void main() {
     expect(pending.length, 1);
     expect(pending.first.id, 'o1');
   });
+
+  test('abandonInFlightNasTransfers 只收尾 NAS 非终态', () async {
+    await store.upsert(
+      TransferTask(
+        id: 'dl',
+        type: TransferTaskType.nasDownload,
+        state: TransferTaskState.transferring,
+        peerFingerprint: 'fp',
+        fileName: 'a.jpg',
+        sizeBytes: 10,
+        createdAtMs: 1,
+      ),
+    );
+    await store.upsert(
+      TransferTask(
+        id: 'ul',
+        type: TransferTaskType.nasUpload,
+        state: TransferTaskState.accepted,
+        peerFingerprint: 'fp',
+        fileName: 'b.jpg',
+        sizeBytes: 10,
+        createdAtMs: 2,
+      ),
+    );
+    await store.upsert(
+      TransferTask(
+        id: 'offer',
+        type: TransferTaskType.p2pOffer,
+        state: TransferTaskState.offered,
+        peerFingerprint: 'fp',
+        fileName: 'c.bin',
+        sizeBytes: 10,
+        createdAtMs: 3,
+      ),
+    );
+    final n = await store.abandonInFlightNasTransfers();
+    expect(n, 2);
+    expect((await store.findById('dl'))?.state, TransferTaskState.failed);
+    expect((await store.findById('ul'))?.state, TransferTaskState.failed);
+    expect((await store.findById('offer'))?.state, TransferTaskState.offered);
+  });
+
+  test('updateState 不把终态回写成 transferring', () async {
+    await store.upsert(
+      TransferTask(
+        id: 't-done',
+        type: TransferTaskType.nasDownload,
+        state: TransferTaskState.done,
+        peerFingerprint: 'fp',
+        fileName: 'z.jpg',
+        sizeBytes: 100,
+        createdAtMs: 1,
+        bytesTransferred: 100,
+      ),
+    );
+    await store.updateState(
+      't-done',
+      TransferTaskState.transferring,
+      bytesTransferred: 50,
+    );
+    final again = await store.findById('t-done');
+    expect(again?.state, TransferTaskState.done);
+    expect(again?.bytesTransferred, 100);
+  });
 }

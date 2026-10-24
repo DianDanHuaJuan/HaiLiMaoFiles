@@ -816,6 +816,9 @@ class ServiceLocator {
       ),
     );
 
+    // 传输任务：冷启动一刀切收尾残留 NAS 上下载，避免底栏/列表挂尸。
+    unawaited(nasTransferService().ensureColdStartCleanup());
+
     AppLogger.log('deferred startup done', scope: 'boot');
   }
 
@@ -883,17 +886,27 @@ class ServiceLocator {
   }
 
   /// 受信 API 客户端（连接测试/阶段 2 互传）。
-  /// 每次取用时刷新本机指纹（身份异步就绪后避免空串）。
+  /// 本机指纹用时向 [deviceIdentityService] 解析，避免启动早期空串冻死。
   PeerApiClient peerApiClient() {
-    final fp = deviceIdentityService.cachedIdentity?.fingerprint ?? '';
-    final cached = _peerApiClient;
-    if (cached == null || cached.selfFingerprint != fp) {
-      _peerApiClient = PeerApiClient(
-        peerRepository: peerRepository,
-        selfFingerprint: fp,
-      );
-    }
-    return _peerApiClient!;
+    return _peerApiClient ??= PeerApiClient(
+      peerRepository: peerRepository,
+      resolveSelfFingerprint: () async {
+        final cached = deviceIdentityService.cachedIdentity?.fingerprint;
+        if (cached != null &&
+            cached.isNotEmpty &&
+            cached != 'unavailable') {
+          return cached;
+        }
+        try {
+          final id = await deviceIdentityService.identity;
+          final fp = id.fingerprint;
+          if (fp.isEmpty || fp == 'unavailable') return '';
+          return fp;
+        } catch (_) {
+          return '';
+        }
+      },
+    );
   }
 
   /// 刷新 announce pend 粗提示（出站 offered 数）。

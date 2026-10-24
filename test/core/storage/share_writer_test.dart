@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:diubangwenjian/core/common/app_exception.dart';
 import 'package:diubangwenjian/core/common/key_value_store.dart';
 import 'package:diubangwenjian/core/storage/share_writer.dart';
 import 'package:diubangwenjian/core/storage/storage_constants.dart';
@@ -111,17 +112,48 @@ void main() {
     );
   });
 
-  test('resolveDefaultShareDirectory 回退应用文档目录', () async {
-    final appDocs = await Directory.systemTemp.createTemp('wenjian_appdocs_');
+  test('resolveDefaultShareDirectory 公共目录不可用时抛错且不回退私有', () async {
+    await expectLater(
+      resolveDefaultShareDirectory(tryPublicDownload: () async => null),
+      throwsA(
+        predicate(
+          (e) =>
+              e is AppException && e.code == 'storage_public_unavailable',
+        ),
+      ),
+    );
+  });
+
+  test('resolveDefaultShareDirectory 仅使用公共探测目录', () async {
+    final public = await Directory.systemTemp.createTemp('wenjian_public_');
     addTearDown(() async {
-      if (await appDocs.exists()) await appDocs.delete(recursive: true);
+      if (await public.exists()) await public.delete(recursive: true);
     });
+    final target = Directory(p.join(public.path, StorageConstants.folderName));
 
     final dir = await resolveDefaultShareDirectory(
-      tryPublicDownload: () async => null,
-      appDocuments: () async => appDocs,
+      tryPublicDownload: () async => target,
     );
-    expect(dir.path, p.join(appDocs.path, StorageConstants.folderName));
+    expect(dir.path, target.path);
     expect(await dir.exists(), isTrue);
+  });
+
+  test('isAppPrivateStoragePath 识别沙箱路径', () {
+    expect(
+      isAppPrivateStoragePath(
+        '/data/user/0/com.example/app_flutter/diubangfiles',
+      ),
+      isTrue,
+    );
+    expect(
+      isAppPrivateStoragePath(
+        '/storage/emulated/0/Android/data/com.example/files/diubangfiles',
+      ),
+      isTrue,
+    );
+    expect(
+      isAppPrivateStoragePath('/storage/emulated/0/Download/diubangfiles'),
+      isFalse,
+    );
   });
 }

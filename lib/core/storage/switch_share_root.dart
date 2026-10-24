@@ -35,6 +35,12 @@ class SwitchShareRoot {
         message: '未选择目录',
       );
     }
+    if (isAppPrivateStoragePath(trimmed)) {
+      throw const AppException(
+        code: 'storage_private_forbidden',
+        message: '禁止使用应用私有目录作为落盘位置',
+      );
+    }
 
     final target = await resolveWritableShareDir(
       trimmed,
@@ -70,6 +76,12 @@ class SwitchShareRoot {
       throw const AppException(
         code: 'storage_kind_unsupported',
         message: '当前仅支持文件夹路径共享根',
+      );
+    }
+    if (isAppPrivateStoragePath(root.uriOrPath)) {
+      throw const AppException(
+        code: 'storage_private_forbidden',
+        message: '禁止使用应用私有目录作为落盘位置',
       );
     }
     await resolveWritableShareDir(root.uriOrPath, nestShareFolder: false);
@@ -142,6 +154,12 @@ Future<Directory> resolveWritableShareDir(
     if (leaf != StorageConstants.folderName) {
       dir = Directory(p.join(dir.path, StorageConstants.folderName));
     }
+  }
+  if (isAppPrivateStoragePath(dir.path)) {
+    throw const AppException(
+      code: 'storage_private_forbidden',
+      message: '禁止使用应用私有目录作为落盘位置',
+    );
   }
 
   try {

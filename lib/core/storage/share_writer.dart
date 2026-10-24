@@ -57,6 +57,12 @@ class ShareWriter {
         message: '当前共享位置类型暂不支持写入，请改回本机 Download',
       );
     }
+    if (isAppPrivateStoragePath(root.uriOrPath)) {
+      throw const AppException(
+        code: 'storage_private_forbidden',
+        message: '禁止写入应用私有目录，请在设置中更换落盘位置',
+      );
+    }
 
     await _ensureSpace(root.uriOrPath, bytes.length);
 
@@ -104,6 +110,12 @@ class ShareWriter {
       throw const AppException(
         code: 'storage_unavailable',
         message: '当前共享位置不可用',
+      );
+    }
+    if (isAppPrivateStoragePath(root.uriOrPath)) {
+      throw const AppException(
+        code: 'storage_private_forbidden',
+        message: '禁止写入应用私有目录，请在设置中更换落盘位置',
       );
     }
     if (expectedLength != null) {

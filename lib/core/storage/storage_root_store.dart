@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart'
+    as permission_handler;
 
+import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../common/key_value_store.dart';
 import 'storage_constants.dart';
@@ -12,7 +14,8 @@ import 'storage_root.dart';
 /// 当前根 + 历史根持久化（doc/02 storage_root_store）。
 ///
 /// - 写只进 [current]；不自动切盘（决策 #14）。
-/// - 更换根（含 SAF）时旧根进历史，供联合浏览。
+/// - 默认写根有且仅有公共 `Download/diubangfiles`；禁止应用私有目录落盘。
+/// - 用户手动改过的根以用户为准，不再静默跳回默认（除非当前根是私有目录）。
 class StorageRootStore {
   StorageRootStore({required KeyValueStore keyValueStore})
       : _kv = keyValueStore;
@@ -22,11 +25,32 @@ class StorageRootStore {
   List<StorageRoot>? _cache;
   String? _currentId;
 
-  /// 确保默认根存在并返回当前写根。
+  /// 确保有可用写根并返回当前写根。
+  ///
+  /// 若尚无当前根，或当前根落在应用私有目录，则创建/切到公共默认根。
   Future<StorageRoot> ensureCurrent() async {
     await _load();
     final current = _findCurrent();
-    if (current != null && !current.revoked) return current;
+    if (current != null &&
+        !current.revoked &&
+        !isAppPrivateStoragePath(current.uriOrPath)) {
+      return current;
+    }
+
+    if (current != null && isAppPrivateStoragePath(current.uriOrPath)) {
+      AppLogger.log(
+        'discard private current root → recreate public default',
+        scope: 'storage',
+        details: {'id': current.id, 'path': current.uriOrPath},
+      );
+      final list = [...?_cache];
+      final index = list.indexWhere((r) => r.id == current.id);
+      if (index >= 0) {
+        list[index] = list[index].copyWith(revoked: true);
+        _cache = list;
+      }
+      _currentId = null;
+    }
 
     final created = await _createDefaultRoot();
     _cache = [...?_cache, created];
@@ -55,7 +79,15 @@ class StorageRootStore {
   }
 
   /// 将 [root] 设为当前写根；若为新根则追加进列表。
+  ///
+  /// 禁止设为应用私有目录。
   Future<void> setCurrent(StorageRoot root) async {
+    if (isAppPrivateStoragePath(root.uriOrPath)) {
+      throw const AppException(
+        code: 'storage_private_forbidden',
+        message: '禁止使用应用私有目录作为落盘位置，请改用公共 Download 或其他外置目录',
+      );
+    }
     await _load();
     final list = [...?_cache];
     final index = list.indexWhere((r) => r.id == root.id);
@@ -130,66 +162,123 @@ class StorageRootStore {
     }
   }
 
-  /// 解析默认写目录：优先公共 `Download/diubangfiles`，否则应用文档目录同名文件夹。
+  /// 创建默认写根：仅公共 `Download/diubangfiles`。
   Future<StorageRoot> _createDefaultRoot() async {
     final dir = await resolveDefaultShareDirectory();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final normalized = dir.path.replaceAll('\\', '/');
-    final isPublicDownload = normalized.contains('/Download/') ||
-        normalized.contains('/Downloads/');
     return StorageRoot(
       id: 'default_$now',
       kind: StorageRootKind.path,
       uriOrPath: dir.path,
-      displayName: isPublicDownload
-          ? StorageConstants.displayPathLabel
-          : 'app/${StorageConstants.folderName}',
+      displayName: StorageConstants.displayPathLabel,
       addedAtMs: now,
     );
   }
 }
 
-/// 解析默认可写共享目录（供测试注入旁路）。
+/// 是否为应用私有落盘路径（禁止作为共享写根）。
+bool isAppPrivateStoragePath(String path) {
+  final n = path.replaceAll('\\', '/').toLowerCase();
+  if (n.contains('/app_flutter')) return true;
+  if (n.contains('/data/user/')) return true;
+  if (n.contains('/data/data/')) return true;
+  // 应用专属外部目录仍属私有沙箱，相册/文件管理器默认不可见。
+  if (RegExp(r'/android/data/[^/]+/(files|cache)(/|$)').hasMatch(n)) {
+    return true;
+  }
+  return false;
+}
+
+/// 下载开始前调用：统一申请公共目录写权限并探测可写（避免多任务并发 request）。
+Future<void> ensureShareStorageReady() => resolveDefaultShareDirectory();
+
+/// 解析默认可写共享目录：有且仅有公共 `Download/diubangfiles`，失败则抛错（不回退私有目录）。
 Future<Directory> resolveDefaultShareDirectory({
   Future<Directory?> Function()? tryPublicDownload,
-  Future<Directory> Function()? appDocuments,
 }) async {
   final publicProbe = tryPublicDownload ?? _tryPublicDownloadDir;
-  final appDocsFn = appDocuments ?? getApplicationDocumentsDirectory;
+
+  await _ensureAndroidManageExternalStorage();
 
   final public = await publicProbe();
-  if (public != null) {
-    try {
-      await public.create(recursive: true);
-      final probe = File(p.join(public.path, '.write_probe'));
-      await probe.writeAsString('ok', flush: true);
-      await probe.delete();
-      return public;
-    } catch (e) {
-      AppLogger.log(
-        'public Download not writable, fallback app docs: $e',
-        scope: 'storage',
-      );
-    }
+  if (public == null) {
+    throw const AppException(
+      code: 'storage_public_unavailable',
+      message: '无法定位公共 Download 目录，请在设置中手动指定落盘位置',
+    );
+  }
+  if (isAppPrivateStoragePath(public.path)) {
+    throw const AppException(
+      code: 'storage_private_forbidden',
+      message: '默认落盘禁止使用应用私有目录',
+    );
   }
 
-  final appDocs = await appDocsFn();
-  final dir = Directory(p.join(appDocs.path, StorageConstants.folderName));
-  await dir.create(recursive: true);
-  return dir;
+  try {
+    await public.create(recursive: true);
+    final probe = File(p.join(public.path, '.write_probe'));
+    await probe.writeAsString('ok', flush: true);
+    await probe.delete();
+    return public;
+  } catch (e) {
+    AppLogger.log(
+      'public Download not writable: $e',
+      scope: 'storage',
+    );
+    throw AppException(
+      code: 'storage_public_not_writable',
+      message: '公共 Download 目录不可写，请授予「所有文件访问」权限后重试',
+      originalError: e,
+    );
+  }
+}
+
+Future<void> _ensureAndroidManageExternalStorage() async {
+  if (!Platform.isAndroid) return;
+  final manage = permission_handler.Permission.manageExternalStorage;
+  final status = await manage.status;
+  AppLogger.log(
+    'storage.permission.check',
+    scope: 'multidl',
+    details: {
+      'manageExternal': status.name,
+      'isGranted': status.isGranted,
+    },
+  );
+  if (status.isGranted) return;
+  AppLogger.log(
+    'storage.permission.request.begin',
+    scope: 'multidl',
+    details: {
+      'note': '并发下载若同时走到这里会触发 PermissionManager already running',
+    },
+  );
+  try {
+    final after = await manage.request();
+    AppLogger.log(
+      'storage.permission.request.end',
+      scope: 'multidl',
+      details: {'after': after.name, 'isGranted': after.isGranted},
+    );
+  } catch (e) {
+    AppLogger.log(
+      'storage.permission.request.fail',
+      scope: 'multidl',
+      error: e,
+    );
+    rethrow;
+  }
 }
 
 Future<Directory?> _tryPublicDownloadDir() async {
   if (!Platform.isAndroid) {
-    // 桌面/测试：用应用文档模拟，避免依赖系统公共 Download。
+    // 非 Android：无系统公共 Download 约定，由调用方注入或手动选目录。
     return null;
   }
   try {
-    // 公共 Download（与 LocalSend / 官方非媒体落盘建议一致）；不可写则上层回退。
-    final candidate = Directory(
+    return Directory(
       p.join('/storage/emulated/0', 'Download', StorageConstants.folderName),
     );
-    return candidate;
   } catch (_) {
     return null;
   }
