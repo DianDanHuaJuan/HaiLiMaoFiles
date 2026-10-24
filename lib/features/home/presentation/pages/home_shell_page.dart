@@ -54,7 +54,8 @@ class HomeShellPage extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (gridSelectionChrome.active)
-                  const _GridSelectionActions()
+                  // 不可 const：count 变化时需重建，否则删除确认文案会卡在首次数量。
+                  _GridSelectionActions()
                 else
                   const TransferProgressBar(),
                 _BottomNavigationBar(
@@ -212,10 +213,11 @@ class _GridSelectionActions extends StatelessWidget {
                   foreground: const Color(0xFFB64848),
                   onPressed: canAct
                       ? () async {
+                          final selected = gridSelectionChrome.count;
                           final ok = await AppDialog.confirm(
                             context,
                             title: '删除已选文件？',
-                            message: '将删除已选的 $count 个文件。',
+                            message: '将删除已选的 $selected 个文件。',
                             okLabel: '删除',
                             destructive: true,
                           );
