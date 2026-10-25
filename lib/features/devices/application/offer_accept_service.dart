@@ -10,6 +10,7 @@ import '../../../core/network/peer_api_client.dart';
 import '../../../core/realtime/realtime_connection_registry.dart';
 import '../../../core/realtime/realtime_event.dart';
 import '../../../core/realtime/realtime_session_service.dart';
+import '../../../core/storage/incomplete_file.dart';
 import '../../../core/storage/share_writer.dart';
 import '../../../core/storage/media_scanner.dart';
 import '../../../core/storage/share_receive_paths.dart';
@@ -377,20 +378,19 @@ class OfferAcceptService {
 
   /// 接收方确认：流式下载原件 → 落盘 → 校验 → 回执。
   ///
-  /// 支持中断后续传：若已有 [TransferTask.localPath] 与 bytesTransferred，发 Range。
+  /// 确认下载：整文件拉取；中断/失败删除未完成文件（不做单文件断点续传）。
   Future<void> acceptOffer(String taskId) async {
     final task = await _tasks.findById(taskId);
     if (task == null) {
       throw const AppException(code: 'not_found', message: '报价不存在');
     }
-    // 以本地半成品路径为准；勿依赖 bytesTransferred（小进度可能未落库）。
-    final resumable = task.localPath != null &&
-        (task.state == TransferTaskState.failed ||
-            task.state == TransferTaskState.transferring ||
-            task.state == TransferTaskState.accepted);
+    // 失败后可重试：整文件重拉（不续传半成品）。
+    final retryable = task.state == TransferTaskState.failed ||
+        task.state == TransferTaskState.transferring ||
+        task.state == TransferTaskState.accepted;
     if (task.state != TransferTaskState.offered &&
         task.state != TransferTaskState.accepted &&
-        !resumable) {
+        !retryable) {
       throw const AppException(code: 'bad_state', message: '报价状态不可确认');
     }
     final ttl = task.ttlExpireAtMs;
@@ -399,6 +399,9 @@ class OfferAcceptService {
       _notify();
       throw const AppException(code: 'expired', message: '报价已过期');
     }
+
+    // 重试前清掉上次残留半成品。
+    await discardIncompleteFile(task.localPath);
 
     await _tasks.updateState(taskId, TransferTaskState.transferring);
     _notify();
@@ -418,84 +421,42 @@ class OfferAcceptService {
       if (ok) await _session.send(acceptEvt);
     }());
 
-    var rangeStart = 0;
-    String? destPath = task.localPath;
-    if (resumable && destPath != null) {
-      final partial = File(destPath);
-      if (await partial.exists()) {
-        rangeStart = await partial.length();
-      } else {
-        rangeStart = 0;
-        destPath = null;
-      }
-    }
-
+    String? destPath;
     try {
       // 已看过原图进缓存：晋升公共库，禁止二次全量拉取（综合策略 §5.2）。
-      if (rangeStart == 0) {
-        final cachedPath =
-            await ChatOfferMediaCache().cachedPathIfReady(task);
-        if (cachedPath != null) {
-          await _promoteCachedOffer(
-            task: task,
-            cachedPath: cachedPath,
-          );
-          return;
-        }
-      }
-
-      late final ShareWriteResult written;
-      if (destPath != null && rangeStart > 0) {
-        written = ShareWriteResult(
-          absolutePath: destPath,
-          fileName: p.basename(destPath),
-          rootId: '',
-        );
-      } else {
-        final opened = await _writer.openWriteSink(
-          preferredFileName: task.fileName,
-          expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-          relativeDir: ShareReceivePaths.relativeDirFor(
-            fileName: task.fileName,
-          ),
-        );
-        await opened.sink.close();
-        written = opened.result;
-        destPath = written.absolutePath;
-        await _tasks.updateState(
-          taskId,
-          TransferTaskState.transferring,
-          localPath: destPath,
-          bytesTransferred: 0,
-        );
-      }
-
-      final dest = File(destPath);
-      // 已收满：只做校验，不再拉网。
-      if (task.sizeBytes > 0 && rangeStart >= task.sizeBytes) {
-        final acc = _sha256.accumulator();
-        await _feedHashPrefix(acc, dest, rangeStart);
-        final digest = acc.finish();
-        await _finishDownload(
+      final cachedPath = await ChatOfferMediaCache().cachedPathIfReady(task);
+      if (cachedPath != null) {
+        await _promoteCachedOffer(
           task: task,
-          dest: dest,
-          downloaded: rangeStart,
-          digest: digest,
+          cachedPath: cachedPath,
         );
         return;
       }
 
+      final opened = await _writer.openWriteSink(
+        preferredFileName: task.fileName,
+        expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+        relativeDir: ShareReceivePaths.relativeDirFor(
+          fileName: task.fileName,
+        ),
+      );
+      await opened.sink.close();
+      destPath = opened.result.absolutePath;
+      await _tasks.updateState(
+        taskId,
+        TransferTaskState.transferring,
+        localPath: destPath,
+        bytesTransferred: 0,
+      );
+
+      final dest = File(destPath);
       final acc = _sha256.accumulator();
-      if (rangeStart > 0) {
-        await _feedHashPrefix(acc, dest, rangeStart);
-      }
-      var lastReported = rangeStart;
+      var lastReported = 0;
       final downloaded = await _api.downloadToFile(
         task.peerFingerprint,
         '/api/v1/transfer/payload',
         destFile: dest,
         query: {'id': taskId},
-        rangeStart: rangeStart,
         onChunk: acc.add,
         onBytes: (n) {
           if (n - lastReported >= 256 * 1024) {
@@ -529,17 +490,13 @@ class OfferAcceptService {
         error: e,
         stackTrace: st,
       );
-      final partialLen = destPath == null
-          ? task.bytesTransferred
-          : await File(destPath).exists()
-              ? await File(destPath).length()
-              : task.bytesTransferred;
+      await discardIncompleteFile(destPath);
       await _tasks.updateState(
         taskId,
         TransferTaskState.failed,
         errorMessage: e.toString(),
-        bytesTransferred: partialLen,
-        localPath: destPath,
+        bytesTransferred: 0,
+        localPath: '',
       );
       final receipt = RealtimeEvent.create(
         type: RealtimeEventType.receipt,
@@ -555,20 +512,6 @@ class OfferAcceptService {
       rethrow;
     } finally {
       await TransferKeepAlive.stop();
-    }
-  }
-
-  Future<void> _feedHashPrefix(
-    Sha256Accumulator acc,
-    File file,
-    int length,
-  ) async {
-    if (length <= 0) return;
-    final existing = await file.length();
-    final end = length > existing ? existing : length;
-    if (end <= 0) return;
-    await for (final chunk in file.openRead(0, end)) {
-      acc.add(chunk);
     }
   }
 
@@ -643,24 +586,34 @@ class OfferAcceptService {
       throw const AppException(code: 'checksum', message: '校验失败');
     }
 
-    final opened = await _writer.openWriteSink(
-      preferredFileName: task.fileName,
-      expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-      relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
-    );
-    await opened.sink.close();
-    final dest = File(opened.result.absolutePath);
-    await src.copy(dest.path);
-    await _scanner.scanPath(dest.path);
-
-    final len = await dest.length();
-    await _tasks.updateState(
-      task.id,
-      TransferTaskState.done,
-      bytesTransferred: len,
-      localPath: dest.path,
-      sha256Hex: digest,
-    );
+    String? destPath;
+    late final int len;
+    try {
+      final opened = await _writer.openWriteSink(
+        preferredFileName: task.fileName,
+        expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
+        relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
+      );
+      await opened.sink.close();
+      destPath = opened.result.absolutePath;
+      final dest = File(destPath);
+      await src.copy(dest.path);
+      len = await dest.length();
+      if (len <= 0) {
+        throw const AppException(code: 'empty', message: '晋升文件为空');
+      }
+      await _scanner.scanPath(dest.path);
+      await _tasks.updateState(
+        task.id,
+        TransferTaskState.done,
+        bytesTransferred: len,
+        localPath: dest.path,
+        sha256Hex: digest,
+      );
+    } catch (_) {
+      await discardIncompleteFile(destPath);
+      rethrow;
+    }
 
     final receipt = RealtimeEvent.create(
       type: RealtimeEventType.receipt,

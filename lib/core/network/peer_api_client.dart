@@ -248,16 +248,14 @@ class PeerApiClient {
     }
   }
 
-  /// 流式下载到本地文件；支持 [rangeStart] Range 续传。
+  /// 流式下载到本地文件（整文件重写；失败删除未完成文件，不做单文件续传）。
   ///
-  /// 成功返回写入总字节（含已续传部分起点之后的新字节 + rangeStart）。
-  /// [onBytes] 每块回调累计已写字节（含 rangeStart 偏移）。
+  /// 成功返回写入总字节；[onBytes] 每块回调累计已写字节。
   Future<int?> downloadToFile(
     String fingerprint,
     String path, {
     required File destFile,
     Map<String, dynamic>? query,
-    int rangeStart = 0,
     void Function(int cumulativeBytes)? onBytes,
     void Function(List<int> chunk)? onChunk,
   }) async {
@@ -273,9 +271,6 @@ class PeerApiClient {
     final headers = _signer
         .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
-    if (rangeStart > 0) {
-      headers['range'] = 'bytes=$rangeStart-';
-    }
     final uri = parsed.toHttpsUri(path);
     try {
       final response = await dio.get<ResponseBody>(
@@ -284,17 +279,17 @@ class PeerApiClient {
         options: Options(
           headers: headers,
           responseType: ResponseType.stream,
-          validateStatus: (status) =>
-              status == 200 || status == 206,
+          validateStatus: (status) => status == 200 || status == 206,
         ),
       );
       final body = response.data;
-      if (body == null) return null;
+      if (body == null) {
+        await _deleteIncompleteDownload(destFile);
+        return null;
+      }
 
-      final sink = destFile.openWrite(
-        mode: rangeStart > 0 ? FileMode.append : FileMode.write,
-      );
-      var written = rangeStart;
+      final sink = destFile.openWrite(mode: FileMode.write);
+      var written = 0;
       try {
         await for (final chunk in body.stream) {
           sink.add(chunk);
@@ -304,12 +299,20 @@ class PeerApiClient {
         }
         await sink.flush();
         await sink.close();
+        if (written <= 0) {
+          await _deleteIncompleteDownload(destFile);
+          return null;
+        }
         return written;
       } catch (e) {
-        await sink.close();
+        try {
+          await sink.close();
+        } catch (_) {}
+        await _deleteIncompleteDownload(destFile);
         rethrow;
       }
     } on AppException {
+      await _deleteIncompleteDownload(destFile);
       rethrow;
     } on DioException catch (error) {
       AppLogger.log(
@@ -318,13 +321,20 @@ class PeerApiClient {
         details: {
           'fp': fingerprint.substring(0, 8),
           'uri': uri.toString(),
-          'rangeStart': rangeStart,
         },
       );
+      await _deleteIncompleteDownload(destFile);
       return null;
     } catch (_) {
+      await _deleteIncompleteDownload(destFile);
       return null;
     }
+  }
+
+  Future<void> _deleteIncompleteDownload(File destFile) async {
+    try {
+      if (await destFile.exists()) await destFile.delete();
+    } catch (_) {}
   }
 
   Future<PeerApiResponse?> _request(

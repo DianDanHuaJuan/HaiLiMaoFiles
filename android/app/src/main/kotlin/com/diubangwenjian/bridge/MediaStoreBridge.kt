@@ -132,6 +132,9 @@ object MediaStoreBridge {
                 val bucketColumn =
                     it.getColumnIndexOrThrow(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
                 while (it.moveToNext()) {
+                    val size = it.getLong(sizeColumn)
+                    // 对齐原备份扫库：跳过空文件，避免占位项无缩略图。
+                    if (size <= 0L) continue
                     val id = it.getLong(idColumn)
                     val data = it.getString(dataColumn) ?: ""
                     val contentUriString =
@@ -142,7 +145,7 @@ object MediaStoreBridge {
                             "contentUri" to contentUriString,
                             "displayName" to (it.getString(nameColumn) ?: ""),
                             "absolutePath" to data,
-                            "size" to it.getLong(sizeColumn),
+                            "size" to size,
                             "mimeType" to (it.getString(mimeColumn) ?: ""),
                             "dateModified" to it.getLong(dateColumn) * 1000,
                             "mediaType" to type,

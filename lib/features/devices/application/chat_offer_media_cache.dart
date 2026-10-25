@@ -12,7 +12,7 @@ import '../../../core/task/transfer_task.dart';
 /// - 图片单文件上限 [_maxBytesPerImage]；视频 [_maxBytesPerVideo]
 /// - 目录总量上限 [_maxTotalBytes]，超限按 mtime 淘汰
 /// - 默认保留约 [_maxAge]
-/// - 支持断点续传到缓存（Range）
+/// - 中断/失败删除未完成缓存（不做单文件续传）
 class ChatOfferMediaCache {
   ChatOfferMediaCache({
     this.maxBytesPerImage = _maxBytesPerImage,
@@ -67,7 +67,7 @@ class ChatOfferMediaCache {
     return videos.any(lower.endsWith);
   }
 
-  /// 拉取报价原件到缓存；已缓存则直接返回路径。支持断点续传。
+  /// 拉取报价原件到缓存；已缓存则直接返回路径。失败删除半成品。
   Future<String> ensureOriginalCached({
     required TransferTask task,
     void Function(double progress)? onProgress,
@@ -85,37 +85,38 @@ class ChatOfferMediaCache {
     }
 
     final dest = await fileFor(task.id);
-    var rangeStart = 0;
     if (await dest.exists()) {
-      rangeStart = await dest.length();
-      if (task.sizeBytes > 0 && rangeStart > task.sizeBytes) {
-        try {
-          await dest.delete();
-        } catch (_) {}
-        rangeStart = 0;
-      }
+      try {
+        await dest.delete();
+      } catch (_) {}
     }
 
-    final n = await serviceLocator.peerApiClient().downloadToFile(
-          task.peerFingerprint,
-          '/api/v1/transfer/payload',
-          destFile: dest,
-          query: {'id': task.id},
-          rangeStart: rangeStart,
-          onBytes: (c) {
-            final total = task.sizeBytes;
-            if (total <= 0) return;
-            onProgress?.call((c / total).clamp(0.0, 1.0));
-          },
-        );
-    if (n == null || n <= 0) {
-      throw const AppException(code: 'download', message: '预览加载失败');
+    try {
+      final n = await serviceLocator.peerApiClient().downloadToFile(
+            task.peerFingerprint,
+            '/api/v1/transfer/payload',
+            destFile: dest,
+            query: {'id': task.id},
+            onBytes: (c) {
+              final total = task.sizeBytes;
+              if (total <= 0) return;
+              onProgress?.call((c / total).clamp(0.0, 1.0));
+            },
+          );
+      if (n == null || n <= 0) {
+        throw const AppException(code: 'download', message: '预览加载失败');
+      }
+      if (task.sizeBytes > 0 && n < task.sizeBytes) {
+        throw const AppException(code: 'incomplete', message: '预览未传完，请重试');
+      }
+      await _evictIfNeeded(protectPath: dest.path);
+      return dest.path;
+    } catch (_) {
+      try {
+        if (await dest.exists()) await dest.delete();
+      } catch (_) {}
+      rethrow;
     }
-    if (task.sizeBytes > 0 && n < task.sizeBytes) {
-      throw const AppException(code: 'incomplete', message: '预览未传完，请重试');
-    }
-    await _evictIfNeeded(protectPath: dest.path);
-    return dest.path;
   }
 
   /// 正式下载晋升后立刻删除该 task 预览原件（见缓存策略 §B）。

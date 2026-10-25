@@ -97,11 +97,10 @@ class ShareWriter {
 
   /// 打开当前根下目标文件的写入 sink（大文件流式落盘）；调用方负责 close。
   ///
-  /// [appendToPath] 非空且文件存在时追加写入（Range 续传），不再新建重名文件。
+  /// 不做单文件断点续传：失败应由调用方 [discardIncompleteFile] 删除未完成文件。
   Future<({IOSink sink, ShareWriteResult result})> openWriteSink({
     required String preferredFileName,
     int? expectedLength,
-    String? appendToPath,
     String relativeDir = '',
     bool numericCollisionSuffix = false,
   }) async {
@@ -120,21 +119,6 @@ class ShareWriter {
     }
     if (expectedLength != null) {
       await _ensureSpace(root.uriOrPath, expectedLength);
-    }
-
-    if (appendToPath != null && appendToPath.isNotEmpty) {
-      final existing = File(appendToPath);
-      if (await existing.exists()) {
-        final sink = existing.openWrite(mode: FileMode.append);
-        return (
-          sink: sink,
-          result: ShareWriteResult(
-            absolutePath: existing.path,
-            fileName: p.basename(existing.path),
-            rootId: root.id,
-          ),
-        );
-      }
     }
 
     final dir = await _resolveWriteDir(root.uriOrPath, relativeDir);

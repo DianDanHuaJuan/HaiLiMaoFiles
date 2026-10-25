@@ -10,6 +10,7 @@ import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/backup_category.dart';
 import '../../../../../core/storage/backup_receive_service.dart';
+import '../../../../../core/storage/incomplete_file.dart';
 import '../../../../../core/storage/share_writer.dart';
 import '../../share_path_resolver.dart';
 
@@ -134,6 +135,11 @@ class BackupUploadHandler {
           await sink.flush();
           await sink.close();
           sink = null;
+          final len = await File(written.absolutePath).length();
+          if (len <= 0) {
+            await discardIncompleteFile(written.absolutePath);
+            return Response.badRequest(body: 'empty upload');
+          }
           await receive.notifyWritten(written.absolutePath);
           return Response.ok(
             jsonEncode({
@@ -166,10 +172,6 @@ class BackupUploadHandler {
     try {
       await sink?.close();
     } catch (_) {}
-    if (path == null || path.isEmpty) return;
-    try {
-      final f = File(path);
-      if (await f.exists()) await f.delete();
-    } catch (_) {}
+    await discardIncompleteFile(path);
   }
 }

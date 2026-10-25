@@ -32,6 +32,8 @@ class _StubPeerApi extends PeerApiClient {
     String fingerprint,
     String path, {
     Map<String, dynamic>? query,
+    Duration? connectTimeout,
+    Duration? receiveTimeout,
   }) async =>
       null;
 
@@ -57,7 +59,6 @@ class _StubPeerApi extends PeerApiClient {
     String path, {
     required File destFile,
     Map<String, dynamic>? query,
-    int rangeStart = 0,
     void Function(int cumulativeBytes)? onBytes,
     void Function(List<int> chunk)? onChunk,
   }) async =>

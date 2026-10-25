@@ -133,8 +133,11 @@ class MediaLibraryService {
       final images = await _query('queryImages');
       final videos = await _query('queryVideos');
       final audio = await _query('queryAudio');
-      final merged = [...images, ...videos, ...audio]
-        ..sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
+      // 双保险：原生已跳过 SIZE<=0，此处再滤一层。
+      final merged = [
+        for (final a in [...images, ...videos, ...audio])
+          if (a.sizeBytes > 0) a,
+      ]..sort((a, b) => b.modifiedAtMs.compareTo(a.modifiedAtMs));
       _setCache(merged);
       return merged;
     } catch (_) {

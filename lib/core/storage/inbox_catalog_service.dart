@@ -64,7 +64,6 @@ class InboxCatalogService {
     required String peerFingerprint,
     required String preferredFileName,
     int? expectedLength,
-    String? appendToPath,
     String? mimeType,
   }) async {
     await ensureCategoryFolders();
@@ -72,7 +71,6 @@ class InboxCatalogService {
     return shareWriter.openWriteSink(
       preferredFileName: name,
       expectedLength: expectedLength,
-      appendToPath: appendToPath,
       relativeDir: ShareReceivePaths.relativeDirFor(
         mimeType: mimeType,
         fileName: name,

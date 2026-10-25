@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../database/migration_registry.dart';
@@ -174,19 +176,44 @@ class TransferTaskStore {
   }
 
   /// 冷启动收尾：NAS 上下载仍处于 accepted/transferring 的任务全部标失败。
+  ///
+  /// 下载半成品删除；上传不删本地源文件。
   Future<int> abandonInFlightNasTransfers({
     String errorMessage = '应用退出时未完成',
   }) async {
+    final inflight = await _db().query(
+      table,
+      columns: ['id', 'type', 'local_path'],
+      where: 'state IN (?, ?) AND type IN (?, ?)',
+      whereArgs: [
+        TransferTaskState.accepted.name,
+        TransferTaskState.transferring.name,
+        TransferTaskType.nasDownload.name,
+        TransferTaskType.nasUpload.name,
+      ],
+    );
+    for (final row in inflight) {
+      if (row['type'] != TransferTaskType.nasDownload.name) continue;
+      final path = row['local_path'] as String?;
+      if (path == null || path.isEmpty) continue;
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     return _db().rawUpdate(
       '''
       UPDATE $table
-      SET state = ?, error_message = ?, updated_at_ms = ?
+      SET state = ?, error_message = ?, bytes_transferred = 0,
+          local_path = CASE WHEN type = ? THEN '' ELSE local_path END,
+          updated_at_ms = ?
       WHERE state IN (?, ?) AND type IN (?, ?)
       ''',
       [
         TransferTaskState.failed.name,
         errorMessage,
+        TransferTaskType.nasDownload.name,
         now,
         TransferTaskState.accepted.name,
         TransferTaskState.transferring.name,

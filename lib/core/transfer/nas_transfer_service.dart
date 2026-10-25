@@ -9,6 +9,7 @@ import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../network/peer_api_client.dart';
 import '../protocol/nas_api_paths.dart';
+import '../storage/incomplete_file.dart';
 import '../storage/media_scanner.dart';
 import '../storage/share_receive_paths.dart';
 import '../storage/share_writer.dart';
@@ -276,10 +277,12 @@ class NasTransferService {
       return;
     }
 
+    await discardIncompleteFile(task.localPath);
     await store.updateState(task.id, TransferTaskState.transferring);
     _notify();
     await TransferKeepAlive.start(title: '正在下载', text: task.fileName);
 
+    String? destPath;
     try {
       final opened = await _writer.openWriteSink(
         preferredFileName: task.fileName,
@@ -287,7 +290,8 @@ class NasTransferService {
         relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
       );
       await opened.sink.close();
-      final dest = File(opened.result.absolutePath);
+      destPath = opened.result.absolutePath;
+      final dest = File(destPath);
       await store.updateState(
         task.id,
         TransferTaskState.transferring,
@@ -337,10 +341,13 @@ class NasTransferService {
     } catch (e) {
       AppLogger.log('nas download failed: $e', scope: 'nas');
       _noteDlFail();
+      await discardIncompleteFile(destPath);
       await store.updateState(
         task.id,
         TransferTaskState.failed,
         errorMessage: '$e',
+        bytesTransferred: 0,
+        localPath: '',
       );
       _notify();
     } finally {

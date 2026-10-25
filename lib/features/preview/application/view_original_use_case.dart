@@ -73,21 +73,28 @@ class ViewOriginalUseCase {
       );
       return GalleryOriginalDownloadState(localPath: dest.path);
     }
-    final n = await serviceLocator.peerApiClient().downloadToFile(
-          fp,
-          NasApiPaths.filesContent,
-          destFile: dest,
-          query: {
-            'rootId': entry.rootId,
-            'path': entry.relativePath,
-          },
-          onBytes: (c) {
-            final total = entry.sizeBytes;
-            if (total <= 0) return;
-            onProgress?.call((c / total).clamp(0.0, 1.0));
-          },
-        );
-    if (n == null || n <= 0) {
+    try {
+      final n = await serviceLocator.peerApiClient().downloadToFile(
+            fp,
+            NasApiPaths.filesContent,
+            destFile: dest,
+            query: {
+              'rootId': entry.rootId,
+              'path': entry.relativePath,
+            },
+            onBytes: (c) {
+              final total = entry.sizeBytes;
+              if (total <= 0) return;
+              onProgress?.call((c / total).clamp(0.0, 1.0));
+            },
+          );
+      if (n == null || n <= 0) {
+        return const GalleryOriginalDownloadState(errorMessage: '原图下载失败');
+      }
+    } catch (_) {
+      try {
+        if (await dest.exists()) await dest.delete();
+      } catch (_) {}
       return const GalleryOriginalDownloadState(errorMessage: '原图下载失败');
     }
     await NasPeerPreviewCache.instance.track(
@@ -117,6 +124,7 @@ class SaveOriginalUseCase {
     if (!await src.exists()) {
       return current.copyWith(errorMessage: '原图不可用');
     }
+    String? destPath;
     try {
       final name = p.basename(displayName).trim().isEmpty
           ? p.basename(path)
@@ -127,8 +135,12 @@ class SaveOriginalUseCase {
             relativeDir: ShareReceivePaths.relativeDirFor(fileName: name),
           );
       await opened.sink.close();
-      final dest = File(opened.result.absolutePath);
+      destPath = opened.result.absolutePath;
+      final dest = File(destPath);
       await src.copy(dest.path);
+      if (await dest.length() <= 0) {
+        throw StateError('empty save');
+      }
       await _scanner.scanPath(dest.path);
       return current.copyWith(
         isSaving: false,
@@ -136,6 +148,12 @@ class SaveOriginalUseCase {
         errorMessage: null,
       );
     } catch (_) {
+      try {
+        if (destPath != null) {
+          final f = File(destPath);
+          if (await f.exists()) await f.delete();
+        }
+      } catch (_) {}
       return current.copyWith(
         isSaving: false,
         errorMessage: '保存失败',

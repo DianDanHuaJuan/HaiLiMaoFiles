@@ -29,6 +29,15 @@ class MediaScanner {
       return;
     }
     try {
+      final file = File(absolutePath);
+      if (!await file.exists() || await file.length() <= 0) {
+        AppLogger.log(
+          'MediaScanner skip empty file',
+          scope: 'storage',
+          details: {'path': absolutePath},
+        );
+        return;
+      }
       final mime = _guessMime(absolutePath);
       await _channel.invokeMethod<void>('scanPath', {
         'path': absolutePath,
