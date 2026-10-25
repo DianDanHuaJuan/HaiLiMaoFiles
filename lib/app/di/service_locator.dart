@@ -28,6 +28,7 @@ import '../../core/identity/stable_device_id.dart';
 import '../../core/identity/tls_certificate_manager.dart';
 import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
+import '../../core/nas/nas_keep_alive.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
 import '../../core/realtime/peer_runtime_store.dart';
@@ -819,6 +820,9 @@ class ServiceLocator {
     // 传输任务：冷启动一刀切收尾残留 NAS 上下载，避免底栏/列表挂尸。
     unawaited(nasTransferService().ensureColdStartCleanup());
 
+    // NAS 开关若已开：恢复常驻前台保活（与开关 onChanged 对齐）。
+    unawaited(NasKeepAlive.sync(isNasServiceEnabled));
+
     AppLogger.log('deferred startup done', scope: 'boot');
   }
 
@@ -850,8 +854,9 @@ class ServiceLocator {
   NasServiceSwitch nasServiceSwitch() {
     return _nasServiceSwitch ??= NasServiceSwitch(
       store: keyValueStore,
-      onChanged: (_) {
+      onChanged: (enabled) {
         discoveryService().announceNow();
+        unawaited(NasKeepAlive.sync(enabled));
       },
     );
   }
@@ -976,9 +981,38 @@ class ServiceLocator {
     });
     _sweepTimer?.cancel();
     _sweepTimer = Timer.periodic(presenceSweepInterval, (_) {
-      registry.sweepExpired();
+      unawaited(
+        registry.sweepExpired(
+          verifyPairedReachable: _verifyPairedReachableForPresence,
+        ),
+      );
     });
     _discoveryBindingsReady = true;
+  }
+
+  /// 方案 A：UDP 超时后短 ping；拨号前对齐 announce 地址到 peers 表。
+  Future<bool> _verifyPairedReachableForPresence(OnlinePeer peer) async {
+    try {
+      final addr = PeerAddress.tryParse(peer.address)?.formatted;
+      if (addr == null) return false;
+      final repo = await peerRepository();
+      final existing = await repo.findByFingerprint(peer.fingerprint);
+      if (existing == null) return false;
+      if (existing.lastSeenAddress != addr) {
+        await repo.updateLastSeenAddress(peer.fingerprint, addr);
+        await refreshPairedPeers();
+        peerApiClient().invalidate(peer.fingerprint);
+      }
+      final response = await peerApiClient().get(
+        peer.fingerprint,
+        PingEndpoint.path,
+        connectTimeout: presencePingGateTimeout,
+        receiveTimeout: presencePingGateTimeout,
+      );
+      return response != null && response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// 前台保证组播：一层 stop+start，网未好/join 失败最多 3 次。

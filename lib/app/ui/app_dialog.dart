@@ -9,6 +9,10 @@ abstract final class AppDialog {
     String cancelLabel = '取消',
     String okLabel = '确定',
     bool destructive = false,
+    /// 取消按钮文字色；例如灰色「拒绝」。
+    Color? cancelForegroundColor,
+    /// 确定按钮背景色；例如绿色「开启」。覆盖 [destructive] 配色。
+    Color? okBackgroundColor,
   }) async {
     final result = await showDialog<bool>(
       context: context,
@@ -18,13 +22,17 @@ abstract final class AppDialog {
         content: Text(message),
         actions: [
           TextButton(
+            style: cancelForegroundColor == null
+                ? null
+                : TextButton.styleFrom(foregroundColor: cancelForegroundColor),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(cancelLabel),
           ),
           FilledButton(
-            style: destructive
+            style: okBackgroundColor != null || destructive
                 ? FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFB3261E),
+                    backgroundColor: okBackgroundColor ??
+                        const Color(0xFFB3261E),
                   )
                 : null,
             onPressed: () => Navigator.of(dialogContext).pop(true),

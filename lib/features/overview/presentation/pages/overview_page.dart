@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -11,6 +14,7 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../app/ui/sheet_transition_gate.dart';
+import '../../../../core/device/battery_optimization.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
@@ -545,6 +549,49 @@ class _NasServiceChip extends StatelessWidget {
       return;
     }
 
+    // 安卓 13+：先说明再弹系统通知权限（Activity 直申，避免 permission_handler 不弹窗）。
+    final alreadyNotif = await serviceLocator
+        .permissionService()
+        .checkNotificationPermission();
+    if (!context.mounted) return;
+    if (!alreadyNotif) {
+      final allowRequest = await AppDialog.confirm(
+        context,
+        title: '需要通知权限',
+        message:
+            '开启 NAS 后会显示常驻通知，用于在后台/熄屏时保持服务运行。\n\n'
+            '若拒绝：熄屏或切到后台后，对端可能无法访问本机文件，NAS 服务也可能被系统结束。',
+        okLabel: '开启',
+        cancelLabel: '拒绝',
+        cancelForegroundColor: const Color(0xFF8B867C),
+        okBackgroundColor: const Color(0xFF3D8A5A),
+      );
+      if (!context.mounted) return;
+      if (allowRequest) {
+        final notifOk = await serviceLocator
+            .permissionService()
+            .requestNotificationPermission();
+        if (!context.mounted) return;
+        if (!notifOk) {
+          final goSettings = await AppDialog.confirm(
+            context,
+            title: '未获得通知权限',
+            message:
+                '系统未授予通知权限。没有常驻通知时，熄屏或切后台后 NAS 可能被系统结束，对端将无法访问。\n\n'
+                '可前往系统设置开启通知，或拒绝后仍继续开启（不推荐）。',
+            okLabel: '去设置',
+            cancelLabel: '拒绝',
+            cancelForegroundColor: const Color(0xFF8B867C),
+            okBackgroundColor: const Color(0xFF3D8A5A),
+          );
+          if (goSettings) {
+            await serviceLocator.permissionService().openAppSettings();
+            if (!context.mounted) return;
+          }
+        }
+      }
+    }
+
     final perm =
         await serviceLocator.permissionService().requestAllStorageForNas();
     if (!context.mounted) return;
@@ -589,6 +636,9 @@ class _NasServiceChip extends StatelessWidget {
             builder: (context, state) {
               return AppSheetBody(
                 title: 'NAS 服务',
+                subtitleWidget: !kIsWeb && Platform.isAndroid
+                    ? const _NasBatteryOptHint()
+                    : null,
                 // 顶对齐，避免 Expanded 把选项行纵向撑满。
                 child: Column(
                   children: [
@@ -662,6 +712,105 @@ class _NasServiceChip extends StatelessWidget {
             onTap: () => _showNasDetailSheet(context),
           );
         },
+      ),
+    );
+  }
+}
+
+/// NAS 弹窗标题下：可跳转电池优化设置，可点 × 关闭（本进程内不再显示）。
+/// 交互参考 DiuBangNASClient 备份页 `_BatteryOptimizationHint`。
+class _NasBatteryOptHint extends StatefulWidget {
+  const _NasBatteryOptHint();
+
+  @override
+  State<_NasBatteryOptHint> createState() => _NasBatteryOptHintState();
+}
+
+class _NasBatteryOptHintState extends State<_NasBatteryOptHint> {
+  static var _dismissedForProcess = false;
+
+  TapGestureRecognizer? _openSettings;
+
+  @override
+  void initState() {
+    super.initState();
+    _openSettings = TapGestureRecognizer()..onTap = _openBatterySettings;
+  }
+
+  @override
+  void dispose() {
+    _openSettings?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openBatterySettings() async {
+    try {
+      await BatteryOptimization.openAppDetails();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              '请在应用信息中找到「电池 / 耗电」相关选项，设为不优化或不限制',
+            ),
+            duration: Duration(seconds: 4),
+          ),
+        );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(error.message ?? '无法打开应用详情')),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('无法打开应用详情')),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_dismissedForProcess) return const SizedBox.shrink();
+    final muted = Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: const Color(0xFF9C9B99),
+          height: 1.35,
+        );
+    final link = Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: const Color(0xFFD4A017),
+          fontWeight: FontWeight.w600,
+          height: 1.35,
+        );
+    return RichText(
+      textAlign: TextAlign.center,
+      text: TextSpan(
+        children: [
+          TextSpan(
+            text: '若要后台或者熄屏后仍保持服务，请在系统设置中',
+            style: muted,
+          ),
+          TextSpan(
+            text: '关闭本应用电池优化',
+            style: link,
+            recognizer: _openSettings,
+          ),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _dismissedForProcess = true),
+              child: const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: Icon(Icons.close, size: 14, color: Color(0xFF9C9B99)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

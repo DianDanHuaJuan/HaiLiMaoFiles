@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:diubangwenjian/core/discovery/discovery_service.dart';
@@ -129,31 +131,76 @@ void main() {
       expect(registry.nearby.first.fingerprint, 'c' * 64);
     });
 
-    test('10s 超时扫地（已配对与附近同一套）', () {
+    test('10s 超时扫地（已配对与附近同一套）', () async {
       registry.onAnnounce(announce('c' * 64));
       expect(registry.nearby, hasLength(1));
       now += 9999;
-      registry.sweepExpired();
+      await registry.sweepExpired();
       expect(registry.nearby, hasLength(1));
       now += 1;
-      registry.sweepExpired();
+      await registry.sweepExpired();
       expect(registry.nearby, isEmpty);
 
+      // 无 verify 回调时已配对也直接摘（兼容旧行为）。
       registry.onAnnounce(announce('a' * 64));
       expect(registry.onlinePaired, hasLength(1));
       now += 10000;
-      registry.sweepExpired();
+      await registry.sweepExpired();
       expect(registry.onlinePaired, isEmpty);
     });
 
-    test('心跳续命：announce 刷新 lastSeen（已配对同样）', () {
+    test('心跳续命：announce 刷新 lastSeen（已配对同样）', () async {
       registry.onAnnounce(announce('a' * 64));
       for (var i = 0; i < 5; i++) {
         now += announceInterval.inMilliseconds;
         registry.onAnnounce(announce('a' * 64));
-        registry.sweepExpired();
+        await registry.sweepExpired();
         expect(registry.onlinePaired, hasLength(1));
       }
+    });
+
+    test('方案A：已配对超时 ping 通则续命不摘', () async {
+      registry.onAnnounce(announce('a' * 64));
+      now += offlineTimeout.inMilliseconds;
+      final pinged = <String>[];
+      await registry.sweepExpired(
+        verifyPairedReachable: (peer) async {
+          pinged.add(peer.fingerprint);
+          return true;
+        },
+      );
+      expect(pinged, ['a' * 64]);
+      expect(registry.onlinePaired, hasLength(1));
+      // 续命后未再超时则不再 ping
+      await registry.sweepExpired(
+        verifyPairedReachable: (_) async => false,
+      );
+      expect(registry.onlinePaired, hasLength(1));
+    });
+
+    test('方案A：已配对超时 ping 不通则标灰', () async {
+      registry.onAnnounce(announce('a' * 64));
+      now += offlineTimeout.inMilliseconds;
+      await registry.sweepExpired(
+        verifyPairedReachable: (_) async => false,
+      );
+      expect(registry.onlinePaired, isEmpty);
+    });
+
+    test('方案A：ping 进行中若 announce 续命则失败也不摘', () async {
+      registry.onAnnounce(announce('a' * 64));
+      now += offlineTimeout.inMilliseconds;
+      final gate = Completer<bool>();
+      final sweeping = registry.sweepExpired(
+        verifyPairedReachable: (_) => gate.future,
+      );
+      expect(registry.onlinePaired, hasLength(1));
+      // 门闸未完成时 UDP 回来
+      now += 1000;
+      registry.onAnnounce(announce('a' * 64));
+      gate.complete(false);
+      await sweeping;
+      expect(registry.onlinePaired, hasLength(1));
     });
 
     test('markReachable 可本地注入在线（不替代 announce 续命）', () {

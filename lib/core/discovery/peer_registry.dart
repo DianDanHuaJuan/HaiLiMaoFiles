@@ -6,7 +6,7 @@ import '../identity/peer.dart';
 import '../network/peer_address.dart';
 import 'discovery_service.dart';
 
-/// 在线设备视图（仅 UDP announce + 超时判离线）。
+/// 在线设备视图（UDP announce 续命；已配对超时可走 HTTPS ping 门闸）。
 class OnlinePeer {
   const OnlinePeer({
     required this.fingerprint,
@@ -63,6 +63,9 @@ class PeerRegistry {
   final int Function()? nowMillis;
 
   final Map<String, OnlinePeer> _online = {};
+  /// fingerprint → 冷静期结束时刻（毫秒）；期内超时不再 ping，直接标灰。
+  final Map<String, int> _pingFailUntilMillis = {};
+  final Set<String> _pingInFlight = {};
   final _onlineController =
       StreamController<List<OnlinePeer>>.broadcast();
   final _nearbyController =
@@ -92,6 +95,7 @@ class PeerRegistry {
         '${payload.host}:${payload.port}';
     final now = _now();
     final existing = _online[payload.fingerprint];
+    _pingFailUntilMillis.remove(payload.fingerprint);
     final next = OnlinePeer(
       fingerprint: payload.fingerprint,
       name: payload.name,
@@ -179,22 +183,125 @@ class PeerRegistry {
     }
   }
 
-  void sweepExpired() {
+  /// 扫过期：未配对 / 无地址 / 无门闸回调 → 直接摘除；
+  /// 已配对且有地址 → 短 ping，通则续命，不通再灰（冷静期内跳过 ping）。
+  Future<void> sweepExpired({
+    Future<bool> Function(OnlinePeer peer)? verifyPairedReachable,
+  }) async {
     final now = _now();
+    final pairedFps = pairedPeers().map((p) => p.fingerprint).toSet();
     final expired = _online.entries
         .where(
           (e) => now - e.value.lastSeenMillis >= offlineTimeout.inMilliseconds,
         )
-        .map((e) => e.key)
+        .map((e) => e.value)
         .toList();
     if (expired.isEmpty) return;
-    ResumeDiag.log('peer.online.sweep', {
-      'fps': expired.map(ResumeDiag.shortFp).join(','),
-    });
-    for (final fp in expired) {
-      _online.remove(fp);
+
+    final toRemove = <String>[];
+    final toVerify = <OnlinePeer>[];
+
+    for (final peer in expired) {
+      final fp = peer.fingerprint;
+      final paired = pairedFps.contains(fp);
+      final hasAddress = PeerAddress.tryParse(peer.address) != null ||
+          _pairedAddress(fp) != null;
+
+      if (!paired ||
+          !hasAddress ||
+          verifyPairedReachable == null) {
+        toRemove.add(fp);
+        continue;
+      }
+
+      final coolUntil = _pingFailUntilMillis[fp] ?? 0;
+      if (now < coolUntil) {
+        toRemove.add(fp);
+        continue;
+      }
+
+      if (_pingInFlight.contains(fp)) continue;
+      toVerify.add(peer);
     }
+
+    if (toRemove.isNotEmpty) {
+      ResumeDiag.log('peer.online.sweep', {
+        'fps': toRemove.map(ResumeDiag.shortFp).join(','),
+        'reason': 'expired',
+      });
+      for (final fp in toRemove) {
+        _online.remove(fp);
+        _pingInFlight.remove(fp);
+      }
+      _emit();
+    }
+
+    if (verifyPairedReachable == null || toVerify.isEmpty) return;
+
+    final slots =
+        presencePingGateMaxConcurrent - _pingInFlight.length;
+    if (slots <= 0) return;
+
+    await Future.wait([
+      for (final peer in toVerify.take(slots))
+        _runPingGate(peer, verifyPairedReachable),
+    ]);
+  }
+
+  Future<void> _runPingGate(
+    OnlinePeer peer,
+    Future<bool> Function(OnlinePeer peer) verify,
+  ) async {
+    final fp = peer.fingerprint;
+    _pingInFlight.add(fp);
+    ResumeDiag.log('peer.online.ping_gate.begin', {
+      'fp': ResumeDiag.shortFp(fp),
+    });
+    var ok = false;
+    try {
+      ok = await verify(peer);
+    } catch (_) {
+      ok = false;
+    } finally {
+      _pingInFlight.remove(fp);
+    }
+
+    final cur = _online[fp];
+    if (cur == null) return;
+
+    if (ok) {
+      _pingFailUntilMillis.remove(fp);
+      _online[fp] = cur.copyWithSeen(millis: _now());
+      ResumeDiag.log('peer.online.ping_gate.ok', {
+        'fp': ResumeDiag.shortFp(fp),
+      });
+      return;
+    }
+
+    _pingFailUntilMillis[fp] =
+        _now() + presencePingFailCooldown.inMilliseconds;
+    // 门闸期间若已有新 announce，勿误摘。
+    if (_now() - cur.lastSeenMillis < offlineTimeout.inMilliseconds) {
+      ResumeDiag.log('peer.online.ping_gate.stale_fail', {
+        'fp': ResumeDiag.shortFp(fp),
+      });
+      return;
+    }
+    _online.remove(fp);
+    ResumeDiag.log('peer.online.ping_gate.fail', {
+      'fp': ResumeDiag.shortFp(fp),
+    });
     _emit();
+  }
+
+  String? _pairedAddress(String fingerprint) {
+    for (final p in pairedPeers()) {
+      if (p.fingerprint != fingerprint) continue;
+      if (PeerAddress.tryParse(p.lastSeenAddress) != null) {
+        return p.lastSeenAddress;
+      }
+    }
+    return null;
   }
 
   Future<void> reloadPaired() async {

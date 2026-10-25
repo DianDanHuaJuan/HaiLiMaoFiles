@@ -27,6 +27,7 @@ class AppSheetBody extends StatelessWidget {
     required this.title,
     required this.child,
     this.subtitle,
+    this.subtitleWidget,
     this.loading = false,
     this.errorText,
     this.onRetry,
@@ -36,8 +37,11 @@ class AppSheetBody extends StatelessWidget {
   /// 标题（首帧即绘，不依赖异步）。
   final String title;
 
-  /// 副标题；null 则不占位。
+  /// 副标题；null 则不占位。与 [subtitleWidget] 二选一，后者优先。
   final String? subtitle;
+
+  /// 自定义副标题（可点链接 / 关闭按钮等）；优先于 [subtitle]。
+  final Widget? subtitleWidget;
 
   /// 主体内容（loading/error 时隐藏）。在等大的主体区内渲染；
   /// 内容应顶对齐布局，超出部分内部滚动（如内嵌 ListView）。
@@ -70,7 +74,10 @@ class AppSheetBody extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (subtitle != null) ...[
+          if (subtitleWidget != null) ...[
+            const SizedBox(height: 6),
+            subtitleWidget!,
+          ] else if (subtitle != null) ...[
             const SizedBox(height: 6),
             Text(
               subtitle!,

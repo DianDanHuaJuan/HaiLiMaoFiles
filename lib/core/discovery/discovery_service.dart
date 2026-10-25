@@ -16,6 +16,15 @@ const offlineTimeout = Duration(seconds: 10);
 /// 在线扫地周期：短于心跳，使 10s 超时不必再等一轮 5s。
 const presenceSweepInterval = Duration(seconds: 1);
 
+/// 方案 A：UDP 超时后对已配对短 ping；成功则续 lastSeen，失败再标灰。
+const presencePingGateTimeout = Duration(milliseconds: 1200);
+
+/// ping 失败后的冷静期：期内再超时直接标灰，避免每秒重 ping。
+const presencePingFailCooldown = Duration(seconds: 40);
+
+/// 同时进行的 presence ping 上限（防局域网风暴）。
+const presencePingGateMaxConcurrent = 3;
+
 /// 前台组播 ensure 最多尝试次数（含第一次）。
 const discoveryEnsureMaxAttempts = 3;
 

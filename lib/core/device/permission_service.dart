@@ -1,11 +1,15 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart'
     as permission_handler;
 
 /// 本机权限申请/检查（阶段 A：上传主路径不依赖 MANAGE_EXTERNAL_STORAGE）。
 class PermissionService {
+  static const _notifChannel =
+      MethodChannel('com.diubangwenjian/notification_permission');
+
   Future<bool> requestStoragePermission() async {
     final status = await permission_handler.Permission.storage.request();
     return status.isGranted;
@@ -26,9 +30,32 @@ class PermissionService {
     return status.isGranted;
   }
 
+  /// 安卓 13+：经 Activity 申请 POST_NOTIFICATIONS（系统弹窗）。
   Future<bool> requestNotificationPermission() async {
-    final status = await permission_handler.Permission.notification.request();
-    return status.isGranted;
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      final granted =
+          await _notifChannel.invokeMethod<bool>('request') ?? false;
+      return granted;
+    } on MissingPluginException {
+      final status =
+          await permission_handler.Permission.notification.request();
+      return status.isGranted;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> checkNotificationPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await _notifChannel.invokeMethod<bool>('isGranted') ?? false;
+    } on MissingPluginException {
+      final status = await permission_handler.Permission.notification.status;
+      return status.isGranted;
+    } on PlatformException {
+      return false;
+    }
   }
 
   /// NAS 开启前申请媒体 + 全部文件访问。
