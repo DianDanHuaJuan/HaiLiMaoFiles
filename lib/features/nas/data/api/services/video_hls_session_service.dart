@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../../../../../core/storage/mime_types.dart';
+
 /// 查找本机 ffmpeg（不打包；无则 HLS 走 direct）。
 class FfmpegLocator {
   FfmpegLocator({this.extraCandidates = const []});
@@ -63,7 +65,7 @@ class VideoHlsSessionService {
         'mode': 'direct',
         'contentPath':
             '/api/v1/files/content?rootId=${Uri.encodeQueryComponent(rootId)}&name=${Uri.encodeQueryComponent(fileName)}',
-        'mimeHint': _mimeHint(fileName),
+        'mimeHint': MimeTypes.fromFileNameOrOctet(fileName),
       };
     }
 
@@ -106,7 +108,7 @@ class VideoHlsSessionService {
             'mode': 'direct',
             'contentPath':
                 '/api/v1/files/content?rootId=${Uri.encodeQueryComponent(rootId)}&name=${Uri.encodeQueryComponent(fileName)}',
-            'mimeHint': _mimeHint(fileName),
+            'mimeHint': MimeTypes.fromFileNameOrOctet(fileName),
             'ffmpegNote': 'transcode failed, fallback direct',
           };
         }
@@ -126,22 +128,8 @@ class VideoHlsSessionService {
         'mode': 'direct',
         'contentPath':
             '/api/v1/files/content?rootId=${Uri.encodeQueryComponent(rootId)}&name=${Uri.encodeQueryComponent(fileName)}',
-        'mimeHint': _mimeHint(fileName),
+        'mimeHint': MimeTypes.fromFileNameOrOctet(fileName),
       };
-    }
-  }
-
-  String _mimeHint(String name) {
-    final ext = p.extension(name).toLowerCase();
-    switch (ext) {
-      case '.mp4':
-        return 'video/mp4';
-      case '.webm':
-        return 'video/webm';
-      case '.mkv':
-        return 'video/x-matroska';
-      default:
-        return 'application/octet-stream';
     }
   }
 }

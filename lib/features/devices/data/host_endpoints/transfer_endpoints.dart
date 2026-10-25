@@ -157,33 +157,7 @@ class PayloadEndpoint {
         }
 
         final length = await file.length();
-        final range = request.headers['range'];
-        if (range != null && range.startsWith('bytes=')) {
-          final spec = range.substring(6);
-          final parts = spec.split('-');
-          final start = int.tryParse(parts[0]) ?? 0;
-          final end = parts.length > 1 && parts[1].isNotEmpty
-              ? (int.tryParse(parts[1]) ?? (length - 1))
-              : length - 1;
-          if (start < 0 || end >= length || start > end) {
-            return Response(416, body: 'invalid range');
-          }
-          final sliceLen = end - start + 1;
-          return Response(
-            206,
-            body: _openFileRangeStream(file, start, end),
-            headers: {
-              'content-type': 'application/octet-stream',
-              'content-length': '$sliceLen',
-              'content-range': 'bytes $start-$end/$length',
-              'accept-ranges': 'bytes',
-              'x-sha256': task.sha256Hex ?? '',
-              'x-file-name': Uri.encodeComponent(task.fileName),
-            },
-          );
-        }
-
-        // 完整顺序读：边读边算 SHA，供回执对齐（不阻塞报价）。
+        // 完整顺序读：边读边算 SHA，供回执对齐（不做单文件 Range 续传）。
         final acc = _sha256.accumulator();
         final stream = _hashTeeStream(
           file.openRead(),
@@ -197,34 +171,11 @@ class PayloadEndpoint {
           headers: {
             'content-type': 'application/octet-stream',
             'content-length': '$length',
-            'accept-ranges': 'bytes',
             'x-sha256': task.sha256Hex ?? '',
             'x-file-name': Uri.encodeComponent(task.fileName),
           },
         );
       };
-}
-
-Stream<List<int>> _openFileRangeStream(
-  File file,
-  int start,
-  int endInclusive,
-) async* {
-  final raf = await file.open();
-  try {
-    await raf.setPosition(start);
-    var remaining = endInclusive - start + 1;
-    const chunkSize = 64 * 1024;
-    while (remaining > 0) {
-      final n = remaining > chunkSize ? chunkSize : remaining;
-      final bytes = await raf.read(n);
-      if (bytes.isEmpty) break;
-      remaining -= bytes.length;
-      yield bytes;
-    }
-  } finally {
-    await raf.close();
-  }
 }
 
 Stream<List<int>> _hashTeeStream(

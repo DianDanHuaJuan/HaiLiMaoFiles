@@ -32,8 +32,6 @@ class GalleryOriginalDownloadState {
 
   bool get isSaved => hasPublicUri;
 
-  bool get canSaveToPublic => isOriginalReady && !hasPublicUri && !isSaving;
-
   bool get hasFailure =>
       errorMessage != null && errorMessage!.trim().isNotEmpty;
 

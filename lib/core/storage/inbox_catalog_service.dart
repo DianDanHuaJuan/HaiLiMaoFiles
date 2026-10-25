@@ -39,12 +39,10 @@ class InboxCatalogService {
   }
 
   Future<ShareWriteResult> receiveFile({
-    required String peerFingerprint,
     required String preferredFileName,
     required List<int> bytes,
     String? mimeType,
   }) async {
-    // peerFingerprint 保留以便调用方签名不变；路径不再按 peer 分子目录。
     await ensureCategoryFolders();
     final name = p.basename(preferredFileName);
     final written = await shareWriter.writeBytes(
@@ -61,7 +59,6 @@ class InboxCatalogService {
 
   /// 大文件流式落盘到四分类；调用方负责写入并 close sink，完成后应调用 [notifyWritten]。
   Future<({IOSink sink, ShareWriteResult result})> openReceiveSink({
-    required String peerFingerprint,
     required String preferredFileName,
     int? expectedLength,
     String? mimeType,

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:shelf/shelf.dart';
 
 import '../../../../core/auth/peer_fingerprint_middleware.dart';
-import '../../../../core/common/resume_diag_log.dart'; // RESUME-DIAG
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 
@@ -19,10 +18,7 @@ class PingEndpoint {
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
-        ResumeDiag.log('host.ping.recv', {
-          'from': ResumeDiag.shortFp(peer?.fingerprint),
-          'fromName': peer?.name,
-        });
+
         final identity = await identityService.identity;
         return Response.ok(
           jsonEncode({

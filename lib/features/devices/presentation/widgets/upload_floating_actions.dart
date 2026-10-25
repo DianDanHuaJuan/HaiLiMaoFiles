@@ -6,7 +6,9 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../core/task/transfer_task.dart';
 import '../../../../core/transfer/nas_transfer_service.dart';
 
-/// 对端文件页的上传悬浮球：可拖动，点开后横向展开相册/文件；上传中换成进度条。
+/// 对端文件页的上传悬浮球：可拖动，点开后横向展开相册/文件。
+///
+/// 上传进度统一由壳层 [TransferProgressBar] 展示，此处上传中仅隐藏悬浮球，避免双条叠显。
 class UploadFloatingActions extends StatefulWidget {
   const UploadFloatingActions({
     super.key,
@@ -33,11 +35,8 @@ class _UploadFloatingActionsState extends State<UploadFloatingActions> {
 
   Offset? _uploadOffset;
   bool _menuExpanded = false;
-  String? _uploadFileName;
-  double _uploadProgress = 0;
+  var _isUploading = false;
   late final NasTransferService _xfer;
-
-  bool get _isUploading => _uploadFileName != null;
 
   @override
   void initState() {
@@ -64,29 +63,17 @@ class _UploadFloatingActionsState extends State<UploadFloatingActions> {
 
   Future<void> _refreshUpload() async {
     final tasks = await _xfer.snapshotLiveTasks();
-    TransferTask? current;
-    TransferTask? queued;
+    var uploading = false;
     for (final task in tasks) {
       if (task.type != TransferTaskType.nasUpload) continue;
       if (task.peerFingerprint != widget.peerId) continue;
-      if (task.state == TransferTaskState.transferring) {
-        current = task;
-        break;
-      }
-      queued ??= task;
+      uploading = true;
+      break;
     }
-    current ??= queued;
-    if (!mounted) return;
-    final name = current?.fileName;
-    final progress = current == null || current.sizeBytes <= 0
-        ? 0.0
-        : (current.bytesTransferred / current.sizeBytes).clamp(0.0, 1.0);
-    if (name == _uploadFileName && (progress - _uploadProgress).abs() < 0.01) {
-      return;
-    }
+    if (!mounted || uploading == _isUploading) return;
     setState(() {
-      _uploadFileName = name;
-      _uploadProgress = progress;
+      _isUploading = uploading;
+      if (uploading) _menuExpanded = false;
     });
   }
 
@@ -98,23 +85,8 @@ class _UploadFloatingActionsState extends State<UploadFloatingActions> {
     return Positioned.fill(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (_isUploading) {
-            return Stack(
-              children: [
-                Positioned(
-                  left: 24,
-                  right: 24,
-                  bottom: obstruction + 16,
-                  child: _UploadProgressPill(
-                    fileName: _uploadFileName!,
-                    progress: _uploadProgress,
-                  ),
-                ),
-              ],
-            );
-          }
-
-          if (!widget.showUploadAction) {
+          // 上传中交给壳底栏进度条；本页不另画一条。
+          if (_isUploading || !widget.showUploadAction) {
             return const SizedBox.shrink();
           }
 
@@ -388,68 +360,6 @@ class _UploadOptionBubble extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _UploadProgressPill extends StatelessWidget {
-  const _UploadProgressPill({required this.fileName, required this.progress});
-
-  final String fileName;
-  final double progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final clamped = progress.clamp(0.0, 1.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: Stack(
-        children: [
-          Container(
-            height: 52,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(26),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF000000).withValues(alpha: 0.06),
-                  blurRadius: 12,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-          ),
-          Positioned.fill(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: clamped,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.24),
-                    borderRadius: BorderRadius.circular(26),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '正在上传 $fileName',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF2E3C34),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

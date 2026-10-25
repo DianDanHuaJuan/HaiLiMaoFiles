@@ -33,8 +33,9 @@ void main() {
       expect(response.statusCode, 503);
     });
 
-    test('dashboard 路径在关闭时 503', () async {
-      final response = await build(enabled: false)(req('/api/v1/dashboard'));
+    test('preview 路径在关闭时 503', () async {
+      final response =
+          await build(enabled: false)(req('/api/v1/preview/hls'));
       expect(response.statusCode, 503);
     });
 

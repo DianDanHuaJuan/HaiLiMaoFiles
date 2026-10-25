@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,17 +7,6 @@ import 'package:flutter/foundation.dart';
 /// doc/02 §3.2 core/common). Later phases' shelf middleware and
 /// dio interceptor route their output through this logger.
 abstract final class AppLogger {
-  static const String debugRequestIdHeader = 'x-diubang-debug-request-id';
-
-  static final Random _random = Random.secure();
-
-  /// Creates a request id for end-to-end log correlation.
-  static String createDebugRequestId() {
-    final timestamp = DateTime.now().microsecondsSinceEpoch;
-    final suffix = _random.nextInt(1 << 20).toRadixString(16);
-    return 'req-$timestamp-$suffix';
-  }
-
   static void log(
     String message, {
     required String scope,

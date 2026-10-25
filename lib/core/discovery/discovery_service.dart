@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../common/app_logger.dart';
-import '../common/resume_diag_log.dart'; // RESUME-DIAG
 
 /// 组播地址/端口（doc/01 §五 局域网发现）。
 const discoveryMulticastAddress = '239.255.255.250';
@@ -190,15 +189,12 @@ class DiscoveryService {
   /// 加入组播。已在跑且 [rebuild] 为 false 时直接成功。
   /// 返回是否已 listen + 心跳就绪。
   Future<bool> start({bool rebuild = false}) async {
-    ResumeDiag.log('nas.udp.start.begin', {
-      'rebuild': rebuild,
-      'alreadyUp': _socket != null,
-    });
+
     if (rebuild) {
       await stop();
     }
     if (_socket != null) {
-      ResumeDiag.log('nas.udp.start.skipAlreadyUp');
+
       return true;
     }
     if (_starting) return false;
@@ -234,14 +230,6 @@ class DiscoveryService {
 
         _announceController.add(normalized);
 
-        if (ResumeDiag.isHot) {
-          ResumeDiag.log('nas.udp.recv', {
-            'fp': ResumeDiag.shortFp(normalized.fingerprint),
-            'host': normalized.host,
-            'nas': normalized.nas,
-            'wantReply': normalized.wantReply,
-          });
-        }
 
         if (normalized.wantReply) {
           _maybeUnicastReply(to: datagram.address);
@@ -258,12 +246,12 @@ class DiscoveryService {
         '(${announceInterval.inSeconds}s / offline ${offlineTimeout.inSeconds}s)',
         scope: 'discovery',
       );
-      ResumeDiag.log('nas.udp.start.ok');
+
       socket = null;
       return true;
     } catch (error) {
       AppLogger.log('Discovery start failed: $error', scope: 'discovery');
-      ResumeDiag.log('nas.udp.start.fail', {'error': '$error'});
+
       final leftover = _socket ?? socket;
       _socket = null;
       if (leftover != null) {
@@ -282,7 +270,7 @@ class DiscoveryService {
   void announceNow() => _sendMulticastAnnounce();
 
   Future<void> stop() async {
-    ResumeDiag.log('nas.udp.stop', {'hadSocket': _socket != null});
+
     _heartbeat?.cancel();
     _heartbeat = null;
     final socket = _socket;
@@ -302,12 +290,6 @@ class DiscoveryService {
     if (socket == null) return;
     final payload = self();
     if (payload.fingerprint.isEmpty) return;
-    if (ResumeDiag.isHot) {
-      ResumeDiag.log('nas.udp.send', {
-        'host': payload.host,
-        'nas': payload.nas,
-      });
-    }
     final bytes = utf8.encode(jsonEncode(
       payload.copyWith(wantReply: true).toJson(),
     ));

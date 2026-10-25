@@ -5,7 +5,6 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth/peer_fingerprint_middleware.dart';
 import '../../core/common/app_logger.dart';
-import '../../core/common/resume_diag_log.dart'; // RESUME-DIAG
 import '../../core/common/key_value_store.dart';
 import '../../core/database/app_database.dart';
 import '../../core/device/device_file_service.dart';
@@ -55,7 +54,6 @@ import '../../features/devices/data/repositories/chat_repository.dart';
 import '../../features/nas/application/nas_service_switch.dart';
 import '../../features/nas/application/start_nas_service_use_case.dart';
 import '../../features/nas/application/stop_nas_service_use_case.dart';
-import '../../features/nas/data/api/services/dashboard_payload_builder.dart';
 import '../../features/nas/data/api/services/thumbnail_service.dart';
 import '../../core/storage/backup_receive_service.dart';
 import '../../core/storage/inbox_catalog_service.dart';
@@ -122,7 +120,6 @@ class ServiceLocator {
   SharePathResolver? _sharePathResolver;
   NasShareScope? _nasShareScope;
   ThumbnailService? _thumbnailService;
-  DashboardPayloadBuilder? _dashboardBuilder;
   BackupReceiveService? _backupReceive;
   BackupEngine? _backupEngine;
   BackupLocalStore? _backupLocalStore;
@@ -650,11 +647,7 @@ class ServiceLocator {
       mediaLibrary: mediaLibraryService(),
       inboxCatalog: inboxCatalogService(),
       backupReceive: backupReceiveService(),
-      dashboardBuilder: dashboardPayloadBuilder(),
-      deviceIdentity: deviceIdentityService,
-      storageRootStore: storageRootStore(),
       shareScope: nasShareScope(),
-      isNasEnabled: () => isNasServiceEnabled,
     );
     _nasStackMounted = true;
   }
@@ -667,12 +660,6 @@ class ServiceLocator {
 
   ThumbnailService thumbnailService() =>
       _thumbnailService ??= ThumbnailService();
-
-  DashboardPayloadBuilder dashboardPayloadBuilder() =>
-      _dashboardBuilder ??= DashboardPayloadBuilder(
-        readStats: () => localSystemStatsSource().read(),
-        rootStore: storageRootStore(),
-      );
 
   BackupReceiveService backupReceiveService() =>
       _backupReceive ??= BackupReceiveService(
@@ -1025,12 +1012,7 @@ class ServiceLocator {
       _addressFuture = Future.value(hostAddress);
     }
     final result = await _discoveryForegroundGuard().ensure(rebuild: rebuild);
-    ResumeDiag.log('nas.ensureDiscovery', {
-      'rebuild': rebuild,
-      'ok': result.ok,
-      'status': result.status.name,
-      'addr': hostAddress,
-    });
+
     if (result.ok) {
       discoveryService().announceNow();
     }
@@ -1042,40 +1024,16 @@ class ServiceLocator {
       ensureDiscovery(rebuild: false);
 
   void onAppPaused() {
-    ResumeDiag.markPaused(); // RESUME-DIAG
-    ResumeDiag.log('nas.paused', {
-      'nas': isNasServiceEnabled,
-      'hostUp': _hostService?.isRunning,
-      'discoveryUp': _discoveryService?.isRunning,
-      'paired': pairedPeers.value.length,
-    });
     _discoveryFailurePrompted = false;
   }
 
   /// 回到前台：拆再建组播。弹窗由 UI 根据 [discoveryAlert] 决定。
   Future<DiscoveryEnsureResult> onAppResumed() async {
-    ResumeDiag.markResumed(); // RESUME-DIAG
-    ResumeDiag.log('nas.resume.begin', {
-      'nas': isNasServiceEnabled,
-      'hostUp': _hostService?.isRunning,
-      'discoveryUp': _discoveryService?.isRunning,
-      'addr': hostAddress,
-      'paired': pairedPeers.value.length,
-      'online': peerRegistry().onlinePaired.length,
-    });
     // 反影子：若进程曾被杀，running 降为 paused，不自动弹窗续传。
     unawaited(backupEngine().bootstrap());
     unawaited(categoryDownloadEngine().bootstrap());
-    final sw = Stopwatch()..start();
     final result = await ensureDiscovery(rebuild: true);
-    ResumeDiag.log('nas.resume.discoveryDone', {
-      'ok': result.ok,
-      'status': result.status.name,
-      'ms': sw.elapsedMilliseconds,
-      'discoveryUp': discoveryService().isRunning,
-    });
     _publishDiscoveryResult(result);
-    ResumeDiag.log('nas.resume.end', {'ms': sw.elapsedMilliseconds});
     return result;
   }
 
@@ -1141,11 +1099,7 @@ class ServiceLocator {
       final address = PeerAddress.format(payload.host, payload.port);
       if (address == null) return;
       if (existing.lastSeenAddress == address) return;
-      ResumeDiag.log('peer.announce.addrChange', {
-        'fp': ResumeDiag.shortFp(payload.fingerprint),
-        'from': existing.lastSeenAddress,
-        'to': address,
-      });
+
       await repo.updateLastSeenAddress(payload.fingerprint, address);
       await refreshPairedPeers();
       peerApiClient().invalidate(payload.fingerprint);

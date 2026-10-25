@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../common/app_logger.dart';
-import '../common/resume_diag_log.dart'; // RESUME-DIAG
 import '../identity/peer.dart';
 import '../network/peer_address.dart';
 import 'discovery_service.dart';
@@ -121,13 +120,6 @@ class PeerRegistry {
         scope: 'discovery',
       );
     }
-    if (ResumeDiag.isHot) {
-      ResumeDiag.log('peer.announce.seen', {
-        'fp': ResumeDiag.shortFp(payload.fingerprint),
-        'nas': payload.nas,
-        'paired': pairedPeers().any((p) => p.fingerprint == payload.fingerprint),
-      });
-    }
     if (meaningful) {
       _emit();
     }
@@ -154,11 +146,7 @@ class PeerRegistry {
       lastSeenMillis: _now(),
       nasService: nasService ?? existing?.nasService ?? false,
     );
-    ResumeDiag.log('peer.online.reachable', {
-      'fp': ResumeDiag.shortFp(fingerprint),
-      'addr': address,
-      'wasInTable': existing != null,
-    });
+
     _emit();
   }
 
@@ -176,9 +164,7 @@ class PeerRegistry {
   /// 吊销 / 指纹被替代时立刻从在线表拿掉（不经过 10s 超时）。
   void markUnreachable(String fingerprint) {
     if (_online.remove(fingerprint) != null) {
-      ResumeDiag.log('peer.online.unreachable', {
-        'fp': ResumeDiag.shortFp(fingerprint),
-      });
+
       _emit();
     }
   }
@@ -225,10 +211,7 @@ class PeerRegistry {
     }
 
     if (toRemove.isNotEmpty) {
-      ResumeDiag.log('peer.online.sweep', {
-        'fps': toRemove.map(ResumeDiag.shortFp).join(','),
-        'reason': 'expired',
-      });
+
       for (final fp in toRemove) {
         _online.remove(fp);
         _pingInFlight.remove(fp);
@@ -254,9 +237,7 @@ class PeerRegistry {
   ) async {
     final fp = peer.fingerprint;
     _pingInFlight.add(fp);
-    ResumeDiag.log('peer.online.ping_gate.begin', {
-      'fp': ResumeDiag.shortFp(fp),
-    });
+
     var ok = false;
     try {
       ok = await verify(peer);
@@ -272,9 +253,7 @@ class PeerRegistry {
     if (ok) {
       _pingFailUntilMillis.remove(fp);
       _online[fp] = cur.copyWithSeen(millis: _now());
-      ResumeDiag.log('peer.online.ping_gate.ok', {
-        'fp': ResumeDiag.shortFp(fp),
-      });
+
       return;
     }
 
@@ -282,15 +261,11 @@ class PeerRegistry {
         _now() + presencePingFailCooldown.inMilliseconds;
     // 门闸期间若已有新 announce，勿误摘。
     if (_now() - cur.lastSeenMillis < offlineTimeout.inMilliseconds) {
-      ResumeDiag.log('peer.online.ping_gate.stale_fail', {
-        'fp': ResumeDiag.shortFp(fp),
-      });
+
       return;
     }
     _online.remove(fp);
-    ResumeDiag.log('peer.online.ping_gate.fail', {
-      'fp': ResumeDiag.shortFp(fp),
-    });
+
     _emit();
   }
 

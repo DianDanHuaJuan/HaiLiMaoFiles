@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -18,14 +17,11 @@ import 'package:diubangwenjian/core/storage/share_writer.dart';
 import 'package:diubangwenjian/core/storage/storage_constants.dart';
 import 'package:diubangwenjian/core/storage/storage_root.dart';
 import 'package:diubangwenjian/core/storage/storage_root_store.dart';
-import 'package:diubangwenjian/features/nas/data/api/handlers/dashboard_handlers.dart';
+import 'package:diubangwenjian/core/storage/inbox_catalog_service.dart';
 import 'package:diubangwenjian/features/nas/data/api/handlers/media_and_mgmt_handlers.dart';
-import 'package:diubangwenjian/features/nas/data/api/services/dashboard_payload_builder.dart';
 import 'package:diubangwenjian/features/nas/data/api/services/thumbnail_service.dart';
-import 'package:diubangwenjian/features/nas/data/inbox/inbox_catalog_service.dart';
 import 'package:diubangwenjian/features/nas/data/share_path_resolver.dart';
 import 'package:diubangwenjian/features/nas/data/webdav/handlers/propfind_handler.dart';
-import 'package:diubangwenjian/core/storage/local_system_stats.dart';
 
 void main() {
   late Directory tempDir;
@@ -117,24 +113,6 @@ void main() {
     expect(await f.exists(), isFalse);
   });
 
-  test('dashboard 返回内存磁盘字段', () async {
-    final builder = DashboardPayloadBuilder(
-      readStats: () async => const LocalSystemStats(
-        memTotalBytes: 100,
-        memAvailBytes: 40,
-        storageTotalBytes: 1000,
-        storageAvailBytes: 600,
-      ),
-      rootStore: roots,
-    );
-    final handler = DashboardHandler(builder: builder).handler;
-    final response = await handler(authed('GET', DashboardHandler.path));
-    expect(response.statusCode, 200);
-    final map = jsonDecode(await response.readAsString()) as Map;
-    expect(map['memTotalBytes'], 100);
-    expect(map['storageAvailBytes'], 600);
-  });
-
   test('WebDAV PUT 写入共享根四分类', () async {
     final inbox = InboxCatalogService(
       rootStore: roots,
@@ -148,7 +126,6 @@ void main() {
         required peerFingerprint,
       }) async {
         final r = await inbox.receiveFile(
-          peerFingerprint: peerFingerprint,
           preferredFileName: preferredFileName,
           bytes: bytes,
         );

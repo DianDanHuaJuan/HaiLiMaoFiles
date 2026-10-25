@@ -2,14 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:diubangwenjian/core/device/local_media_picker.dart';
 import 'package:diubangwenjian/core/device/local_pick_facade.dart';
+import 'package:diubangwenjian/core/storage/mime_types.dart';
 
 void main() {
-  group('guessMimeTypeFromFileName', () {
+  group('MimeTypes.fromFileName', () {
     test('常见图片/视频扩展名', () {
-      expect(guessMimeTypeFromFileName('a.JPG'), 'image/jpeg');
-      expect(guessMimeTypeFromFileName('b.png'), 'image/png');
-      expect(guessMimeTypeFromFileName('c.mp4'), 'video/mp4');
-      expect(guessMimeTypeFromFileName('d.pdf'), isNull);
+      expect(MimeTypes.fromFileName('a.JPG'), 'image/jpeg');
+      expect(MimeTypes.fromFileName('b.png'), 'image/png');
+      expect(MimeTypes.fromFileName('c.mp4'), 'video/mp4');
+      expect(MimeTypes.fromFileName('d.pdf'), isNull);
+      expect(MimeTypes.fromFileNameOrOctet('d.pdf'), 'application/octet-stream');
     });
   });
 

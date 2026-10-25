@@ -83,95 +83,6 @@ class ThumbnailHandler {
       };
 }
 
-/// POST /api/v1/thumbnails/batch
-class BatchThumbnailHandler {
-  static const path = NasApiPaths.thumbnailsBatch;
-
-  BatchThumbnailHandler({
-    required this.resolver,
-    required this.thumbnails,
-    required this.mediaLibrary,
-    this.shareScope,
-  });
-
-  final SharePathResolver resolver;
-  final ThumbnailService thumbnails;
-  final MediaLibraryService mediaLibrary;
-  final NasShareScope? shareScope;
-
-  Handler get handler => (Request request) async {
-        final peer = request.context[peerKey] as Peer?;
-        if (peer == null) return Response.unauthorized('peer required');
-        Map<String, dynamic> body;
-        try {
-          body = jsonDecode(await request.readAsString()) as Map<String, dynamic>;
-        } catch (_) {
-          return Response.badRequest(body: 'invalid json');
-        }
-        final max = (body['max'] as num?)?.toInt() ?? 128;
-        final items = body['items'] as List<dynamic>? ?? const [];
-        final out = <Map<String, dynamic>>[];
-        const limit = 4;
-        for (var i = 0; i < items.length; i += limit) {
-          final slice = items.skip(i).take(limit).toList();
-          final chunk = await Future.wait(slice.map((rawItem) async {
-            final m = Map<String, dynamic>.from(rawItem as Map);
-            var rootId = m['rootId'] as String? ?? '';
-            final name = m['name'] as String? ?? '';
-            if (rootId.isEmpty || name.isEmpty) {
-              return {'rootId': rootId, 'name': name, 'ok': false};
-            }
-            if (rootId == MediaLibraryService.rootId) {
-              final asset = await mediaLibrary.findByRelativePath(name);
-              if (asset == null || !libraryAssetAllowed(shareScope, asset)) {
-                return {'rootId': rootId, 'name': name, 'ok': false};
-              }
-              final bytes = await mediaLibrary.thumbnailFor(
-                asset,
-                maxPx: max.clamp(32, 512),
-              );
-              if (bytes == null) {
-                return {'rootId': rootId, 'name': name, 'ok': false};
-              }
-              return {
-                'rootId': rootId,
-                'name': name,
-                'ok': true,
-                'jpegBase64': base64Encode(bytes),
-              };
-            }
-            final file = await resolveScopedFile(
-              scope: shareScope,
-              resolver: resolver,
-              rootId: rootId,
-              name: name,
-            );
-            if (file == null || !await file.exists()) {
-              return {'rootId': rootId, 'name': name, 'ok': false};
-            }
-            final bytes = await thumbnails.thumbnailFor(
-              file,
-              maxPx: max.clamp(32, 512),
-            );
-            if (bytes == null) {
-              return {'rootId': rootId, 'name': name, 'ok': false};
-            }
-            return {
-              'rootId': rootId,
-              'name': name,
-              'ok': true,
-              'jpegBase64': base64Encode(bytes),
-            };
-          }));
-          out.addAll(chunk);
-        }
-        return Response.ok(
-          jsonEncode({'items': out}),
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      };
-}
-
 /// POST /api/v1/files/batch-delete
 class BatchDeleteHandler {
   static const path = NasApiPaths.filesBatchDelete;
@@ -264,40 +175,6 @@ class BatchDeleteHandler {
         }
         return Response.ok(
           jsonEncode({'deleted': deleted, 'errors': errors}),
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      };
-}
-
-/// GET /api/v1/device/profile
-class DeviceProfileHandler {
-  static const path = NasApiPaths.deviceProfile;
-
-  DeviceProfileHandler({
-    required this.identityFingerprint,
-    required this.deviceName,
-    required this.model,
-    required this.nasEnabled,
-    required this.shareDisplayName,
-  });
-
-  final Future<String> Function() identityFingerprint;
-  final Future<String> Function() deviceName;
-  final Future<String> Function() model;
-  final bool Function() nasEnabled;
-  final Future<String> Function() shareDisplayName;
-
-  Handler get handler => (Request request) async {
-        final peer = request.context[peerKey] as Peer?;
-        if (peer == null) return Response.unauthorized('peer required');
-        return Response.ok(
-          jsonEncode({
-            'fingerprint': await identityFingerprint(),
-            'name': await deviceName(),
-            'model': await model(),
-            'nas': nasEnabled(),
-            'shareRoot': await shareDisplayName(),
-          }),
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       };

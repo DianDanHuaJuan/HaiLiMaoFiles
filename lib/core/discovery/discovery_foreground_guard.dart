@@ -1,4 +1,3 @@
-import '../common/resume_diag_log.dart'; // RESUME-DIAG
 import 'discovery_service.dart';
 
 enum DiscoveryEnsureStatus {
@@ -69,15 +68,12 @@ class DiscoveryForegroundGuard {
   Future<DiscoveryEnsureResult> _run({required bool rebuild}) async {
     var lastWasNoNetwork = false;
     for (var attempt = 0; attempt < maxAttempts; attempt++) {
-      ResumeDiag.log('nas.udp.ensure.attempt', {
-        'n': attempt + 1,
-        'rebuild': rebuild,
-      });
+
       if (rebuild || attempt > 0) {
         await stop();
       }
       final netOk = await networkReady();
-      ResumeDiag.log('nas.udp.ensure.net', {'ok': netOk, 'n': attempt + 1});
+
       if (!netOk) {
         lastWasNoNetwork = true;
         if (attempt < maxAttempts - 1) {
@@ -87,7 +83,7 @@ class DiscoveryForegroundGuard {
       }
       lastWasNoNetwork = false;
       final ok = await start();
-      ResumeDiag.log('nas.udp.ensure.start', {'ok': ok, 'n': attempt + 1});
+
       if (ok) {
         return const DiscoveryEnsureResult(DiscoveryEnsureStatus.ready);
       }

@@ -6,9 +6,6 @@ abstract final class StorageConstants {
   /// 共享根文件夹名（默认仅落在公共 Download 下）。
   static const folderName = 'diubangfiles';
 
-  /// 历史 inbox 子目录名（新写入已废弃，仅兼容旧路径浏览）。
-  static const inboxFolder = 'inbox';
-
   /// 设置/概览展示用相对路径文案。
   static const displayPathLabel = 'Download/diubangfiles';
 

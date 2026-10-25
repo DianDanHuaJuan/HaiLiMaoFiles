@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
+import '../storage/mime_types.dart';
+
 @visibleForTesting
 bool mediaScanShouldContinue({bool Function()? shouldCancel}) {
   return shouldCancel?.call() != true;
@@ -73,7 +75,7 @@ class LocalMediaPicker {
           localPath: file.path,
           displayName: fileName,
           size: await file.length(),
-          mimeType: guessMimeTypeFromFileName(fileName),
+          mimeType: MimeTypes.fromFileName(fileName),
           createdAt: asset.createDateTime,
           modifiedAt: asset.modifiedDateTime,
           durationSeconds: asset.duration,
@@ -311,7 +313,7 @@ class LocalMediaPicker {
             localPath: file.path,
             displayName: fileName,
             size: await file.length(),
-            mimeType: guessMimeTypeFromFileName(fileName),
+            mimeType: MimeTypes.fromFileName(fileName),
             createdAt: asset.createDateTime,
             modifiedAt: asset.modifiedDateTime,
             durationSeconds: asset.duration,
@@ -941,25 +943,6 @@ class LocalMediaScanProgress {
   final int totalAssets;
   final int discoveredItems;
   final int unavailableCount;
-}
-
-String? guessMimeTypeFromFileName(String fileName) {
-  final ext = p.extension(fileName).toLowerCase();
-  return switch (ext) {
-    '.jpg' || '.jpeg' => 'image/jpeg',
-    '.png' => 'image/png',
-    '.webp' => 'image/webp',
-    '.gif' => 'image/gif',
-    '.bmp' => 'image/bmp',
-    '.heic' || '.heif' => 'image/heic',
-    '.mp4' => 'video/mp4',
-    '.mov' => 'video/quicktime',
-    '.mkv' => 'video/x-matroska',
-    '.avi' => 'video/x-msvideo',
-    '.webm' => 'video/webm',
-    '.3gp' => 'video/3gpp',
-    _ => null,
-  };
 }
 
 class LocalMediaPickResult {

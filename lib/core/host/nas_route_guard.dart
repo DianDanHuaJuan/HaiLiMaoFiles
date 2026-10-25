@@ -7,11 +7,8 @@ Middleware nasRouteGuard({
     '/api/v1/files',
     '/api/v1/storage',
     '/api/v1/thumbnail',
-    '/api/v1/thumbnails',
-    '/api/v1/dashboard',
     '/api/v1/backup',
     '/api/v1/preview',
-    '/api/v1/device/profile',
     '/dav',
   },
 }) {

@@ -3,7 +3,6 @@ package com.diubangwenjian
 import android.app.Application
 import android.content.Context
 import com.diubangwenjian.bridge.BatteryOptimizationBridge
-import com.diubangwenjian.bridge.IdentityKeyStoreBridge
 import com.diubangwenjian.bridge.MediaStoreBridge
 import com.diubangwenjian.bridge.MulticastLockBridge
 import com.diubangwenjian.bridge.NasKeepAliveBridge
@@ -23,7 +22,6 @@ class WenJianApplication : Application() {
     }
 
     fun registerBridges(flutterEngine: FlutterEngine) {
-        IdentityKeyStoreBridge.register(flutterEngine)
         MulticastLockBridge.register(flutterEngine)
         SystemStatsBridge.register(flutterEngine)
         StorageVolumesBridge.register(flutterEngine)

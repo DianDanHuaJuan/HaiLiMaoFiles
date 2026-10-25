@@ -31,9 +31,6 @@ class ChatOfferMediaCache {
   final int maxTotalBytes;
   final Duration maxAge;
 
-  /// 兼容旧调用方。
-  int get maxBytesPerFile => maxBytesPerImage;
-
   Future<Directory>? _dirFuture;
 
   Future<Directory> _dir() {

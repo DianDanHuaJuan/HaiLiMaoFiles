@@ -10,6 +10,7 @@ import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/media_library_service.dart';
+import '../../../../../core/storage/mime_types.dart';
 import '../../../../../core/storage/share_reader.dart';
 import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
@@ -392,7 +393,7 @@ class FileContentHandler {
             file: file,
             length: length,
             fileName: name,
-            mimeType: guessMime(name),
+            mimeType: MimeTypes.fromFileNameOrOctet(name),
           );
         }
         if (shareScope?.isCustom == true) {
@@ -409,7 +410,7 @@ class FileContentHandler {
             file: file,
             length: length,
             fileName: name,
-            mimeType: guessMime(name),
+            mimeType: MimeTypes.fromFileNameOrOctet(name),
           );
         }
         if (SharePathResolver.isUnsafeName(rel)) {
@@ -432,7 +433,7 @@ class FileContentHandler {
           file: file,
           length: length,
           fileName: name,
-          mimeType: guessMime(name),
+          mimeType: MimeTypes.fromFileNameOrOctet(name),
         );
       };
 
@@ -477,22 +478,6 @@ class FileContentHandler {
       },
     );
   }
-}
-
-String guessMime(String name) {
-  final ext = p.extension(name).toLowerCase();
-  return switch (ext) {
-    '.jpg' || '.jpeg' => 'image/jpeg',
-    '.png' => 'image/png',
-    '.gif' => 'image/gif',
-    '.webp' => 'image/webp',
-    '.mp4' => 'video/mp4',
-    '.mkv' => 'video/x-matroska',
-    '.mov' => 'video/quicktime',
-    '.webm' => 'video/webm',
-    '.mp3' => 'audio/mpeg',
-    _ => 'application/octet-stream',
-  };
 }
 
 Response fileRangeResponse({

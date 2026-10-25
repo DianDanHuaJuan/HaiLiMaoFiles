@@ -9,10 +9,7 @@ abstract final class NasApiPaths {
   static const storageVolumes = '/api/v1/storage/volumes';
 
   static const thumbnail = '/api/v1/thumbnail';
-  static const thumbnailsBatch = '/api/v1/thumbnails/batch';
 
-  static const deviceProfile = '/api/v1/device/profile';
-  static const dashboard = '/api/v1/dashboard';
   static const backupPreflight = '/api/v1/backup/preflight';
   static const backupExists = '/api/v1/backup/exists';
   static const backupUpload = '/api/v1/backup/upload';

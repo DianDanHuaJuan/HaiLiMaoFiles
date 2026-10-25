@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import android.util.Log
 import com.diubangwenjian.WenJianApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,7 +12,6 @@ import io.flutter.plugin.common.MethodChannel
 object BatteryOptimizationBridge {
 
     private const val CHANNEL = "com.diubangwenjian/battery_optimization"
-    private const val TAG = "BatteryOptBridge"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -41,7 +39,6 @@ object BatteryOptimizationBridge {
         }
         try {
             appContext.startActivity(intent)
-            Log.i(TAG, "opened APPLICATION_DETAILS")
         } catch (e: ActivityNotFoundException) {
             throw IllegalStateException("无法打开系统应用详情页", e)
         } catch (e: SecurityException) {

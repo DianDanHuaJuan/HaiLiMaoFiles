@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../storage/mime_types.dart';
 import 'device_file_service.dart';
 import 'local_media_picker.dart';
 import 'permission_service.dart';
@@ -73,7 +74,7 @@ class LocalPickFacade {
           localPath: path,
           displayName: name,
           size: await file.length(),
-          mimeType: guessMimeTypeFromFileName(name),
+          mimeType: MimeTypes.fromFileName(name),
         ),
       );
     }
