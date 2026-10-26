@@ -25,18 +25,29 @@ class StorageRootStore {
   List<StorageRoot>? _cache;
   String? _currentId;
 
+  /// 并发 [ensureCurrent] 共用一次创建（避免双开 `_createDefaultRoot` 撞探测文件）。
+  Future<StorageRoot>? _ensureCurrentInFlight;
+
   /// 确保有可用写根并返回当前写根。
   ///
   /// 若尚无当前根，或当前根落在应用私有目录，则创建/切到公共默认根。
   Future<StorageRoot> ensureCurrent() async {
     await _load();
-    final current = _findCurrent();
-    if (current != null &&
-        !current.revoked &&
-        !isAppPrivateStoragePath(current.uriOrPath)) {
-      return current;
-    }
+    final ready = _usableCurrent();
+    if (ready != null) return ready;
 
+    // 单飞：并发调用共用一次创建，避免双开探测文件互踩。
+    return _ensureCurrentInFlight ??= _ensureCurrentLocked().whenComplete(() {
+      _ensureCurrentInFlight = null;
+    });
+  }
+
+  Future<StorageRoot> _ensureCurrentLocked() async {
+    await _load();
+    final ready = _usableCurrent();
+    if (ready != null) return ready;
+
+    final current = _findCurrent();
     if (current != null && isAppPrivateStoragePath(current.uriOrPath)) {
       AppLogger.log(
         'discard private current root → recreate public default',
@@ -57,6 +68,16 @@ class StorageRootStore {
     _currentId = created.id;
     await _persist();
     return created;
+  }
+
+  StorageRoot? _usableCurrent() {
+    final current = _findCurrent();
+    if (current != null &&
+        !current.revoked &&
+        !isAppPrivateStoragePath(current.uriOrPath)) {
+      return current;
+    }
+    return null;
   }
 
   Future<StorageRoot?> get current async {
@@ -192,12 +213,27 @@ bool isAppPrivateStoragePath(String path) {
 /// 下载开始前调用：统一申请公共目录写权限并探测可写（避免多任务并发 request）。
 Future<void> ensureShareStorageReady() => resolveDefaultShareDirectory();
 
+Future<Directory>? _resolveDefaultShareInFlight;
+
 /// 解析默认可写共享目录：有且仅有公共 `Download/diubangfiles`，失败则抛错（不回退私有目录）。
+///
+/// 默认路径（无 [tryPublicDownload]）单飞：并发调用共用一次探测。
 Future<Directory> resolveDefaultShareDirectory({
   Future<Directory?> Function()? tryPublicDownload,
 }) async {
-  final publicProbe = tryPublicDownload ?? _tryPublicDownloadDir;
+  // 测试注入探测目录时不走单飞，避免互相串结果。
+  if (tryPublicDownload != null) {
+    return _resolveDefaultShareDirectoryBody(tryPublicDownload);
+  }
+  return _resolveDefaultShareInFlight ??=
+      _resolveDefaultShareDirectoryBody(_tryPublicDownloadDir).whenComplete(() {
+    _resolveDefaultShareInFlight = null;
+  });
+}
 
+Future<Directory> _resolveDefaultShareDirectoryBody(
+  Future<Directory?> Function() publicProbe,
+) async {
   await _ensureAndroidManageExternalStorage();
 
   final public = await publicProbe();
@@ -216,9 +252,17 @@ Future<Directory> resolveDefaultShareDirectory({
 
   try {
     await public.create(recursive: true);
-    final probe = File(p.join(public.path, '.write_probe'));
+    // 唯一探测文件名：避免并发写/删同一 `.write_probe` 被误判为「不可写」。
+    final probe = File(
+      p.join(
+        public.path,
+        '.write_probe_${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
     await probe.writeAsString('ok', flush: true);
-    await probe.delete();
+    try {
+      await probe.delete();
+    } catch (_) {}
     return public;
   } catch (e) {
     AppLogger.log(

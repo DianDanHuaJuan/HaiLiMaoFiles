@@ -110,6 +110,8 @@ class PeerApiClient {
     required List<int> bytes,
     Map<String, dynamic>? query,
     String contentType = 'application/octet-stream',
+    CancelToken? cancelToken,
+    void Function(int sent, int total)? onSendProgress,
   }) =>
       putStream(
         fingerprint,
@@ -118,6 +120,8 @@ class PeerApiClient {
         contentLength: bytes.length,
         query: query,
         contentType: contentType,
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
       );
 
   /// PUT 流式上传（大文件备份）。
@@ -128,6 +132,8 @@ class PeerApiClient {
     int? contentLength,
     Map<String, dynamic>? query,
     String contentType = 'application/octet-stream',
+    CancelToken? cancelToken,
+    void Function(int sent, int total)? onSendProgress,
   }) async {
     final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
@@ -151,6 +157,8 @@ class PeerApiClient {
         uri.toString(),
         data: stream,
         queryParameters: query,
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
         options: Options(
           headers: headers,
           contentType: contentType,
@@ -163,6 +171,15 @@ class PeerApiClient {
         data: response.data,
       );
     } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) {
+        throw AppException(
+          code: error.error == 'idle_timeout' ? 'idle_timeout' : 'cancelled',
+          message: error.error == 'idle_timeout'
+              ? '传输超时无进度，已跳过'
+              : '上传已取消',
+          originalError: error,
+        );
+      }
       AppLogger.log(
         'putStream failed: ${_classifyDialFailure(error)}',
         scope: 'dial',
@@ -250,6 +267,7 @@ class PeerApiClient {
   /// 流式下载到本地文件（整文件重写；失败删除未完成文件，不做单文件续传）。
   ///
   /// 成功返回写入总字节；[onBytes] 每块回调累计已写字节。
+  /// [cancelToken] 取消时抛 [AppException]（`idle_timeout` / `cancelled`）。
   Future<int?> downloadToFile(
     String fingerprint,
     String path, {
@@ -257,6 +275,7 @@ class PeerApiClient {
     Map<String, dynamic>? query,
     void Function(int cumulativeBytes)? onBytes,
     void Function(List<int> chunk)? onChunk,
+    CancelToken? cancelToken,
   }) async {
     final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
@@ -275,6 +294,7 @@ class PeerApiClient {
       final response = await dio.get<ResponseBody>(
         uri.toString(),
         queryParameters: query,
+        cancelToken: cancelToken,
         options: Options(
           headers: headers,
           responseType: ResponseType.stream,
@@ -314,6 +334,16 @@ class PeerApiClient {
       await _deleteIncompleteDownload(destFile);
       rethrow;
     } on DioException catch (error) {
+      await _deleteIncompleteDownload(destFile);
+      if (CancelToken.isCancel(error)) {
+        throw AppException(
+          code: error.error == 'idle_timeout' ? 'idle_timeout' : 'cancelled',
+          message: error.error == 'idle_timeout'
+              ? '传输超时无进度，已跳过'
+              : '下载已取消',
+          originalError: error,
+        );
+      }
       AppLogger.log(
         'downloadToFile failed: ${_classifyDialFailure(error)}',
         scope: 'dial',
@@ -322,7 +352,6 @@ class PeerApiClient {
           'uri': uri.toString(),
         },
       );
-      await _deleteIncompleteDownload(destFile);
       return null;
     } catch (_) {
       await _deleteIncompleteDownload(destFile);

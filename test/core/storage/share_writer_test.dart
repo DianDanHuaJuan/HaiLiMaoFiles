@@ -138,6 +138,51 @@ void main() {
     expect(await dir.exists(), isTrue);
   });
 
+  test('resolveDefaultShareDirectory 并发探测不因同名 probe 失败', () async {
+    final public = await Directory.systemTemp.createTemp('wenjian_public_race_');
+    addTearDown(() async {
+      if (await public.exists()) await public.delete(recursive: true);
+    });
+    final target = Directory(p.join(public.path, StorageConstants.folderName));
+
+    final results = await Future.wait(
+      List.generate(
+        12,
+        (_) => resolveDefaultShareDirectory(
+          tryPublicDownload: () async => target,
+        ),
+      ),
+    );
+    expect(results.every((d) => d.path == target.path), isTrue);
+    expect(await target.exists(), isTrue);
+  });
+
+  test('ensureCurrent 并发返回同一可用根', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final emptyKv = KeyValueStore(sharedPreferences: prefs);
+    final emptyStore = StorageRootStore(keyValueStore: emptyKv);
+    final public = await Directory.systemTemp.createTemp('wenjian_ensure_');
+    addTearDown(() async {
+      if (await public.exists()) await public.delete(recursive: true);
+    });
+    final target = Directory(p.join(public.path, StorageConstants.folderName));
+
+    await emptyStore.setCurrent(
+      StorageRoot(
+        id: 'shared',
+        kind: StorageRootKind.path,
+        uriOrPath: target.path,
+        displayName: 't',
+        addedAtMs: 1,
+      ),
+    );
+    final roots = await Future.wait(
+      List.generate(8, (_) => emptyStore.ensureCurrent()),
+    );
+    expect(roots.every((r) => r.id == 'shared'), isTrue);
+  });
+
   test('isAppPrivateStoragePath 识别沙箱路径', () {
     expect(
       isAppPrivateStoragePath(

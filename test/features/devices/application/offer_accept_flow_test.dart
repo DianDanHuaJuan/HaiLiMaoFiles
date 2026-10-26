@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -61,6 +62,7 @@ class _StubPeerApi extends PeerApiClient {
     Map<String, dynamic>? query,
     void Function(int cumulativeBytes)? onBytes,
     void Function(List<int> chunk)? onChunk,
+    CancelToken? cancelToken,
   }) async =>
       null;
 }
