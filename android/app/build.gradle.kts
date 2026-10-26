@@ -36,6 +36,14 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    // 丢弃 x86_64（模拟器/极少设备）。Flutter 插件会 clear 并写回三 ABI 的
+    // buildTypes.ndk.abiFilters，defaultConfig 里设无效；用 packaging 从最终 APK 剔除。
+    packaging {
+        jniLibs {
+            excludes += listOf("**/x86_64/**", "**/x86/**")
+        }
+    }
 }
 
 configurations.all {
