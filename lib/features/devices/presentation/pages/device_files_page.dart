@@ -291,6 +291,8 @@ class _DeviceFilesView extends StatelessWidget {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
+          // Flutter 3.38+：带 action 的 SnackBar 默认 persist，不设 false 会一直不消失。
+          persist: false,
           duration: const Duration(seconds: 3),
           content: Text('已加入上传 $n 项'),
           action: SnackBarAction(

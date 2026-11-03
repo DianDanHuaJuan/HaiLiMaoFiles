@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import '../../app/di/service_locator.dart';
 import '../image/media_image_cache.dart';
 import '../protocol/nas_api_paths.dart';
+import '../protocol/thumb_image_tier.dart';
 import '../storage/nas_peer_preview_cache.dart';
 import 'file_entry.dart';
 
@@ -16,6 +17,7 @@ class FileThumbnailLoader {
   static final FileThumbnailLoader instance = FileThumbnailLoader._();
 
   static const _preloadCount = 8;
+  static const _gridPx = ThumbImageTier.gridMaxPx;
 
   GridThumbnailCache get cache => GridThumbnailCache.instance;
 
@@ -24,6 +26,7 @@ class FileThumbnailLoader {
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
       entry: _keyOf(entry),
+      maxPx: _gridPx,
     );
     return cache.peek(key);
   }
@@ -37,6 +40,7 @@ class FileThumbnailLoader {
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
       entry: _keyOf(entry),
+      maxPx: _gridPx,
     );
     return cache.updates.where((k) => k == key).map((_) {});
   }
@@ -71,11 +75,11 @@ class FileThumbnailLoader {
       peerFingerprint: peerFingerprint,
       allowPreload: allowPreload,
       scrollBias: scrollBias,
+      maxPx: _gridPx,
       fetcher: (k) => _fetchKey(
         k,
         isSelf: isSelf,
         peerFingerprint: peerFingerprint,
-        maxPx: 192,
       ),
     );
   }
@@ -84,7 +88,6 @@ class FileThumbnailLoader {
     required FileEntry entry,
     required bool isSelf,
     String? peerFingerprint,
-    int maxPx = 192,
   }) async {
     if (entry.isDirectory || (!entry.isImage && !entry.isVideo)) {
       return null;
@@ -93,7 +96,7 @@ class FileThumbnailLoader {
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
       entry: _keyOf(entry),
-      maxPx: maxPx,
+      maxPx: _gridPx,
     );
     final hit = cache.peek(key);
     if (hit != null) return hit;
@@ -101,7 +104,6 @@ class FileThumbnailLoader {
       _keyOf(entry),
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
-      maxPx: maxPx,
     );
     if (bytes != null && bytes.isNotEmpty) {
       cache.put(key, bytes);
@@ -121,7 +123,6 @@ class FileThumbnailLoader {
     FileEntryKey entry, {
     required bool isSelf,
     String? peerFingerprint,
-    required int maxPx,
   }) async {
     try {
       if (isSelf) {
@@ -130,14 +131,14 @@ class FileThumbnailLoader {
           final lib = serviceLocator.mediaLibraryService();
           final asset = await lib.findByRelativePath(entry.relativePath);
           if (asset != null) {
-            return lib.thumbnailFor(asset, maxPx: maxPx);
+            return lib.thumbnailFor(asset, maxPx: _gridPx);
           }
         }
         final path = entry.absolutePath;
         if (path == null || path.isEmpty) return null;
         final file = File(path);
         if (!await file.exists()) return null;
-        return serviceLocator.thumbnailService().thumbnailFor(file, maxPx: maxPx);
+        return serviceLocator.thumbnailService().thumbnailFor(file, maxPx: _gridPx);
       }
       final fp = peerFingerprint;
       if (fp == null || fp.isEmpty) return null;
@@ -145,9 +146,9 @@ class FileThumbnailLoader {
             fp,
             NasApiPaths.thumbnail,
             query: {
-              'rootId': entry.rootId,
-              'name': entry.relativePath,
-              'max': '$maxPx',
+              NasApiQuery.rootId: entry.rootId,
+              NasApiQuery.name: entry.relativePath,
+              NasApiQuery.type: ThumbImageTier.grid.wireName,
             },
           );
       if (bytes == null || bytes.isEmpty) return null;
@@ -158,10 +159,12 @@ class FileThumbnailLoader {
   }
 }
 
-/// 预览级加载：磁盘缓存 → 网络/本机大缩略图（非原文件）。
+/// 预览级加载：客户端磁盘缓存 → 本机/对端 preview 档（非原文件）。
 class PreviewImageLoader {
   PreviewImageLoader._();
   static final PreviewImageLoader instance = PreviewImageLoader._();
+
+  static const _previewPx = ThumbImageTier.previewMaxPx;
 
   final PreviewDiskCache disk = PreviewDiskCache();
 
@@ -169,12 +172,12 @@ class PreviewImageLoader {
     required FileEntry entry,
     required bool isSelf,
     String? peerFingerprint,
-    int maxPx = 1280,
   }) async {
     final cacheKey = PreviewDiskCache.previewKey(
       rootId: entry.rootId,
       relativePath: entry.relativePath,
-      maxPx: maxPx,
+      maxPx: _previewPx,
+      peerFingerprint: isSelf ? null : peerFingerprint,
     );
     final cached = await disk.getBytes(cacheKey);
     if (cached != null && cached.isNotEmpty) return cached;
@@ -187,7 +190,7 @@ class PreviewImageLoader {
           final lib = serviceLocator.mediaLibraryService();
           final asset = await lib.findByRelativePath(entry.relativePath);
           if (asset != null) {
-            bytes = await lib.thumbnailFor(asset, maxPx: maxPx);
+            bytes = await lib.thumbnailFor(asset, maxPx: _previewPx);
           }
         }
         if (bytes == null) {
@@ -197,7 +200,7 @@ class PreviewImageLoader {
             if (await file.exists()) {
               bytes = await serviceLocator
                   .thumbnailService()
-                  .thumbnailFor(file, maxPx: maxPx);
+                  .thumbnailFor(file, maxPx: _previewPx);
             }
           }
         }
@@ -208,9 +211,9 @@ class PreviewImageLoader {
               fp,
               NasApiPaths.thumbnail,
               query: {
-                'rootId': entry.rootId,
-                'name': entry.relativePath,
-                'max': '$maxPx',
+                NasApiQuery.rootId: entry.rootId,
+                NasApiQuery.name: entry.relativePath,
+                NasApiQuery.type: ThumbImageTier.preview.wireName,
               },
             );
         if (raw != null && raw.isNotEmpty) {
@@ -223,10 +226,7 @@ class PreviewImageLoader {
     if (bytes != null && bytes.isNotEmpty) {
       final file = await disk.putBytes(cacheKey, bytes);
       final fp = peerFingerprint?.trim();
-      if (!isSelf &&
-          fp != null &&
-          fp.isNotEmpty &&
-          file != null) {
+      if (!isSelf && fp != null && fp.isNotEmpty && file != null) {
         await NasPeerPreviewCache.instance.track(
           peerFingerprint: fp,
           absolutePath: file.path,

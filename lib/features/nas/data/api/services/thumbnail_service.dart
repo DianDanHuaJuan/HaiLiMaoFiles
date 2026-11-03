@@ -5,10 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
-/// 缩略图：图片在 isolate 缩放；视频优先 Android loadThumbnail 桥。
+import '../../../../../core/debug/thumb_diag_log.dart';
+
+/// 缩略图：图片优先 Android 原生按 maxPx 采样；失败再 isolate + Dart decode。
+/// 视频走同一 ThumbnailBridge。
 class ThumbnailService {
   ThumbnailService({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('com.diubangwenjian/thumbnail');
+      : _channel = channel ?? const MethodChannel('com.diubangwenjian/thumbnail');
 
   final MethodChannel _channel;
 
@@ -42,14 +45,59 @@ class ThumbnailService {
   }
 
   Future<Uint8List?> _imageThumb(File file, int maxPx) async {
+    if (Platform.isAndroid) {
+      final native = await _nativeThumb(file, maxPx);
+      if (native != null && native.isNotEmpty) {
+        if (ThumbDiagLog.enabled) {
+          ThumbDiagLog.log('TS_NATIVE_OK', {
+            'path': file.path,
+            'bytes': native.length,
+            'maxPx': maxPx,
+          });
+        }
+        return native;
+      }
+      if (ThumbDiagLog.enabled) {
+        ThumbDiagLog.log('TS_NATIVE_MISS', {
+          'path': file.path,
+          'maxPx': maxPx,
+        });
+      }
+    }
     try {
-      return await compute(_imageThumbIsolate, (file.path, maxPx));
-    } catch (_) {
+      final dart = await compute(_imageThumbIsolate, (file.path, maxPx));
+      if (ThumbDiagLog.enabled) {
+        ThumbDiagLog.log('TS_DART_FALLBACK', {
+          'path': file.path,
+          'bytes': dart?.length ?? 0,
+          'ok': dart != null && dart.isNotEmpty,
+        });
+      }
+      return dart;
+    } catch (e) {
+      if (ThumbDiagLog.enabled) {
+        ThumbDiagLog.log('TS_DART_FAIL', {
+          'path': file.path,
+          'error': '$e',
+        });
+      }
       return null;
     }
   }
 
   Future<Uint8List?> _videoThumb(File file, int maxPx) async {
+    final bytes = await _nativeThumb(file, maxPx);
+    if (ThumbDiagLog.enabled) {
+      ThumbDiagLog.log('TS_VIDEO', {
+        'path': file.path,
+        'bytes': bytes?.length ?? 0,
+        'ok': bytes != null && bytes.isNotEmpty,
+      });
+    }
+    return bytes;
+  }
+
+  Future<Uint8List?> _nativeThumb(File file, int maxPx) async {
     try {
       final raw = await _channel.invokeMethod<List<int>>('loadThumbnail', {
         'path': file.path,
@@ -57,13 +105,19 @@ class ThumbnailService {
       });
       if (raw == null || raw.isEmpty) return null;
       return Uint8List.fromList(raw);
-    } catch (_) {
+    } catch (e) {
+      if (ThumbDiagLog.enabled) {
+        ThumbDiagLog.log('TS_NATIVE_ERR', {
+          'path': file.path,
+          'error': '$e',
+        });
+      }
       return null;
     }
   }
 }
 
-/// UI isolate 外解码，避免网格滚动时主线程尖峰。
+/// UI isolate 外解码（原生失败时的回退）；仍会整文件读入，仅作兜底。
 Uint8List? _imageThumbIsolate((String path, int maxPx) args) {
   try {
     final file = File(args.$1);

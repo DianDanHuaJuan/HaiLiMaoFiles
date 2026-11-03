@@ -21,6 +21,8 @@ abstract final class NasApiQuery {
   static const rootId = 'rootId';
   static const path = 'path';
   static const name = 'name';
+  /// 缩略图档位：`grid` | `preview`（见 [ThumbImageTier] / docs/缩略图与预览图缓存方案.md）。
+  static const type = 'type';
   static const max = 'max';
   static const offset = 'offset';
   static const limit = 'limit';

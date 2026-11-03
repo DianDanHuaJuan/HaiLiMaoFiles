@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
@@ -8,6 +9,7 @@ import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/common/app_exception.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
+import '../../../../../core/protocol/thumb_image_tier.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
 import '../../../../../core/storage/incomplete_file.dart';
 import '../../../../../core/storage/media_library_service.dart';
@@ -16,9 +18,10 @@ import '../../../../../core/storage/share_writer.dart';
 import '../../../../../core/transfer/stream_transfer_tuning.dart';
 import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
+import '../services/grid_thumb_disk_cache.dart';
 import '../services/thumbnail_service.dart';
 
-/// GET /api/v1/thumbnail?rootId=&name=&max=256
+/// GET /api/v1/thumbnail?type=grid|preview&rootId=&name=
 class ThumbnailHandler {
   static const path = NasApiPaths.thumbnail;
 
@@ -26,56 +29,72 @@ class ThumbnailHandler {
     required this.resolver,
     required this.thumbnails,
     required this.mediaLibrary,
+    GridThumbDiskCache? gridCache,
     this.shareScope,
-  });
+  }) : gridCache = gridCache ?? GridThumbDiskCache();
 
   final SharePathResolver resolver;
   final ThumbnailService thumbnails;
   final MediaLibraryService mediaLibrary;
+  final GridThumbDiskCache gridCache;
   final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
         if (peer == null) return Response.unauthorized('peer required');
-        var rootId = request.url.queryParameters['rootId'] ?? '';
-        final name = request.url.queryParameters['name'] ?? '';
-        final max =
-            int.tryParse(request.url.queryParameters['max'] ?? '') ?? 256;
+        final rootId = request.url.queryParameters[NasApiQuery.rootId] ?? '';
+        final name = request.url.queryParameters[NasApiQuery.name] ?? '';
+        final tier = ThumbImageTier.tryParse(
+          request.url.queryParameters[NasApiQuery.type],
+        );
         if (rootId.isEmpty || name.isEmpty) {
           return Response.badRequest(body: 'rootId and name required');
         }
-        if (rootId == MediaLibraryService.rootId) {
-          final asset = await mediaLibrary.findByRelativePath(name);
-          if (asset == null) return Response.notFound('file not found');
-          if (!libraryAssetAllowed(shareScope, asset)) {
-            return Response.notFound('file not found');
+        if (tier == null) {
+          return Response.badRequest(body: 'type must be grid or preview');
+        }
+        final maxPx = tier.maxPx;
+
+        Future<List<int>?> generate() async {
+          if (rootId == MediaLibraryService.rootId) {
+            final asset = await mediaLibrary.findByRelativePath(name);
+            if (asset == null) return null;
+            if (!libraryAssetAllowed(shareScope, asset)) return null;
+            return mediaLibrary.thumbnailFor(asset, maxPx: maxPx);
           }
-          final bytes = await mediaLibrary.thumbnailFor(
-            asset,
-            maxPx: max.clamp(32, 512),
+          final file = await resolveScopedFile(
+            scope: shareScope,
+            resolver: resolver,
+            rootId: rootId,
+            name: name,
           );
-          if (bytes == null) return Response.notFound('no thumbnail');
-          return Response.ok(
-            bytes,
-            headers: {
-              'content-type': 'image/jpeg',
-              'content-length': '${bytes.length}',
-              'cache-control': 'private, max-age=3600',
-            },
+          if (file == null || !await file.exists()) return null;
+          return thumbnails.thumbnailFor(file, maxPx: maxPx);
+        }
+
+        List<int>? bytes;
+        if (tier == ThumbImageTier.grid) {
+          final meta = await _sourceMeta(rootId: rootId, name: name);
+          if (meta == null) return Response.notFound('file not found');
+          final key = gridCache.cacheKey(
+            rootId: rootId,
+            name: name,
+            mtimeMs: meta.mtimeMs,
+            sizeBytes: meta.sizeBytes,
           );
+          bytes = await gridCache.getOrPut(key, () async {
+            final raw = await generate();
+            if (raw == null || raw.isEmpty) return null;
+            return Uint8List.fromList(raw);
+          });
+        } else {
+          final raw = await generate();
+          bytes = raw == null || raw.isEmpty ? null : raw;
         }
-        final file = await resolveScopedFile(
-          scope: shareScope,
-          resolver: resolver,
-          rootId: rootId,
-          name: name,
-        );
-        if (file == null || !await file.exists()) {
-          return Response.notFound('file not found');
+
+        if (bytes == null || bytes.isEmpty) {
+          return Response.notFound('no thumbnail');
         }
-        final bytes =
-            await thumbnails.thumbnailFor(file, maxPx: max.clamp(32, 512));
-        if (bytes == null) return Response.notFound('no thumbnail');
         return Response.ok(
           bytes,
           headers: {
@@ -85,6 +104,30 @@ class ThumbnailHandler {
           },
         );
       };
+
+  Future<({int mtimeMs, int sizeBytes})?> _sourceMeta({
+    required String rootId,
+    required String name,
+  }) async {
+    if (rootId == MediaLibraryService.rootId) {
+      final asset = await mediaLibrary.findByRelativePath(name);
+      if (asset == null) return null;
+      if (!libraryAssetAllowed(shareScope, asset)) return null;
+      return (mtimeMs: asset.modifiedAtMs, sizeBytes: asset.sizeBytes);
+    }
+    final file = await resolveScopedFile(
+      scope: shareScope,
+      resolver: resolver,
+      rootId: rootId,
+      name: name,
+    );
+    if (file == null || !await file.exists()) return null;
+    final st = await file.stat();
+    return (
+      mtimeMs: st.modified.millisecondsSinceEpoch,
+      sizeBytes: st.size,
+    );
+  }
 }
 
 /// POST /api/v1/files/batch-delete

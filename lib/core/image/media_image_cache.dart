@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// L2 预览级磁盘缓存（对齐 NASClient TrustedMediaCache：上限 + mtime 淘汰）。
-class PreviewDiskCache {
-  PreviewDiskCache({this.maxBytes = 400 << 20});
+import '../protocol/thumb_image_tier.dart';
 
-  /// 默认约 400MB。
-  final int maxBytes;
+/// L2 预览级磁盘缓存：按文件数上限淘汰（docs/缩略图与预览图缓存方案.md）。
+class PreviewDiskCache {
+  PreviewDiskCache({this.maxEntries = 100});
+
+  /// 最多保留的预览文件数。
+  final int maxEntries;
 
   Future<Directory>? _dirFuture;
 
@@ -75,26 +77,23 @@ class PreviewDiskCache {
     await for (final e in dir.list(followLinks: false)) {
       if (e is File && !e.path.endsWith('.part')) files.add(e);
     }
-    var total = 0;
+    if (files.length <= maxEntries) return;
     final stats = <File, FileStat>{};
     for (final f in files) {
       try {
-        final st = await f.stat();
-        stats[f] = st;
-        total += st.size;
+        stats[f] = await f.stat();
       } catch (_) {}
     }
-    if (total <= maxBytes) return;
     final ordered = stats.keys.toList()
       ..sort(
         (a, b) => stats[a]!.modified.compareTo(stats[b]!.modified),
       );
+    var keep = files.length;
     for (final f in ordered) {
-      if (total <= maxBytes) break;
+      if (keep <= maxEntries) break;
       try {
-        final size = stats[f]?.size ?? 0;
         await f.delete();
-        total -= size;
+        keep--;
       } catch (_) {}
     }
   }
@@ -103,9 +102,14 @@ class PreviewDiskCache {
   static String previewKey({
     required String rootId,
     required String relativePath,
-    int maxPx = 1280,
-  }) =>
-      'preview|$rootId|$relativePath|$maxPx';
+    int maxPx = ThumbImageTier.previewMaxPx,
+    String? peerFingerprint,
+  }) {
+    final peer = (peerFingerprint == null || peerFingerprint.isEmpty)
+        ? 'local'
+        : peerFingerprint;
+    return 'preview|$peer|$rootId|$relativePath|$maxPx';
+  }
 }
 
 /// L0 网格缩略图：视口队列 + 内存 LRU + 有限并发（对齐 NASClient ThumbnailRepository）。

@@ -249,6 +249,7 @@ class _GalleryMediaPage extends StatefulWidget {
 class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   Uint8List? _previewBytes;
   String? _previewPath;
+  var _previewFailed = false;
   bool _loading = true;
   String? _error;
   final NasVideoSession _video = NasVideoSession();
@@ -340,6 +341,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
     if (preview != null && preview.isNotEmpty) {
       setState(() {
         _previewBytes = preview;
+        _previewFailed = false;
         _loading = false;
       });
       return;
@@ -374,29 +376,11 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       return;
     }
 
-    final fp = widget.peerFingerprint;
-    if (fp == null) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '图片不可用';
-      });
-      return;
-    }
-    // 预览失败再退回 content（小图场景）。
-    final bytes = await serviceLocator.peerApiClient().downloadBytes(
-          fp,
-          NasApiPaths.filesContent,
-          query: {
-            'rootId': widget.entry.rootId,
-            'path': widget.entry.relativePath,
-          },
-        );
+    // 远端 preview 失败不升级为原图；保留 grid 占位与「查看原图」。
     if (!mounted) return;
     setState(() {
-      _previewBytes = bytes == null ? null : Uint8List.fromList(bytes);
       _loading = false;
-      if (bytes == null) _error = '图片加载失败';
+      _previewFailed = true;
     });
   }
 
@@ -641,6 +625,17 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
               _previewBytes == null &&
               widget.thumbnail == null)
             _buildPlaceholder(showSpinner: _loading),
+          if (_previewFailed && !showOriginal)
+            Positioned(
+              bottom: 88 + bottomSafe,
+              left: 16,
+              right: 16,
+              child: const Text(
+                '预览加载失败',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+            ),
           // 本机文件已在设备上，无需「查看/下载原图」。
           if (!widget.isSelf)
             Positioned(
