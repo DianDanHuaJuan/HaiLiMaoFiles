@@ -10,6 +10,7 @@ import '../common/app_logger.dart';
 import '../identity/peer.dart';
 import '../identity/peer_repository.dart';
 import '../identity/tls_certificate_builder.dart';
+import '../transfer/stream_transfer_tuning.dart';
 import 'peer_address.dart';
 
 /// 日常受信 API 客户端（doc/02 core/network：peer_api_client）。
@@ -310,7 +311,10 @@ class PeerApiClient {
       final sink = destFile.openWrite(mode: FileMode.write);
       var written = 0;
       try {
-        await for (final chunk in body.stream) {
+        // 按固定块写盘，减少小 chunk 系统调用；进度仍按累计字节回调。
+        await for (final chunk in StreamTransferTuning.bufferDownloadWriteStream(
+          body.stream,
+        )) {
           sink.add(chunk);
           onChunk?.call(chunk);
           written += chunk.length;

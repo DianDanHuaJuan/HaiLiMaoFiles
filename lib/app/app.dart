@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/discovery/discovery_foreground_guard.dart';
+import '../core/device/sleep_disconnect_detector.dart';
 import 'di/service_locator.dart';
 import 'router/app_router.dart';
+import 'router/route_paths.dart';
 import 'theme/app_theme.dart';
 import 'ui/app_dialog.dart';
 import 'ui/stable_keyboard_insets.dart';
@@ -32,10 +34,13 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     serviceLocator.discoveryAlert.addListener(_onDiscoveryAlert);
+    SleepDisconnectDetector.instance.start();
+    SleepDisconnectDetector.instance.alert.addListener(_onSleepDisconnect);
   }
 
   @override
   void dispose() {
+    SleepDisconnectDetector.instance.alert.removeListener(_onSleepDisconnect);
     serviceLocator.discoveryAlert.removeListener(_onDiscoveryAlert);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -57,6 +62,42 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
       if (serviceLocator.discoveryFailurePrompted) return;
       unawaited(_showDiscoveryFailure(result));
     });
+  }
+
+  /// 熄屏断链命中（荣耀/华为休眠断网策略）：一次性引导到保活设置页
+  /// （doc/后台保活改进优化方案.md §4.4(b)）。
+  void _onSleepDisconnect() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final detector = SleepDisconnectDetector.instance;
+      if (!detector.alert.value) return;
+      detector.consumeAlert();
+      unawaited(_showSleepDisconnectGuide());
+    });
+  }
+
+  Future<void> _showSleepDisconnectGuide() async {
+    if (_dialogOpen) return;
+    final nav = DiuBangApp.navigatorKey.currentState;
+    final context = nav?.overlay?.context ?? nav?.context;
+    if (context == null || !context.mounted) return;
+
+    _dialogOpen = true;
+    try {
+      final openGuide = await AppDialog.confirm(
+        context,
+        title: '检测到熄屏后网络被断开',
+        message: '这通常是厂商省电策略：熄屏后系统会休眠断网，'
+            '期间其他设备无法向你发送文件。请在系统设置中开启'
+            '「休眠时始终保持网络连接」，详细步骤可在引导页查看。',
+        cancelLabel: '知道了',
+        okLabel: '查看设置指引',
+      );
+      if (openGuide) {
+        DiuBangApp.router.push(RoutePaths.settingsKeepAlive);
+      }
+    } finally {
+      _dialogOpen = false;
+    }
   }
 
   Future<void> _showDiscoveryFailure(DiscoveryEnsureResult result) async {

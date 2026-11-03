@@ -16,11 +16,14 @@ import '../storage/share_receive_paths.dart';
 import '../storage/share_writer.dart';
 import '../task/transfer_task.dart';
 import '../task/transfer_task_store.dart';
+import 'stream_transfer_tuning.dart';
 import 'transfer_keep_alive.dart';
 
 /// NAS 上传 / 下载任务编排（阶段 F）。
 ///
-/// 上下行串行（[_maxConcurrent]=1）；单文件无进度超过 [_idleTimeout] 则取消并跳下一件。
+/// 上下行串行（[_maxConcurrent]=1）；传输中无字节进展超过
+/// [StreamTransferTuning.midTransferIdleTimeout] 则取消并跳下一件。
+/// 发完等响应不再用发送空闲看门狗（见 [_IdleWatchdog.releaseForResponse]）。
 /// 底栏 / 上传条只认本进程 [liveTaskIds]；库表仅作持久化，冷启动会一刀切收尾非终态 NAS 任务。
 class NasTransferService {
   NasTransferService({
@@ -44,9 +47,6 @@ class NasTransferService {
 
   /// NAS 上下行串行：单 peer 更稳；卡死靠空闲看门狗取消后跳下一件。
   static const _maxConcurrent = 1;
-
-  /// 传输中连续无字节进展超过此时长 → 取消并标失败，继续队列。
-  static const _idleTimeout = Duration(seconds: 10);
   int _active = 0;
   final List<String> _pendingIds = [];
   final Set<String> _runningIds = {};
@@ -307,14 +307,14 @@ class NasTransferService {
       _liveBytes[task.id] = 0;
       _notify();
 
-      var lastReported = 0;
       final cancel = CancelToken();
       final idle = _IdleWatchdog(
-        timeout: _idleTimeout,
+        timeout: StreamTransferTuning.midTransferIdleTimeout,
         onIdle: () {
           if (!cancel.isCancelled) cancel.cancel('idle_timeout');
         },
       );
+      final progress = StreamTransferTuning.downloadProgressThrottler();
       idle.touch();
       late final int? downloaded;
       try {
@@ -329,17 +329,21 @@ class NasTransferService {
           },
           onBytes: (n) {
             idle.touch();
-            if (n - lastReported < 256 * 1024) return;
-            lastReported = n;
-            _liveBytes[task.id] = n;
-            _notify();
-            unawaited(
-              store.updateState(
-                task.id,
-                TransferTaskState.transferring,
-                bytesTransferred: n,
-                localPath: dest.path,
-              ),
+            progress.reportValue(
+              n,
+              totalBytes: task.sizeBytes,
+              onProgress: (reported) {
+                _liveBytes[task.id] = reported;
+                _notify();
+                unawaited(
+                  store.updateState(
+                    task.id,
+                    TransferTaskState.transferring,
+                    bytesTransferred: reported,
+                    localPath: dest.path,
+                  ),
+                );
+              },
             );
           },
         );
@@ -349,6 +353,13 @@ class NasTransferService {
       if (downloaded == null) {
         throw const AppException(code: 'download', message: '下载失败');
       }
+      progress.completeValue(
+        transferredBytes: downloaded,
+        onProgress: (n) {
+          _liveBytes[task.id] = n;
+          _notify();
+        },
+      );
       await _scanner.scanPath(dest.path);
       _liveBytes[task.id] = downloaded;
       await store.updateState(
@@ -419,7 +430,7 @@ class NasTransferService {
     await TransferKeepAlive.start(title: '正在上传', text: task.fileName);
 
     try {
-      final bytes = await file.readAsBytes();
+      final length = await file.length();
       await store.updateState(
         task.id,
         TransferTaskState.transferring,
@@ -428,18 +439,20 @@ class NasTransferService {
       final placed = _uploadTarget(task.remotePath);
       final cancel = CancelToken();
       final idle = _IdleWatchdog(
-        timeout: _idleTimeout,
+        timeout: StreamTransferTuning.midTransferIdleTimeout,
         onIdle: () {
           if (!cancel.isCancelled) cancel.cancel('idle_timeout');
         },
       );
+      final progress = StreamTransferTuning.uploadProgressThrottler();
       idle.touch();
       late final PeerApiResponse? response;
       try {
-        response = await _api.putBytes(
+        response = await _api.putStream(
           task.peerFingerprint,
           NasApiPaths.filesUpload,
-          bytes: bytes,
+          stream: StreamTransferTuning.bufferUploadStream(file.openRead()),
+          contentLength: length,
           cancelToken: cancel,
           query: {
             'name': p.basename(task.fileName),
@@ -448,8 +461,18 @@ class NasTransferService {
           },
           onSendProgress: (sent, total) {
             idle.touch();
-            _liveBytes[task.id] = sent;
-            _notify();
+            if (total > 0 && sent >= total) {
+              // 发完后等对端写盘回包：停止发送空闲看门狗，交给 Dio receiveTimeout。
+              idle.releaseForResponse();
+            }
+            progress.reportValue(
+              sent,
+              totalBytes: total,
+              onProgress: (reported) {
+                _liveBytes[task.id] = reported;
+                _notify();
+              },
+            );
           },
         );
       } finally {
@@ -458,11 +481,18 @@ class NasTransferService {
       if (response == null) {
         throw const AppException(code: 'upload', message: '上传失败');
       }
-      _liveBytes[task.id] = bytes.length;
+      progress.completeValue(
+        transferredBytes: length,
+        onProgress: (n) {
+          _liveBytes[task.id] = n;
+          _notify();
+        },
+      );
+      _liveBytes[task.id] = length;
       await store.updateState(
         task.id,
         TransferTaskState.done,
-        bytesTransferred: bytes.length,
+        bytesTransferred: length,
       );
       _noteUlOk();
       _notify();
@@ -482,6 +512,8 @@ class NasTransferService {
 }
 
 /// 进度空闲看门狗：有进展就重置；超时回调里应 cancel 请求。
+///
+/// [releaseForResponse]：发送已完成，不再用「无发送进度」判定卡死。
 class _IdleWatchdog {
   _IdleWatchdog({
     required this.timeout,
@@ -491,10 +523,18 @@ class _IdleWatchdog {
   final Duration timeout;
   final void Function() onIdle;
   Timer? _timer;
+  var _awaitingResponse = false;
 
   void touch() {
+    if (_awaitingResponse) return;
     _timer?.cancel();
     _timer = Timer(timeout, onIdle);
+  }
+
+  void releaseForResponse() {
+    _awaitingResponse = true;
+    _timer?.cancel();
+    _timer = null;
   }
 
   void dispose() {

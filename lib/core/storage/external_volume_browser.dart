@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import '../file_provider/file_entry.dart';
+import '../transfer/stream_transfer_tuning.dart';
+import 'incomplete_file.dart';
 import 'storage_volumes.dart';
 
 /// 外置卷文件夹浏览（定案：不做分类墙、不做自建媒体索引）。
@@ -111,6 +114,23 @@ class ExternalVolumeBrowser {
     required String fileName,
     required List<int> bytes,
   }) async {
+    return writeFileFromStream(
+      volumePath: volumePath,
+      relativeDir: relativeDir,
+      fileName: fileName,
+      stream: Stream<List<int>>.value(bytes),
+      expectedLength: bytes.length,
+    );
+  }
+
+  /// 流式写入外置卷目录（边收边写）。
+  Future<String?> writeFileFromStream({
+    required String volumePath,
+    required String relativeDir,
+    required String fileName,
+    required Stream<List<int>> stream,
+    int? expectedLength,
+  }) async {
     final root = _norm(volumePath);
     if (root.isEmpty || !await isVolumeMounted(root)) return null;
     final dirRel = relativeDir.replaceAll('\\', '/').trim();
@@ -134,8 +154,26 @@ class ExternalVolumeBrowser {
     if (!await dir.exists()) return null;
     final stored = await _uniqueFileName(dir, baseName);
     final file = File(p.join(dir.path, stored));
-    await file.writeAsBytes(bytes, flush: true);
-    return stored;
+    final sink = file.openWrite();
+    try {
+      await for (final chunk in StreamTransferTuning.bufferUploadStream(stream)) {
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      final len = await file.length();
+      if (len <= 0) {
+        await discardIncompleteFile(file.path);
+        return null;
+      }
+      return stored;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      await discardIncompleteFile(file.path);
+      rethrow;
+    }
   }
 
   Future<String> _uniqueFileName(Directory dir, String preferred) async {

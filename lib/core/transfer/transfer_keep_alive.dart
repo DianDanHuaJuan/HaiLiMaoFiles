@@ -1,29 +1,14 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import '../device/presence_keep_alive.dart';
 
-/// 互传中 Android 前台保活（锁屏大文件）。
+/// 互传中前台保活：委托统一 [PresenceKeepAlive] 传输态。
 class TransferKeepAlive {
-  static const _channel = MethodChannel('com.diubangwenjian/transfer_keepalive');
+  TransferKeepAlive._();
 
   static Future<void> start({
     String title = '文件传输中',
     String text = '正在接收文件',
-  }) async {
-    if (kIsWeb) return;
-    try {
-      await _channel.invokeMethod<void>('start', {
-        'title': title,
-        'text': text,
-      });
-    } catch (_) {
-      // 非 Android / 桥未注册时忽略
-    }
-  }
+  }) =>
+      PresenceKeepAlive.setTransfer(true, title: title, text: text);
 
-  static Future<void> stop() async {
-    if (kIsWeb) return;
-    try {
-      await _channel.invokeMethod<void>('stop');
-    } catch (_) {}
-  }
+  static Future<void> stop() => PresenceKeepAlive.setTransfer(false);
 }

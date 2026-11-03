@@ -85,6 +85,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       onTap: () => context.push(RoutePaths.backupPlans),
                     ),
                     SettingsEntryTile(
+                      icon: Icons.battery_saver_outlined,
+                      title: '后台保活与省电',
+                      onTap: () => context.push(RoutePaths.settingsKeepAlive),
+                    ),
+                    SettingsEntryTile(
                       icon: Icons.info_outline,
                       title: '关于',
                       onTap: () => _comingSoon(context, '关于页建设中'),

@@ -5,11 +5,15 @@ import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
+import '../../../../../core/common/app_exception.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
+import '../../../../../core/storage/incomplete_file.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/share_reader.dart';
+import '../../../../../core/storage/share_writer.dart';
+import '../../../../../core/transfer/stream_transfer_tuning.dart';
 import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
 import '../services/thumbnail_service.dart';
@@ -180,34 +184,39 @@ class BatchDeleteHandler {
       };
 }
 
-/// PUT /api/v1/files/upload?name= —— 写入共享根四分类（按文件名归类）。
+/// PUT /api/v1/files/upload?name= —— 流式写入共享根四分类（按文件名归类）。
 class FileUploadHandler {
   static const path = NasApiPaths.filesUpload;
 
   FileUploadHandler({
-    required this.resolver,
-    required this.writeBytes,
+    required this.openReceiveSink,
+    required this.notifyWritten,
   });
 
-  final SharePathResolver resolver;
-  final Future<({String fileName, String rootId})> Function({
+  /// 打开共享根落盘 sink（本机作为接收方边收边写）。
+  final Future<({IOSink sink, ShareWriteResult result})> Function({
     required String preferredFileName,
-    required List<int> bytes,
-    required String peerFingerprint,
-  }) writeBytes;
+    int? expectedLength,
+  }) openReceiveSink;
+
+  final Future<void> Function(String absolutePath) notifyWritten;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
         if (peer == null) return Response.unauthorized('peer required');
         final name = request.url.queryParameters['name'] ?? '';
-        if (name.isEmpty || SharePathResolver.isUnsafeName(name) || name.contains('/')) {
+        if (name.isEmpty ||
+            SharePathResolver.isUnsafeName(name) ||
+            name.contains('/')) {
           return Response.badRequest(body: 'name required');
         }
-        final bytes = await request.read().fold<List<int>>(
-          <int>[],
-          (prev, chunk) => prev..addAll(chunk),
-        );
+        final fileName = p.basename(name);
         final rootId = request.url.queryParameters['rootId'] ?? '';
+        final expectedLength =
+            request.contentLength != null && request.contentLength! > 0
+                ? request.contentLength
+                : null;
+
         if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
           final browser = ExternalVolumeBrowser();
           final vol = browser.volumePathFromRootId(rootId);
@@ -215,11 +224,12 @@ class FileUploadHandler {
             return Response.badRequest(body: 'invalid external root');
           }
           try {
-            final stored = await browser.writeFile(
+            final stored = await browser.writeFileFromStream(
               volumePath: vol,
               relativeDir: request.url.queryParameters['dir'] ?? '',
-              fileName: p.basename(name),
-              bytes: bytes,
+              fileName: fileName,
+              stream: request.read(),
+              expectedLength: expectedLength,
             );
             if (stored == null) {
               return Response.notFound('external directory not found');
@@ -239,28 +249,62 @@ class FileUploadHandler {
             );
           }
         }
+
+        IOSink? sink;
+        ShareWriteResult? written;
         try {
-          final result = await writeBytes(
-            preferredFileName: p.basename(name),
-            bytes: bytes,
-            peerFingerprint: peer.fingerprint,
+          final opened = await openReceiveSink(
+            preferredFileName: fileName,
+            expectedLength: expectedLength,
           );
+          sink = opened.sink;
+          written = opened.result;
+          await for (final chunk in StreamTransferTuning.bufferUploadStream(
+            request.read(),
+          )) {
+            sink.add(chunk);
+          }
+          await sink.flush();
+          await sink.close();
+          sink = null;
+          final len = await File(written.absolutePath).length();
+          if (len <= 0) {
+            await discardIncompleteFile(written.absolutePath);
+            return Response.badRequest(body: 'empty upload');
+          }
+          await notifyWritten(written.absolutePath);
           return Response.ok(
             jsonEncode({
               'ok': true,
-              'name': result.fileName,
-              'rootId': result.rootId,
+              'name': written.fileName,
+              'rootId': written.rootId,
             }),
             headers: {'content-type': 'application/json; charset=utf-8'},
           );
-        } catch (e) {
+        } on AppException catch (e) {
+          await _abortUpload(sink, written?.absolutePath);
+          final code = e.code == 'storage_no_space' ? 507 : 400;
           return Response(
-            507,
+            code,
+            body: e.message,
+            headers: {'content-type': 'text/plain; charset=utf-8'},
+          );
+        } catch (e) {
+          await _abortUpload(sink, written?.absolutePath);
+          return Response(
+            500,
             body: '$e',
             headers: {'content-type': 'text/plain; charset=utf-8'},
           );
         }
       };
+
+  Future<void> _abortUpload(IOSink? sink, String? path) async {
+    try {
+      await sink?.close();
+    } catch (_) {}
+    await discardIncompleteFile(path);
+  }
 }
 
 bool libraryAssetAllowed(NasShareScope? scope, MediaLibraryAsset asset) {

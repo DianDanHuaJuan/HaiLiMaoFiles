@@ -11,6 +11,7 @@ import '../../features/preview/presentation/pages/video_preview_page.dart';
 import '../../features/preview/presentation/preview_args.dart';
 import '../../core/identity/device_identity_service.dart';
 import '../../features/settings/presentation/pages/device_identity_page.dart';
+import '../../features/settings/presentation/pages/keep_alive_guide_page.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/transfer/presentation/pages/transfers_page.dart';
 import 'route_paths.dart';
@@ -104,6 +105,10 @@ GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
       GoRoute(
         path: RoutePaths.backupPlans,
         builder: (context, state) => const BackupPage(),
+      ),
+      GoRoute(
+        path: RoutePaths.settingsKeepAlive,
+        builder: (context, state) => const KeepAliveGuidePage(),
       ),
       GoRoute(
         path: RoutePaths.previewVideo,

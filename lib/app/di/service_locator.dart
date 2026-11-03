@@ -28,6 +28,7 @@ import '../../core/identity/tls_certificate_manager.dart';
 import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
 import '../../core/nas/nas_keep_alive.dart';
+import '../../core/device/presence_keep_alive.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
 import '../../core/realtime/peer_runtime_store.dart';
@@ -809,6 +810,10 @@ class ServiceLocator {
 
     // NAS 开关若已开：恢复常驻前台保活（与开关 onChanged 对齐）。
     unawaited(NasKeepAlive.sync(isNasServiceEnabled));
+
+    // 统一保活：待机在线常驻（原生侧尊重用户「停止保活」选择，
+    // 见 doc/后台保活改进优化方案.md §4.1）。
+    unawaited(PresenceKeepAlive.setStandby(true));
 
     AppLogger.log('deferred startup done', scope: 'boot');
   }

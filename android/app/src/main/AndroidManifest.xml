@@ -64,21 +64,14 @@
             android:name="flutterEmbedding"
             android:value="2"
             />
+        <!-- 统一保活前台服务（doc/后台保活改进优化方案.md §4.1：standby/transfer/nas 三态合一） -->
         <service
-            android:name=".bridge.TransferKeepAliveService"
+            android:name=".bridge.PresenceKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="lan_file_transfer"/>
-        </service>
-        <service
-            android:name=".bridge.NasKeepAliveService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="lan_nas_file_share"/>
+                android:value="lan_peer_file_sharing"/>
         </service>
     </application>
     <!-- Required to query activities that can process text, see:
