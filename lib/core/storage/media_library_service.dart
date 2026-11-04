@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../debug/thumb_diag_log.dart';
 import '../file_provider/file_entry.dart';
 
 /// MediaStore 图库条目（扁平 /library）。
@@ -230,7 +229,6 @@ class MediaLibraryService {
     int maxPx = 256,
   }) async {
     if (asset.isAudio) return null;
-    final sw = Stopwatch()..start();
     try {
       final path = asset.absolutePath?.trim();
       final raw = await _channel.invokeMethod<List<int>>(
@@ -241,36 +239,9 @@ class MediaLibraryService {
           if (path != null && path.isNotEmpty) 'path': path,
         },
       );
-      if (raw == null || raw.isEmpty) {
-        if (ThumbDiagLog.enabled) {
-          ThumbDiagLog.log('MLS_URI_EMPTY', {
-            'name': asset.displayName,
-            'uri': asset.contentUri,
-            'path': asset.absolutePath,
-            'maxPx': maxPx,
-            'ms': sw.elapsedMilliseconds,
-          });
-        }
-        return null;
-      }
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('MLS_URI_OK', {
-          'name': asset.displayName,
-          'bytes': raw.length,
-          'ms': sw.elapsedMilliseconds,
-        });
-      }
+      if (raw == null || raw.isEmpty) return null;
       return Uint8List.fromList(raw);
-    } catch (e) {
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('MLS_URI_FAIL', {
-          'name': asset.displayName,
-          'uri': asset.contentUri,
-          'path': asset.absolutePath,
-          'error': '$e',
-          'ms': sw.elapsedMilliseconds,
-        });
-      }
+    } catch (_) {
       return null;
     }
   }

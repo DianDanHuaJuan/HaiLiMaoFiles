@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../../app/di/service_locator.dart';
+import '../common/thumb_fetch_exception.dart';
 import '../image/media_image_cache.dart';
 import '../protocol/nas_api_paths.dart';
 import '../protocol/thumb_image_tier.dart';
@@ -153,6 +154,8 @@ class FileThumbnailLoader {
           );
       if (bytes == null || bytes.isEmpty) return null;
       return Uint8List.fromList(bytes);
+    } on ThumbFetchException {
+      rethrow;
     } catch (_) {
       return null;
     }

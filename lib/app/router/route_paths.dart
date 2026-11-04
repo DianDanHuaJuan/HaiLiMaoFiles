@@ -21,7 +21,6 @@ class RoutePaths {
   static const settingsAvatar = '/settings/avatar';
   static const settingsIdentity = '/settings/identity';
   static const settingsKeepAlive = '/settings/keepalive';
-  static const settingsThumbDiag = '/settings/thumb-diag';
 
   // 参数化路径拼接（页面跳转用）
   static String deviceChatFor(String peerId) => '/devices/$peerId/chat';

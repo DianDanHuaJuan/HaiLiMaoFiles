@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../common/thumb_fetch_exception.dart';
 import '../protocol/thumb_image_tier.dart';
 
 /// L2 预览级磁盘缓存：按文件数上限淘汰（docs/缩略图与预览图缓存方案.md）。
@@ -121,9 +122,12 @@ class GridThumbnailCache extends ChangeNotifier {
   static final GridThumbnailCache instance = GridThumbnailCache._();
 
   static const maxEntries = 200;
-  /// 网格缩略图并发（对端现为并行单张 HTTP；先不用 batch）。
-  static const maxConcurrent = 5;
+  /// 远端网格并发（对齐 656456c 前的泵上限 / 流畅性方案 ≤3）。
+  static const maxConcurrent = 3;
+  /// 硬失败（404 等）负缓存。
   static const failTtl = Duration(seconds: 60);
+  /// 可重试失败（超时/网络）短负缓存，随后自动再拉。
+  static const softFailTtl = Duration(seconds: 3);
   static const requestDebounce = Duration(milliseconds: 24);
 
   final LinkedHashMap<String, Uint8List> _cache = LinkedHashMap();
@@ -171,7 +175,11 @@ class GridThumbnailCache extends ChangeNotifier {
       '${isSelf ? 'local' : peerFingerprint}|${entry.rootId}|${entry.relativePath}|$maxPx';
 
   Timer? _debounce;
+  Timer? _failWakeTimer;
+  DateTime? _failWakeAt;
   _VisibleRequest? _pending;
+  /// 最近一次视口，供 failTtl/softFail 到期后自动再调度。
+  _VisibleRequest? _lastVisible;
 
   /// 视口驱动：debounce 后入队；滚动中可反复调用。
   ///
@@ -189,7 +197,7 @@ class GridThumbnailCache extends ChangeNotifier {
     int scrollBias = 0,
     int maxPx = 192,
   }) {
-    _pending = _VisibleRequest(
+    final req = _VisibleRequest(
       entries: entries,
       windowStartIndex: windowStartIndex,
       firstIndex: firstIndex,
@@ -201,8 +209,40 @@ class GridThumbnailCache extends ChangeNotifier {
       scrollBias: scrollBias,
       maxPx: maxPx,
     );
+    _pending = req;
+    _lastVisible = req;
     _debounce?.cancel();
     _debounce = Timer(requestDebounce, _applyPending);
+  }
+
+  void _scheduleFailWake(Duration delay) {
+    if (_lastVisible == null) return;
+    final wait = delay < const Duration(milliseconds: 200)
+        ? const Duration(milliseconds: 200)
+        : delay;
+    final at = DateTime.now().add(wait);
+    if (_failWakeAt != null &&
+        _failWakeTimer != null &&
+        _failWakeTimer!.isActive &&
+        !_failWakeAt!.isAfter(at)) {
+      // 已有更早或同等的唤醒，不推迟。
+      return;
+    }
+    _failWakeTimer?.cancel();
+    _failWakeAt = at;
+    _failWakeTimer = Timer(wait, () {
+      _failWakeAt = null;
+      final last = _lastVisible;
+      if (last == null) return;
+      _pending = last;
+      _applyPending();
+    });
+  }
+
+  void _markFailed(String key, {required bool retryable}) {
+    final ttl = retryable ? softFailTtl : failTtl;
+    _failedUntil[key] = DateTime.now().add(ttl);
+    _scheduleFailWake(ttl);
   }
 
   void _applyPending() {
@@ -212,6 +252,7 @@ class GridThumbnailCache extends ChangeNotifier {
 
     final desired = <String>{};
     final jobs = <_ThumbJob>[];
+    var skipFailTtl = 0;
     for (var i = 0; i < req.entries.length; i++) {
       final e = req.entries[i];
       if (!e.isMedia) continue;
@@ -228,7 +269,10 @@ class GridThumbnailCache extends ChangeNotifier {
       desired.add(key);
       if (peek(key) != null) continue;
       final failAt = _failedUntil[key];
-      if (failAt != null && DateTime.now().isBefore(failAt)) continue;
+      if (failAt != null && DateTime.now().isBefore(failAt)) {
+        skipFailTtl++;
+        continue;
+      }
       if (_inflight.containsKey(key)) continue;
       if (_queuedKeys.contains(key)) continue;
 
@@ -269,6 +313,20 @@ class GridThumbnailCache extends ChangeNotifier {
       _queue.add(j);
       _queuedKeys.add(j.key);
     }
+    // 当前窗口仍有项在 failTtl 内：到期后再拉一遍，避免半屏停住。
+    if (skipFailTtl > 0) {
+      DateTime? earliest;
+      for (final key in desired) {
+        final until = _failedUntil[key];
+        if (until == null) continue;
+        if (peek(key) != null) continue;
+        if (earliest == null || until.isBefore(earliest)) earliest = until;
+      }
+      if (earliest != null) {
+        final remain = earliest.difference(DateTime.now());
+        if (remain > Duration.zero) _scheduleFailWake(remain);
+      }
+    }
     _pump();
   }
 
@@ -290,14 +348,15 @@ class GridThumbnailCache extends ChangeNotifier {
           _failedUntil.remove(job.key);
           if (!_updates.isClosed) _updates.add(job.key);
         } else {
-          _failedUntil[job.key] = DateTime.now().add(failTtl);
+          _markFailed(job.key, retryable: false);
         }
         _pump();
         return bytes;
-      }).catchError((_) {
+      }).catchError((Object e) {
         _inflight.remove(job.key);
         _running--;
-        _failedUntil[job.key] = DateTime.now().add(failTtl);
+        final retryable = e is ThumbFetchException && e.retryable;
+        _markFailed(job.key, retryable: retryable);
         _pump();
         return null;
       });
@@ -307,7 +366,10 @@ class GridThumbnailCache extends ChangeNotifier {
 
   void clear() {
     _debounce?.cancel();
+    _failWakeTimer?.cancel();
+    _failWakeAt = null;
     _pending = null;
+    _lastVisible = null;
     _cache.clear();
     _queue.clear();
     _queuedKeys.clear();

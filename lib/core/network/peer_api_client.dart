@@ -7,11 +7,15 @@ import 'package:dio/io.dart';
 import '../auth/request_signer.dart';
 import '../common/app_exception.dart';
 import '../common/app_logger.dart';
+import '../common/thumb_fetch_exception.dart';
 import '../identity/peer.dart';
 import '../identity/peer_repository.dart';
 import '../identity/tls_certificate_builder.dart';
+import '../protocol/nas_api_paths.dart';
 import '../transfer/stream_transfer_tuning.dart';
 import 'peer_address.dart';
+
+export '../common/thumb_fetch_exception.dart';
 
 /// 日常受信 API 客户端（doc/02 core/network：peer_api_client）。
 ///
@@ -228,6 +232,11 @@ class PeerApiClient {
     String path, {
     Map<String, dynamic>? query,
   }) async {
+    final isThumb = path == NasApiPaths.thumbnail ||
+        path.endsWith(NasApiPaths.thumbnail);
+    final thumbType = query?['type']?.toString() ?? '';
+    final thumbName = query?['name']?.toString() ?? '';
+
     final selfFp = await _requireSelfFingerprint();
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
@@ -236,7 +245,9 @@ class PeerApiClient {
     if (parsed == null) return null;
 
     final dio = _dioFor(peer);
-    dio.options.receiveTimeout = const Duration(minutes: 30);
+    // 缩略图用短超时，避免占满客户端并发槽；大文件下载仍用长超时。
+    const thumbReceiveTimeout = Duration(seconds: 15);
+    const thumbConnectTimeout = Duration(seconds: 8);
     final headers = _signer
         .sign(fingerprint: selfFp, secret: peer.secret)
         .toMap();
@@ -249,12 +260,28 @@ class PeerApiClient {
           headers: headers,
           responseType: ResponseType.bytes,
           validateStatus: (status) => status == 200,
+          receiveTimeout:
+              isThumb ? thumbReceiveTimeout : const Duration(minutes: 30),
+          connectTimeout: isThumb ? thumbConnectTimeout : _connectTimeout,
         ),
       );
       return response.data;
     } on DioException catch (error) {
+      final reason = _classifyDialFailure(error);
+      if (isThumb) {
+        // 超时/网络类：可重试；404 等业务失败：硬失败（返回 null）。
+        if (_isRetryableDialFailure(error)) {
+          throw ThumbFetchException(
+            retryable: true,
+            reason: reason,
+            name: thumbName,
+            type: thumbType,
+          );
+        }
+        return null;
+      }
       AppLogger.log(
-        'download failed: ${_classifyDialFailure(error)}',
+        'download failed: $reason',
         scope: 'dial',
         details: {
           'fp': fingerprint.substring(0, 8),
@@ -263,6 +290,15 @@ class PeerApiClient {
       );
       return null;
     }
+  }
+
+  bool _isRetryableDialFailure(DioException error) {
+    final type = error.type;
+    return type == DioExceptionType.connectionTimeout ||
+        type == DioExceptionType.receiveTimeout ||
+        type == DioExceptionType.sendTimeout ||
+        type == DioExceptionType.connectionError ||
+        type == DioExceptionType.unknown;
   }
 
   /// 流式下载到本地文件（整文件重写；失败删除未完成文件，不做单文件续传）。

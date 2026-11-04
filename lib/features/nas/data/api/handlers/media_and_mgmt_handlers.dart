@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -24,6 +25,9 @@ import '../services/thumbnail_service.dart';
 /// GET /api/v1/thumbnail?type=grid|preview&rootId=&name=
 class ThumbnailHandler {
   static const path = NasApiPaths.thumbnail;
+
+  /// 单次现算上限（grid miss / preview）；超时返回空 → 404，释放连接。
+  static const generateTimeout = Duration(seconds: 8);
 
   ThumbnailHandler({
     required this.resolver,
@@ -60,7 +64,9 @@ class ThumbnailHandler {
             final asset = await mediaLibrary.findByRelativePath(name);
             if (asset == null) return null;
             if (!libraryAssetAllowed(shareScope, asset)) return null;
-            return mediaLibrary.thumbnailFor(asset, maxPx: maxPx);
+            return mediaLibrary
+                .thumbnailFor(asset, maxPx: maxPx)
+                .timeout(generateTimeout, onTimeout: () => null);
           }
           final file = await resolveScopedFile(
             scope: shareScope,
@@ -69,7 +75,9 @@ class ThumbnailHandler {
             name: name,
           );
           if (file == null || !await file.exists()) return null;
-          return thumbnails.thumbnailFor(file, maxPx: maxPx);
+          return thumbnails
+              .thumbnailFor(file, maxPx: maxPx)
+              .timeout(generateTimeout, onTimeout: () => null);
         }
 
         List<int>? bytes;

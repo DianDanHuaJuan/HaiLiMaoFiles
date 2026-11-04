@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
-import '../../../../../core/debug/thumb_diag_log.dart';
-
 /// 缩略图：图片优先 Android 原生按 maxPx 采样；失败再 isolate + Dart decode。
 /// 视频走同一 ThumbnailBridge。
 class ThumbnailService {
@@ -48,53 +46,18 @@ class ThumbnailService {
     if (Platform.isAndroid) {
       final native = await _nativeThumb(file, maxPx);
       if (native != null && native.isNotEmpty) {
-        if (ThumbDiagLog.enabled) {
-          ThumbDiagLog.log('TS_NATIVE_OK', {
-            'path': file.path,
-            'bytes': native.length,
-            'maxPx': maxPx,
-          });
-        }
         return native;
-      }
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('TS_NATIVE_MISS', {
-          'path': file.path,
-          'maxPx': maxPx,
-        });
       }
     }
     try {
-      final dart = await compute(_imageThumbIsolate, (file.path, maxPx));
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('TS_DART_FALLBACK', {
-          'path': file.path,
-          'bytes': dart?.length ?? 0,
-          'ok': dart != null && dart.isNotEmpty,
-        });
-      }
-      return dart;
-    } catch (e) {
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('TS_DART_FAIL', {
-          'path': file.path,
-          'error': '$e',
-        });
-      }
+      return await compute(_imageThumbIsolate, (file.path, maxPx));
+    } catch (_) {
       return null;
     }
   }
 
   Future<Uint8List?> _videoThumb(File file, int maxPx) async {
-    final bytes = await _nativeThumb(file, maxPx);
-    if (ThumbDiagLog.enabled) {
-      ThumbDiagLog.log('TS_VIDEO', {
-        'path': file.path,
-        'bytes': bytes?.length ?? 0,
-        'ok': bytes != null && bytes.isNotEmpty,
-      });
-    }
-    return bytes;
+    return _nativeThumb(file, maxPx);
   }
 
   Future<Uint8List?> _nativeThumb(File file, int maxPx) async {
@@ -105,13 +68,7 @@ class ThumbnailService {
       });
       if (raw == null || raw.isEmpty) return null;
       return Uint8List.fromList(raw);
-    } catch (e) {
-      if (ThumbDiagLog.enabled) {
-        ThumbDiagLog.log('TS_NATIVE_ERR', {
-          'path': file.path,
-          'error': '$e',
-        });
-      }
+    } catch (_) {
       return null;
     }
   }
