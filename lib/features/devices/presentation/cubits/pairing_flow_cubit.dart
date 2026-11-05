@@ -4,6 +4,7 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../core/common/app_logger.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
+import '../../../../core/nas/nas_runtime_ipc.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../../core/pairing/pairing_services.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
@@ -97,6 +98,8 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
   final Future<void> Function(Peer peer)? onPaired;
 
   /// 「连接码」：开启展示轮次（QR + 密码，约 3 分钟）。
+  ///
+  /// NAS FGS 占用宿主时必须在 FGS 内签发 ticket（与 enroll 同源），见双引擎策略。
   Future<void> startQrShow() async {
     emit(const PairingFlowRunning(PairingMode.qrShow));
     try {
@@ -107,8 +110,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         emit(const PairingFlowFailed('本机身份未就绪，请稍后重试'));
         return;
       }
-      final host = await _hostService;
-      final round = await host.beginDisplayRound();
+      final round = await _beginDisplayRoundRouted();
       AppLogger.log(
         'QR show ready',
         scope: 'pairing',
@@ -118,6 +120,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
           'fp': _fp8(round.payload.fingerprint),
           'ticket': round.payload.ticket.substring(0, 8),
           'expiresAt': round.expiresAt.toIso8601String(),
+          'viaFgs': await NasRuntimeIpc.ownsRuntime,
         },
       );
       emit(
@@ -137,13 +140,28 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
   Future<void> markDisplayExpired() async {
     final current = state;
     if (current is! PairingFlowQrShow || current.expired) return;
-    final host = await _hostService;
-    host.endDisplayRound();
+    await _endDisplayRoundRouted();
     emit(current.copyWith(expired: true));
   }
 
   /// 关闭弹窗时调用：立刻作废本轮码与密码。
   Future<void> endDisplaySession() async {
+    await _endDisplayRoundRouted();
+  }
+
+  Future<PairingDisplayRound> _beginDisplayRoundRouted() async {
+    if (await NasRuntimeIpc.ownsRuntime) {
+      return NasRuntimeIpc.beginDisplayRound();
+    }
+    final host = await _hostService;
+    return host.beginDisplayRound();
+  }
+
+  Future<void> _endDisplayRoundRouted() async {
+    if (await NasRuntimeIpc.ownsRuntime) {
+      await NasRuntimeIpc.endDisplayRound();
+      return;
+    }
     final host = await _hostService;
     host.endDisplayRound();
   }

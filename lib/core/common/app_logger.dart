@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 /// doc/02 §3.2 core/common). Later phases' shelf middleware and
 /// dio interceptor route their output through this logger.
 abstract final class AppLogger {
+  /// 局域网互见排障：release 也落盘/控制台（过夜复现用；查完可关）。
+  static const lanDbgAlways = true;
+
   static void log(
     String message, {
     required String scope,
@@ -14,8 +17,8 @@ abstract final class AppLogger {
     StackTrace? stackTrace,
     Map<String, Object?> details = const <String, Object?>{},
   }) {
-    // 配对/连接排障：debug 与 profile 都打到控制台，方便 flutter run 抓取
-    if (kReleaseMode) {
+    // 配对/连接排障：debug 与 profile 都打到控制台；lan_dbg 过夜复现 release 也打。
+    if (kReleaseMode && !(lanDbgAlways && scope == 'lan_dbg')) {
       return;
     }
     final payload = <String, Object?>{

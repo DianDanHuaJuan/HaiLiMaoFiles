@@ -119,6 +119,17 @@ class PeerRegistry {
         '(${payload.fingerprint.substring(0, 8)}…)',
         scope: 'discovery',
       );
+      AppLogger.log(
+        'registry FIRST see',
+        scope: 'lan_dbg',
+        details: {
+          'name': payload.name,
+          'fp': payload.fingerprint.substring(0, 8),
+          'address': address,
+          'nas': payload.nas,
+          'onlineTotal': _online.length,
+        },
+      );
     }
     if (meaningful) {
       _emit();
@@ -168,6 +179,47 @@ class PeerRegistry {
       _emit();
     }
   }
+
+  /// NAS FGS → UI：用权威快照整表替换在线视图（含已配对与 nearby）。
+  void replacePresenceFromSnapshot(List<OnlinePeer> peers) {
+    final before = _online.length;
+    _online
+      ..clear()
+      ..addEntries(peers.map((p) => MapEntry(p.fingerprint, p)));
+    AppLogger.log(
+      'UI presence snapshot applied',
+      scope: 'lan_dbg',
+      details: {
+        'before': before,
+        'after': _online.length,
+        'onlinePaired': onlinePaired.length,
+        'nearby': nearby.length,
+        'fps': [
+          for (final p in peers.take(6))
+            p.fingerprint.length >= 8
+                ? p.fingerprint.substring(0, 8)
+                : p.fingerprint,
+        ],
+      },
+    );
+    _emit();
+  }
+
+  /// 序列化当前在线表（FGS 推 presence_snapshot 用）。
+  List<Map<String, Object?>> serializeOnlinePeers(Iterable<OnlinePeer> peers) =>
+      [
+        for (final p in peers)
+          {
+            'fingerprint': p.fingerprint,
+            'name': p.name,
+            'brand': p.brand,
+            'model': p.model,
+            'emoji': p.emoji,
+            'address': p.address,
+            'lastSeenMillis': p.lastSeenMillis,
+            'nasService': p.nasService,
+          },
+      ];
 
   /// 扫过期：未配对 / 无地址 / 无门闸回调 → 直接摘除；
   /// 已配对且有地址 → 短 ping，通则续命，不通再灰（冷静期内跳过 ping）。

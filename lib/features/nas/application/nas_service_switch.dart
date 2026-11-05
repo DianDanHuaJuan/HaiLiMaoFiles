@@ -40,6 +40,16 @@ class NasServiceSwitch {
     onChanged?.call(enabled);
   }
 
+  /// FGS 等外进程已改 prefs 后：reload + 广播，供 UI 开关对齐。
+  Future<void> syncFromStore() async {
+    await _store.reload();
+    final enabled = isEnabled;
+    if (!_controller.isClosed) {
+      _controller.add(enabled);
+    }
+    onChanged?.call(enabled);
+  }
+
   Future<void> dispose() async {
     await _controller.close();
   }

@@ -28,6 +28,8 @@ import '../../core/identity/tls_certificate_manager.dart';
 import '../../core/network/local_ipv4.dart';
 import '../../core/network/peer_address.dart';
 import '../../core/nas/nas_keep_alive.dart';
+import '../../core/nas/nas_runtime_foreground.dart';
+import '../../core/nas/nas_runtime_ipc.dart';
 import '../../core/device/presence_keep_alive.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
@@ -106,6 +108,12 @@ class ServiceLocator {
   bool _transferStackMounted = false;
   bool _deferredStartupStarted = false;
 
+  /// 本 isolate 是否为 NAS FGS 后台 Engine（持有宿主/发现）。
+  ///
+  /// `isRunningService` 只表示进程里 FGS 在；UI 应用它跳过抢端口，
+  /// FGS 自身必须为 true 且仍要 bind——见 docs / lan_dbg 根因分析。
+  bool isNasRuntimeIsolate = false;
+
   /// announce 载荷 pend 粗提示缓存（真相源仍是 pending 端点）。
   int _announcePendCount = 0;
   DiscoveryService? _discoveryService;
@@ -170,6 +178,37 @@ class ServiceLocator {
   }) async {
     _keyValueStore = keyValueStore;
     _hostPort = keyValueStore.getInt(_kHostPort) ?? hostPort;
+    // NAS FGS 交接回调（避免 nas_keep_alive ↔ locator 循环 import）。
+    NasKeepAlive.releaseUiHost = releaseUiHostForNasRuntime;
+    NasKeepAlive.restoreUiHost = restoreUiHostAfterNasRuntime;
+    // UI isolate：FGS → UI 在线快照 / 配对落库通知（FGS isolate 挂回调无害）。
+    NasRuntimeIpc.applyPresenceSnapshot =
+        (peers) => peerRegistry().replacePresenceFromSnapshot(peers);
+    NasRuntimeIpc.onPairingSettled = (fingerprint) async {
+      await refreshPairedPeers();
+      await peerRegistry().reloadPaired();
+      AppLogger.log(
+        'UI refreshed after FGS pairing_settled',
+        scope: 'nas_ipc',
+        details: {
+          'fp': fingerprint.length >= 8
+              ? fingerprint.substring(0, 8)
+              : fingerprint,
+        },
+      );
+    };
+    NasRuntimeIpc.onUserTerminated = (reason) async {
+      AppLogger.log(
+        'UI handling NAS user_terminated',
+        scope: 'nas_ipc',
+        details: {'reason': reason},
+      );
+      await nasServiceSwitch().syncFromStore();
+      await restoreUiHostAfterNasRuntime();
+      try {
+        await PresenceKeepAlive.setStandby(true);
+      } catch (_) {}
+    };
     // 地址探测放到 runDeferredStartup（首帧后），不挡 DI
     _localBasics ??= LocalBasics(
       refreshAddress: refreshLocalAddress,
@@ -220,6 +259,17 @@ class ServiceLocator {
     if (port == _hostPort) return;
     await _keyValueStore?.setInt(_kHostPort, port);
     _hostPort = port;
+
+    // NAS FGS 占用端口时：重启 FGS 以加载新端口。
+    if (await NasRuntimeForeground.isRunning()) {
+      await NasRuntimeForeground.stop(
+        restoreUiHost: () async {},
+      );
+      await NasRuntimeForeground.start(
+        releaseUiHost: releaseUiHostForNasRuntime,
+      );
+      return;
+    }
 
     final old = _hostService;
     _hostService = null;
@@ -563,8 +613,17 @@ class ServiceLocator {
   }
 
   /// 确保常驻宿主已监听（配对前调用，避免尚未 bind 就 enroll）。
+  ///
+  /// 仅 UI isolate：FGS 已接管时跳过。FGS isolate 自身不得跳过。
   Future<void> ensureHostRunning() async {
     if (_keyValueStore == null) return; // DI 未就绪（单测）时跳过
+    if (!isNasRuntimeIsolate && await NasRuntimeForeground.isRunning()) {
+      AppLogger.log(
+        'ensureHostRunning skip: NAS FGS owns host (UI)',
+        scope: 'pairing',
+      );
+      return;
+    }
     AppLogger.log(
       'ensureHostRunning…',
       scope: 'pairing',
@@ -582,6 +641,115 @@ class ServiceLocator {
         'boundPort': host.boundPort,
       },
     );
+  }
+
+  /// UI → 交出宿主/发现，供 NAS FGS 独占端口与组播。
+  Future<void> releaseUiHostForNasRuntime() async {
+    await stopDiscovery();
+    if (_hostService != null) {
+      try {
+        await _hostService!.stop();
+      } catch (_) {}
+    }
+    // 丢弃实例，避免 UI 误以为仍持有；FGS isolate 会建自己的。
+    _hostService = null;
+    _hostServiceFuture = null;
+    AppLogger.log('UI host released for NAS FGS', scope: 'nas_fgs');
+  }
+
+  /// NAS FGS 停止后：UI 重新拉起最小宿主 + 发现 + 待机保活壳。
+  Future<void> restoreUiHostAfterNasRuntime() async {
+    try {
+      final host = await hostService();
+      if (!host.isRunning) await host.start();
+    } catch (e, st) {
+      AppLogger.log(
+        'restore UI host failed',
+        scope: 'nas_fgs',
+        error: e,
+        stackTrace: st,
+      );
+    }
+    try {
+      await ensureDiscovery(rebuild: true);
+    } catch (e, st) {
+      AppLogger.log(
+        'restore UI discovery failed',
+        scope: 'nas_fgs',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
+
+  /// 仅在 NAS FGS 后台 Engine 内调用：拉起宿主 + 发现（+ 有配对时传文件栈）。
+  Future<void> startNasOwnedRuntime() async {
+    isNasRuntimeIsolate = true;
+    await refreshLocalAddress();
+    await refreshPairedPeers();
+    await deviceIdentityService.identity;
+    final host = await hostService();
+    if (!host.isRunning) {
+      await host.start();
+    }
+    var result = await ensureDiscovery(rebuild: false);
+    if (!discoveryService().isRunning) {
+      AppLogger.log(
+        'NAS FGS discovery not running after ensure → rebuild',
+        scope: 'lan_dbg',
+      );
+      result = await ensureDiscovery(rebuild: true);
+    }
+    final discoveryOk = discoveryService().isRunning;
+    AppLogger.log(
+      'NAS FGS discovery ensure',
+      scope: 'lan_dbg',
+      details: {
+        'ok': result.ok,
+        'status': result.status.name,
+        'addr': hostAddress,
+        'port': host.boundPort,
+        'paired': pairedPeers.value.length,
+        'discoveryRunning': discoveryOk,
+        'hostRunning': host.isRunning,
+        'nasRuntimeIsolate': isNasRuntimeIsolate,
+      },
+    );
+    if (!host.isRunning) {
+      throw StateError('NAS FGS host failed to listen');
+    }
+    if (!discoveryOk) {
+      AppLogger.log(
+        'NAS FGS discovery JOIN failed (HTTPS may still work; list empty)',
+        scope: 'nas_fgs',
+        details: {'status': result.status.name},
+      );
+    }
+    if (pairedPeers.value.isNotEmpty) {
+      unawaited(ensureTransferStack());
+    }
+    AppLogger.log(
+      'NAS FGS runtime up',
+      scope: 'nas_fgs',
+      details: {
+        'port': host.boundPort,
+        'address': hostAddress,
+        'nas': isNasServiceEnabled,
+        'discoveryRunning': discoveryOk,
+      },
+    );
+  }
+
+  /// NAS FGS onDestroy：停发现与宿主。
+  Future<void> stopNasOwnedRuntime() async {
+    await stopDiscovery();
+    try {
+      await _hostService?.stop();
+    } catch (_) {}
+    _hostService = null;
+    _hostServiceFuture = null;
+    isNasRuntimeIsolate = false;
+    AppLogger.log('NAS FGS runtime stopped', scope: 'nas_fgs');
   }
 
   bool get isHostRunning => _hostService?.isRunning ?? false;
@@ -751,42 +919,83 @@ class ServiceLocator {
       deviceIdentityService.identity.then((_) {}),
     ]);
 
-    try {
-      final host = await hostService();
-      if (!host.isRunning) {
-        await host.start();
+    final nasOn = isNasServiceEnabled;
+    AppLogger.log(
+      'deferred startup branch',
+      scope: 'lan_dbg',
+      details: {
+        'nasOn': nasOn,
+        'addr': hostAddress,
+        'paired': pairedPeers.value.length,
+      },
+    );
+    if (nasOn) {
+      // NAS 已开：宿主+发现交给 FGS Engine，UI 不抢端口。
+      try {
+        await NasKeepAlive.sync(true);
+        AppLogger.log(
+          'deferred: NAS FGS sync done',
+          scope: 'lan_dbg',
+          details: {
+            'fgsRunning': await NasRuntimeForeground.isRunning(),
+            'uiDiscovery': discoveryService().isRunning,
+          },
+        );
+      } catch (error, st) {
+        AppLogger.log(
+          'deferred: NAS FGS start FAILED',
+          scope: 'boot',
+          error: error,
+          stackTrace: st,
+        );
+        AppLogger.log(
+          'deferred: NAS FGS start FAILED',
+          scope: 'lan_dbg',
+          error: error,
+        );
       }
-      AppLogger.log(
-        'deferred: minimal host up',
-        scope: 'boot',
-        details: {
-          'running': host.isRunning,
-          'boundPort': host.boundPort,
-          'address': hostAddress,
-        },
-      );
-    } catch (error, st) {
-      AppLogger.log(
-        'deferred: host start FAILED',
-        scope: 'boot',
-        error: error,
-        stackTrace: st,
-      );
-    }
+    } else {
+      try {
+        final host = await hostService();
+        if (!host.isRunning) {
+          await host.start();
+        }
+        AppLogger.log(
+          'deferred: minimal host up',
+          scope: 'boot',
+          details: {
+            'running': host.isRunning,
+            'boundPort': host.boundPort,
+            'address': hostAddress,
+          },
+        );
+      } catch (error, st) {
+        AppLogger.log(
+          'deferred: host start FAILED',
+          scope: 'boot',
+          error: error,
+          stackTrace: st,
+        );
+      }
 
-    try {
-      final result = await ensureDiscovery(rebuild: false);
-      _publishDiscoveryResult(result);
-    } catch (error, st) {
-      AppLogger.log(
-        'deferred: discovery FAILED',
-        scope: 'boot',
-        error: error,
-        stackTrace: st,
-      );
+      try {
+        final result = await ensureDiscovery(rebuild: false);
+        _publishDiscoveryResult(result);
+      } catch (error, st) {
+        AppLogger.log(
+          'deferred: discovery FAILED',
+          scope: 'boot',
+          error: error,
+          stackTrace: st,
+        );
+      }
+
+      // 统一保活：待机在线常驻（NAS 关时由 Presence 壳承担）。
+      unawaited(PresenceKeepAlive.setStandby(true));
     }
 
     // 已有配对设备时提前挂传文件栈，避免停在概览时收不到文件
+    // （NAS FGS 侧也会 ensure；UI 侧挂路由表供本机 Cubit 使用无害）
     if (pairedPeers.value.isNotEmpty) {
       unawaited(ensureTransferStack());
     }
@@ -807,13 +1016,6 @@ class ServiceLocator {
 
     // 传输任务：冷启动一刀切收尾残留 NAS 上下载，避免底栏/列表挂尸。
     unawaited(nasTransferService().ensureColdStartCleanup());
-
-    // NAS 开关若已开：恢复常驻前台保活（与开关 onChanged 对齐）。
-    unawaited(NasKeepAlive.sync(isNasServiceEnabled));
-
-    // 统一保活：待机在线常驻（原生侧尊重用户「停止保活」选择，
-    // 见 doc/后台保活改进优化方案.md §4.1）。
-    unawaited(PresenceKeepAlive.setStandby(true));
 
     AppLogger.log('deferred startup done', scope: 'boot');
   }
@@ -847,8 +1049,16 @@ class ServiceLocator {
     return _nasServiceSwitch ??= NasServiceSwitch(
       store: keyValueStore,
       onChanged: (enabled) {
-        discoveryService().announceNow();
-        unawaited(NasKeepAlive.sync(enabled));
+        // FGS 交接由 Start/Stop use case / deferred 显式 await NasKeepAlive.sync。
+        // 此处仅尝试 UI 侧补 announce（FGS 接管后 ensureDiscovery 会 no-op）。
+        try {
+          discoveryService().announceNow();
+        } catch (_) {}
+        AppLogger.log(
+          'NAS switch → $enabled',
+          scope: 'nas',
+          details: {'enabled': enabled},
+        );
       },
     );
   }
@@ -918,6 +1128,9 @@ class ServiceLocator {
     } catch (_) {}
   }
 
+  /// FGS TaskHandler 注入：enroll 落库后向 UI 发 pairing_settled（仅 FGS isolate）。
+  Future<void> Function(Peer peer)? onFgsPairingSettled;
+
   /// 配对成功收尾：刷新列表、组播宣告（在线靠 UDP announce）。
   Future<void> onPairingSettled(Peer peer) async {
     await refreshPairedPeers();
@@ -925,6 +1138,34 @@ class ServiceLocator {
     unawaited(ensureTransferStack());
     discoveryService().announceNow();
     peerApiClient().invalidate(peer.fingerprint);
+    final notifyUi = onFgsPairingSettled;
+    if (notifyUi != null) {
+      unawaited(notifyUi(peer));
+    }
+  }
+
+  /// 主动组播：NAS FGS 占用发现时转发到后台 Engine。
+  Future<void> announceNowRouted() async {
+    final fgs = await NasRuntimeForeground.isRunning();
+    AppLogger.log(
+      'announceNowRouted',
+      scope: 'lan_dbg',
+      details: {
+        'viaFgs': fgs,
+        'addr': hostAddress,
+        'nas': isNasServiceEnabled,
+        'uiDiscoveryRunning': discoveryService().isRunning,
+        'online': peerRegistry().onlinePaired.length,
+        'nearby': peerRegistry().nearby.length,
+        'paired': pairedPeers.value.length,
+      },
+    );
+    if (fgs) {
+      await NasRuntimeIpc.announceNow();
+      await NasRuntimeIpc.requestPresence();
+      return;
+    }
+    discoveryService().announceNow();
   }
 
   /// 解除配对：删 peers 行 + 清拨号缓存 + 离线视图。
@@ -1008,15 +1249,42 @@ class ServiceLocator {
   }
 
   /// 前台保证组播：一层 stop+start，网未好/join 失败最多 3 次。
+  ///
+  /// 仅 UI：FGS 已接管时 skip。FGS isolate（[isNasRuntimeIsolate]）必须真正 JOIN。
   Future<DiscoveryEnsureResult> ensureDiscovery({
     required bool rebuild,
   }) async {
+    final fgs = await NasRuntimeForeground.isRunning();
+    if (!isNasRuntimeIsolate && fgs) {
+      AppLogger.log(
+        'ensureDiscovery SKIP: NAS FGS owns discovery (UI)',
+        scope: 'lan_dbg',
+        details: {
+          'rebuild': rebuild,
+          'addr': hostAddress,
+          'uiSocket': discoveryService().isRunning,
+        },
+      );
+      return const DiscoveryEnsureResult(DiscoveryEnsureStatus.ready);
+    }
     await _bindDiscoveryListeners();
     if (hostAddress == '0.0.0.0') {
       await refreshLocalAddress();
       _addressFuture = Future.value(hostAddress);
     }
     final result = await _discoveryForegroundGuard().ensure(rebuild: rebuild);
+    AppLogger.log(
+      'ensureDiscovery done',
+      scope: 'lan_dbg',
+      details: {
+        'rebuild': rebuild,
+        'ok': result.ok,
+        'status': result.status.name,
+        'addr': hostAddress,
+        'running': discoveryService().isRunning,
+        'nasRuntimeIsolate': isNasRuntimeIsolate,
+      },
+    );
 
     if (result.ok) {
       discoveryService().announceNow();
@@ -1030,13 +1298,42 @@ class ServiceLocator {
 
   void onAppPaused() {
     _discoveryFailurePrompted = false;
+    AppLogger.log(
+      'app paused',
+      scope: 'lan_dbg',
+      details: {
+        'nas': isNasServiceEnabled,
+        'addr': hostAddress,
+        'online': peerRegistry().onlinePaired.length,
+        'nearby': peerRegistry().nearby.length,
+      },
+    );
   }
 
   /// 回到前台：拆再建组播。弹窗由 UI 根据 [discoveryAlert] 决定。
   Future<DiscoveryEnsureResult> onAppResumed() async {
+    final fgs = await NasRuntimeForeground.isRunning();
+    AppLogger.log(
+      'app resumed → ensureDiscovery',
+      scope: 'lan_dbg',
+      details: {
+        'nas': isNasServiceEnabled,
+        'addr': hostAddress,
+        'paired': pairedPeers.value.length,
+        'fgsRunning': fgs,
+      },
+    );
     // 反影子：若进程曾被杀，running 降为 paused，不自动弹窗续传。
     unawaited(backupEngine().bootstrap());
     unawaited(categoryDownloadEngine().bootstrap());
+    // FGS 已持有发现：UI 禁止 rebuild 抢 5245，只转发 announce / 拉快照。
+    if (fgs) {
+      unawaited(announceNowRouted());
+      const ready =
+          DiscoveryEnsureResult(DiscoveryEnsureStatus.ready);
+      _publishDiscoveryResult(ready);
+      return ready;
+    }
     final result = await ensureDiscovery(rebuild: true);
     _publishDiscoveryResult(result);
     return result;

@@ -108,6 +108,20 @@ class PresenceKeepAliveService : Service() {
         return START_STICKY
     }
 
+    /// 划掉任务 = 用户终止：停服且不走 sticky 复活（docs/后台保活策略.md）。
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        setUserDisabled(true)
+        standbyOn = false
+        transferOn = false
+        nasOn = false
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         releaseLocks()
         super.onDestroy()

@@ -1,0 +1,615 @@
+I/flutter (10937): [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+I/flutter (10937): [boot] bootstrap: critical path ready details={"scope":"boot","hostPort":5244}
+I/flutter (10937): [boot] deferred startup begin details={"scope":"boot"}
+I/Choreographer(10937): Skipped 135 frames!  The application may be doing too much work on its main thread.
+E/OplusBracketLog(10937): [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@aadb15a
+I/WindowExtensionsImpl(10937): Initializing Window Extensions, vendor API level=9, activity embedding enabled=true
+I/SurfaceView(10937): 260601697 onAttachedToWindow
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=0, residentWS=false, scenario=0, bounds=Rect(0, 
+0 - 1080, 2414), relayoutAsync=false, flags=0, newFlags=1265631232, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:true, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(0, 0), mWidth:-1, mHeight:-1, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(0, 0), format:-3, blastBufferQueue:null
+D/BufferQueueConsumer(10937): [](id:2ab900000000,api:0,p:-1,c:10937) connect: controlledByApp=false
+D/BufferQueueConsumer(10937): [VRI[MainActivity]#0(BLAST Consumer)0](id:2ab900000000,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 2   
+D/HWUI    (10937): createSurface new attribs array
+D/libEGL  (10937): this is from skia gles
+D/BufferQueueProducer(10937): [VRI[MainActivity]#0(BLAST Consumer)0](id:2ab900000000,api:1,p:10937,c:10937) connect: api=1 producerControlledByApp=true
+D/SurfaceView(10937): 260601697, SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity], layerid: 1974 createBlastSurfaceControls
+D/BufferQueueConsumer(10937): [](id:2ab900000001,api:0,p:-1,c:10937) connect: controlledByApp=false
+D/BufferQueueConsumer(10937): [f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:2ab900000001,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 2
+I/SurfaceView(10937): 260601697 visibleChanged -- surfaceCreated
+D/BufferQueueProducer(10937): [f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:2ab900000001,api:1,p:10937,c:10937) connect: api=1 producerControlledByApp=true
+D/Surface (10937): Surface::dispatchSetGameApi
+D/Surface (10937): dispatchSetGameApi pid[10937] tid[11220] GameApi[1]
+D/Surface (10937): dispatchSetGameApi res:0
+D/vulkan  (10937): set game api vulkan successfully
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getBufferCacheFlag 0
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getMaxAcquireBufferCount 2
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getOrignalMaxAcquireBufferCount 2  
+W/qdgralloc(10937): GetSize: Pixel format: 0x3b is not supported by gralloc
+W/qdgralloc(10937): gralloc failed to allocate buffer for size 0 format 59 AWxAH 1x1 usage 2816
+E/Gralloc4(10937): isSupported(1, 1, 59, 1, ...) failed with 7
+E/GraphicBufferAllocator(10937): Failed to allocate (4 x 4) layerCount 1 format 59 usage b00: 2
+E/AHardwareBuffer(10937): GraphicBuffer(w=4, h=4, lc=1) failed (Unknown error -2), handle=0x0
+W/qdgralloc(10937): GetSize: Pixel format: 0x3b is not supported by gralloc
+W/qdgralloc(10937): gralloc failed to allocate buffer for size 0 format 59 AWxAH 1x1 usage 2816
+E/Gralloc4(10937): isSupported(1, 1, 59, 1, ...) failed with 7
+E/GraphicBufferAllocator(10937): Failed to allocate (4 x 4) layerCount 1 format 59 usage b00: 2
+E/AHardwareBuffer(10937): GraphicBuffer(w=4, h=4, lc=1) failed (Unknown error -2), handle=0x0
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getBufferCacheFlag 0
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getMaxAcquireBufferCount 2
+D/BLASTBufferQueue(10937): f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1 getOrignalMaxAcquireBufferCount 2  
+I/.diubangwenjian(10937): Compiler allocated 7247KB to compile void android.view.ViewRootImpl.performTraversals()
+D/SurfaceView(10937): 260601697 handleSyncNoBuffer
+W/VRI[MainActivity](10937): performTraversals: cancelAndRedraw, mLastPerformTraversalsSkipDrawReasonpredraw_io.flutter.embedding.android.FlutterActivityAndFragmentDelegate$2
+D/BLASTBufferQueue(10937): [f887761 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1](f:0,a:1) acquireNextBufferLocked 
+size=1080x2414 mFrameNumber=1 applyTransaction=true mTimestamp=9256668635737(auto) mPendingTransactions.size=0 graphicBufferId=46974057316364 transform=0
+D/SurfaceView(10937): 260601697 finishedDrawing
+D/SurfaceView(10937): 260601697 performDrawFinished mAttachedToWindow true
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=false, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(1080, 2414), format:-3, blastBufferQueue:android.graphics.BLASTBufferQueue@128c072
+I/SurfaceControl(10937):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x3e71be,currentBufferRatio=1.0,desiredRatio=1.0
+D/SurfaceView(10937): 260601697 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(10937): 260601697 clearSurfaceViewPort mCornerRadius 0.0
+E/ActivityThread(10937): Failed to find provider info for com.google.android.gms.fonts
+D/BLASTBufferQueue(10937): [VRI[MainActivity]#0](f:0,a:1) acquireNextBufferLocked size=1080x2414 mFrameNumber=1 applyTransaction=true mTimestamp=9256798733810(auto) mPendingTransactions.size=0 graphicBufferId=46974057316369 transform=0
+D/VRI[MainActivity](10937): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+D/ExtensionsLoader(10937): createInstance(64bit) : createExtendedFactory
+D/ExtensionsLoader(10937): Opened libSchedAssistExtImpl.so
+D/VRI[MainActivity](10937): draw finished. seqId=0
+W/VRI[MainActivity](10937): handleResized, msg:, frameChanged:false, configChanged:false, displayChanged:false, attachedFrameChanged:false, compatScaleChanged:false, pendingDragResizing=false
+I/DynamicFramerate [FRTCConfigManager](10937): initFrameRateConfig:
+I/DynamicFramerate [FRTCConfigManager](10937):  levelsFor120hz: [120, 60]
+I/DynamicFramerate [FRTCConfigManager](10937):  thresholdsFor120hz: [200]
+I/DynamicFramerate [FRTCConfigManager](10937):  levelsFor90hz: [90]
+I/DynamicFramerate [FRTCConfigManager](10937):  thresholdsFor90hz: []
+I/DynamicFramerate [FRTCConfigManager](10937): FRTCConfigManager: FRTC_CAPABILITY = 120, package name = com.diubangwenjian, WINDOW_ANIMATION_SPEED_RATE = 10, SCROLL_ANIMATION_SPEED_RATE = 20, PACKAGE_ENABLE = false
+I/DynamicFramerate [DynamicFrameRateController](10937): init info: mPackageName = com.diubangwenjian, mIsEnabled = false
+D/WindowLayoutComponentImpl(10937): app addWindowLayoutInfoListener activity:com.diubangwenjian.MainActivity@6fe56ad consumer :androidx.window.layout.adapter.extensions.MulticastConsumer@cb5058
+D/WindowLayoutComponentImpl(10937): Register WindowLayoutInfoListener on Context=com.diubangwenjian.MainActivity@6fe56ad, of which baseContext=android.app.ContextImpl@51c35b1
+D/VRI[MainActivity](10937): Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=false syncBuffer=false
+D/VRI[MainActivity](10937): draw finished. seqId=0
+D/VRI[MainActivity](10937): onFocusEvent true
+D/InsetsController(10937): hide(ime(), fromIme=false)
+I/ImeTracker(10937): com.diubangwenjian:cc1d46d5: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+I/flutter (10937): [lan_dbg] deferred startup branch details={"scope":"lan_dbg","nasOn":true,"addr":"192.168.0.110","paired":1}
+I/flutter (10937): [nas_fgs] UI host released for NAS FGS details={"scope":"nas_fgs"}
+D/colorx  (10937): I can't find colorx layer , let's enumerate colorx layers first.
+I/media_kit(10937): package:media_kit_libs_android_video attached.
+I/media_kit(10937): Saved application context.
+I/AdrenoVK-0(10937): QUALCOMM build          : f6b5df5188, I29aebc4401
+I/AdrenoVK-0(10937): Build Date              : 09/19/25
+I/AdrenoVK-0(10937): Shader Compiler Version : E031.45.02.26
+I/AdrenoVK-0(10937): Local Branch            :
+I/AdrenoVK-0(10937): Remote Branch           : refs/tags/AU_LINUX_ANDROID_LA.VENDOR.14.3.0.11.00.00.974.010
+I/AdrenoVK-0(10937): Remote Branch           : NONE
+I/AdrenoVK-0(10937): Reconstruct Branch      : NOTHING
+I/AdrenoVK-0(10937): Build Config            : S P 16.1.2 AArch64
+I/AdrenoVK-0(10937): Driver Path             : /vendor/lib64/hw/vulkan.adreno.so
+I/AdrenoVK-0(10937): Driver Version          : 0762.41
+I/AdrenoVK-0(10937): PFP                     : 0x01310181
+I/AdrenoVK-0(10937): ME                      : 0x00000000
+I/AdrenoVK-0(10937): Application Name    : Impeller
+I/AdrenoVK-0(10937): Application Version : 0x00800000
+I/AdrenoVK-0(10937): Engine Name         : Impeller
+I/AdrenoVK-0(10937): Engine Version      : 0x00400000
+I/AdrenoVK-0(10937): Api Version         : 0x00401000
+I/flutter (10937): [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+I/flutter (10937): [boot] nas stack mounted (guarded) details={"scope":"boot"}
+I/flutter (10937): [host] Host listening on :5244 (TLS) details={"scope":"host"}
+I/flutter (10937): [lan_dbg] ensureDiscovery SKIP: NAS FGS owns discovery details={"scope":"lan_dbg","rebuild":false,"addr":"192.168.0.110","uiSocket":false}
+I/flutter (10937): [lan_dbg] NAS FGS discovery ensure details={"scope":"lan_dbg","ok":true,"status":"ready","addr":"192.168.0.110","port":5244,"paired":1,"discoveryRunning":false}
+I/flutter (10937): [nas_fgs] NAS FGS runtime up details={"scope":"nas_fgs","port":5244,"address":"192.168.0.110","nas":true}
+I/flutter (10937): [boot] transfer stack mounted details={"scope":"boot"}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":1,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":1,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] deferred: NAS FGS sync done details={"scope":"lan_dbg","fgsRunning":true,"uiDiscovery":false}
+I/flutter (10937): [boot] deferred startup done details={"scope":"boot"}
+I/flutter (10937): [boot] nas stack mounted (guarded) details={"scope":"boot"}
+I/flutter (10937): [boot] transfer stack mounted details={"scope":"boot"}
+D/OplusScrollToTopManager(10937): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{e8bfe4e 
+V.E...... R....... 0,0-1080,2414 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+Syncing files to device PJF110...                                  212ms
+
+Flutter run key commands.
+r Hot reload. 
+R Hot restart.
+h List all available interactive commands.
+d Detach (terminate "flutter run" but leave application running).
+c Clear the screen
+q Quit (terminate the application on the device).
+
+A Dart VM Service on PJF110 is available at: http://127.0.0.1:63061/yvPU9Gi9mQI=/
+The Flutter DevTools debugger and profiler on PJF110 is available at:
+http://127.0.0.1:63061/yvPU9Gi9mQI=/devtools/?uri=ws://127.0.0.1:63061/yvPU9Gi9mQI=/ws
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/ProfileInstaller(10937): Installing profile for com.diubangwenjian
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":8,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":8,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":13,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":13,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":18,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":18,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":24,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":24,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":29,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":29,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":34,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":34,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":40,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":40,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1000 mScene:-1
+D/ViewExtract(10937): [OplusViewExtractManager] OplusViewExtractManager init com.diubangwenjian
+D/OplusInputMethodManagerInternal(10937): get inputMethodManager extension: com.android.internal.view.IInputMethodManager$Stub$Proxy@b175dad
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=true, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][1080,2414]}, relayoutAsync:true, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(1080, 2414), format:-3, blastBufferQueue:android.graphics.BLASTBufferQueue@128c072
+I/SurfaceControl(10937):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x3e71be,currentBufferRatio=1.0,desiredRatio=1.0
+D/VRI[MainActivity](10937): onFocusEvent false
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/OplusScrollToTopManager(10937): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{e8bfe4e 
+V.E...... R....... 0,0-1080,2414 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+D/ColorModeChangeItem(10937): preExecute mColorMode=0
+D/ActivityThread(10937): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 4
+D/ResourcesManagerExtImpl(10937): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+I/DynamiteModule(10937): Considering local module com.google.mlkit.dynamite.barcode:10000 and remote module com.google.mlkit.dynamite.barcode:0
+I/DynamiteModule(10937): Selected local version of com.google.mlkit.dynamite.barcode
+D/QuirkSettingsLoader(10937): QuirkSettings$MetadataHolderService is not found.
+D/CameraX (10937): QuirkSettings from app metadata: null
+D/CameraX (10937): QuirkSettings by default: QuirkSettings{enabledWhenDeviceHasQuirk=true, forceEnabledQuirks=[], forceDisabledQuirks=[]}
+D/VRI[MainActivity](10937): onFocusEvent true
+I/flutter (10937): [lan_dbg] app resumed → ensureDiscovery details={"scope":"lan_dbg","nas":true,"addr":"192.168.0.110","paired":1}     
+I/CameraManagerExtImpl(10937): packagename is com.diubangwenjian
+I/OplusCameraManager(10937): saveOpPackageName, mOpPackageName: com.diubangwenjian
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): Connecting to camera service
+I/flutter (10937): [lan_dbg] ensureDiscovery SKIP: NAS FGS owns discovery details={"scope":"lan_dbg","rebuild":true,"addr":"192.168.0.110","uiSocket":false}
+D/InsetsController(10937): hide(ime(), fromIme=false)
+I/ImeTracker(10937): com.diubangwenjian:6ff41cd7: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+I/flutter (10937): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.110","nas":true,"uiDiscoveryRunning":false,"online":0,"nearby":0,"paired":1}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/CameraManagerGlobal(10937): Connecting to camera service
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=DEFAULT, name=FIREBASE_ML_SDK for destination cct
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/TransportRuntime.JobInfoScheduler(10937): Scheduling upload for context TransportContext(cct, DEFAULT, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) with jobId=289940633 in 30000ms(Backend next call timestamp 0). Attempt 1
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Scheduling upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) with jobId=294921370 in 86400000ms(Backend next call timestamp 0). Attempt 1
+I/Camera2CameraInfo(10937): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/Camera2CameraInfo(10937): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/Camera2CameraInfo(10937): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/Camera2CameraInfo(10937): Device Level: INFO_SUPPORTED_HARDWARE_LEVEL_3
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/CameraPresencePrvdr(10937): Starting CameraPresenceProvider monitoring.
+I/CameraPresenceSrc(10937): First observer added. Starting monitoring.
+I/Camera2PresenceSrc(10937): Starting system availability monitoring.
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 0
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 1
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 2
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 3
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+D/BufferQueueConsumer(10937): [](id:2ab900000002,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-2](id:2ab900000002,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 4
+D/BufferQueueConsumer(10937): [](id:2ab900000003,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-3](id:2ab900000003,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 4
+D/BufferQueueConsumer(10937): [](id:2ab900000004,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-4](id:2ab900000004,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 7
+D/CameraWhiteList(10937): check, whiteList empty
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+W/libc    (10937): Access denied finding property "persist.vendor.camera.privapp.list"
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/OplusCameraUtils(10937): new OplusCameraUtils!
+I/OplusCameraUtils(10937): current activityName: com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): getComponentName, componentName: com.diubangwenjian/com.diubangwenjian.MainActivity, packageName:com.diubangwenjian, activityName:com.diubangwenjian.MainActivity
+I/CameraManager(10937): openCameraDeviceUserAsync, use componentName: com.diubangwenjian/com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): current activityName: com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): getComponentName, componentName: com.diubangwenjian/com.diubangwenjian.MainActivity, packageName:com.diubangwenjian, activityName:com.diubangwenjian.MainActivity
+D/Camera2PresenceSrc(10937): System onCameraUnavailable: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+I/OplusCameraManager(10937): parseSessionParameters result: null
+I/OplusCameraManagerGlobal(10937): setIsCameraUnitSession E
+D/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) connect: api=4 producerControlledByApp=true
+D/BufferQueueProducer(10937): [ImageReader-1920x1440f23m4-10937-0](id:2ab900000002,api:4,p:2691,c:10937) connect: api=4 producerControlledByApp=false
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 1047, pid: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 1047, pid: 0
+W/VRI[MainActivity](10937): handleResized abandoned!
+W/qdgralloc(10937): Failed to load libubwcp.so
+D/nativeloader(10937): Load /data/app/~~CGvK6nKb3MWvGxP4i8Hp2w==/com.diubangwenjian-QiYxpyqVWv_z_NB7W_FtBQ==/base.apk!/lib/arm64-v8a/libbarhopper_v3.so using class loader ns clns-9 (caller=/data/app/~~CGvK6nKb3MWvGxP4i8Hp2w==/com.diubangwenjian-QiYxpyqVWv_z_NB7W_FtBQ==/base.apk!classes22.dex): ok
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+I/tflite  (10937): Initialized TensorFlow Lite runtime.
+W/libc    (10937): Access denied finding property "ro.hardware.chipname"
+I/tflite  (10937): Created TensorFlow Lite XNNPACK delegate for CPU.
+I/tflite  (10937): Replacing 43 out of 43 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 1 partitions for the whole graph.I/tflite  (10937): Replacing 35 out of 47 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 23 partitions for the whole graph.
+I/native  (10937): I0000 00:00:1793867729.912879   12329 oned_decoder_client.cc:696] barhopper::deep_learning::OnedDecoderClient is created successfully.
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/OplusScrollToTopManager(10937): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{e8bfe4e 
+V.E...... R....... 0,0-1080,2414 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+I/flutter (10937): [pairing] scan decoded details={"scope":"pairing","host":"192.168.0.107","port":5244,"fp":"c424d9ec…"}
+I/flutter (10937): [pairing] QR enroll start details={"scope":"pairing","targetHost":"192.168.0.107","targetPort":5244,"targetFp":"c424d9ec…","selfListenPort":5244,"selfHostRunning":false}
+I/flutter (10937): [pairing] ensureHostRunning skip: NAS FGS owns host details={"scope":"pairing"}
+I/flutter (10937): [pairing] local host ensured details={"scope":"pairing","running":false,"boundPort":null}
+I/flutter (10937): [pairing] building QR sealed… details={"scope":"pairing"}
+I/flutter (10937): [pairing] QR sealed ready, posting with TLS pin… details={"scope":"pairing","sealedLen":380,"selfFp":"f0ecb4d1…","pinFp":"c424d9ec…"}
+I/flutter (10937): [pairing] POST enroll begin details={"scope":"pairing","uri":"https://192.168.0.107:5244/api/v1/pair/enroll","path":"/api/v1/pair/enroll","pin":"c424d9ec…","sealedLen":380,"extraKeys":["client_pub","ticket"]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":46,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":46,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/BufferQueueConsumer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) disconnect
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) queueBuffer: BufferQueue has been abandoned
+I/flutter (10937): [pairing] TLS pin OK details={"scope":"pairing","host":"192.168.0.107","port":5244,"expected":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627","actual":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627"}
+I/flutter (10937): [pairing] TLS pin OK details={"scope":"pairing","host":"192.168.0.107","port":5244,"expected":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627","actual":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627"}
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+D/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-2](id:2ab900000004,api:4,p:2691,c:10937) disconnect: api 4
+D/BufferQueueProducer(10937): [ImageReader-1920x1440f23m4-10937-0](id:2ab900000002,api:4,p:2691,c:10937) disconnect: api 4
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+I/Quality (10937): MonitorInfo:com.diubangwenjian,onDeviceError,CameraDeviceImpl.java_2286,118
+D/BufferQueueConsumer(10937): [ImageReader-1920x1440f23m4-10937-1](id:2ab900000003,api:0,p:-1,c:10937) disconnect
+I/flutter (10937): [pairing] POST enroll response details={"scope":"pairing","status":200,"elapsedMs":845,"dataType":"_Map<String, dynamic>"}
+I/flutter (10937): [pairing] POST enroll sealed ok details={"scope":"pairing","responseLen":412}
+I/flutter (10937): [pairing] QR enroll response ok, consuming… details={"scope":"pairing","responseLen":412}
+I/flutter (10937): [pairing] QR enroll success details={"scope":"pairing","peer":"OnePlus PLC110","peerFp":"c424d9ec…","address":"192.168.0.107:5244"}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (10937): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.110","nas":true,"uiDiscoveryRunning":false,"online":0,"nearby":0,"paired":1}
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b916f728) locale list changing from [] to [zh-CN]
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b916fa28) locale list changing from [] to [zh-CN]
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b916fd28) locale list changing from [] to [zh-CN]
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b91f7028) locale list changing from [] to [zh-CN]
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b91f7628) locale list changing from [] to [zh-CN]
+I/.diubangwenjian(10937): AssetManager2(0xb4000076b91f7c28) locale list changing from [] to [zh-CN]
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (10937): [pairing] ensureHostRunning skip: NAS FGS owns host details={"scope":"pairing"}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [pairing] ensureHostRunning skip: NAS FGS owns host details={"scope":"pairing"}
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=true, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][1080,2414]}, relayoutAsync:true, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(1080, 2414), format:-3, blastBufferQueue:android.graphics.BLASTBufferQueue@128c072
+I/SurfaceControl(10937):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x3e71be,currentBufferRatio=1.0,desiredRatio=1.0
+I/flutter (10937): [realtime] ws client connected details={"scope":"realtime","fp":"c424d9ec"}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":53,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":53,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/WindowOnBackDispatcher(10937): onBackInvoked callback: android.view.ViewRootImpl$$ExternalSyntheticLambda13@7809286, animationCallback is null
+E/IJankManager(10937): slideSceneEnd unknown scene 1000 mScene:-1
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/Activity(10937): dispatchKeyEvent to com.diubangwenjian.MainActivity@6fe56ad will call onBackPressed
+I/flutter (10937): [realtime] peer ws leave devices list details={"scope":"realtime"}
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":58,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":58,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1000 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":63,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/TransportRuntime.CctTransportBackend(10937): Making request to: https://firebaselogging.googleapis.com/v0cc/log/batch?format=json_proto3
+I/DpmTcmClient(10937): RegisterTcmMonitor from: $Proxy3
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":64,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.110","nas":true,"uiDiscoveryRunning":false,"online":0,"nearby":0,"paired":1}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] ensureDiscovery SKIP: NAS FGS owns discovery details={"scope":"lan_dbg","rebuild":true,"addr":"192.168.0.110","uiSocket":false}
+I/flutter (10937): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.110","nas":true,"uiDiscoveryRunning":false,"online":0,"nearby":0,"paired":1}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/DynamiteModule(10937): Considering local module com.google.mlkit.dynamite.barcode:10000 and remote module com.google.mlkit.dynamite.barcode:0
+I/DynamiteModule(10937): Selected local version of com.google.mlkit.dynamite.barcode
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=true, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][1080,2414]}, relayoutAsync:true, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(1080, 2414), format:-3, blastBufferQueue:android.graphics.BLASTBufferQueue@128c072
+D/BufferQueueConsumer(10937): [](id:2ab900000005,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-5](id:2ab900000005,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 4
+D/BufferQueueConsumer(10937): [](id:2ab900000006,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-6](id:2ab900000006,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 4
+D/BufferQueueConsumer(10937): [](id:2ab900000007,api:0,p:-1,c:10937) connect: controlledByApp=true
+D/BufferQueueConsumer(10937): [unnamed-10937-7](id:2ab900000007,api:0,p:-1,c:10937) setMaxAcquiredBufferCount: 7
+I/.diubangwenjian(10937): _Desupression native alloc  gc_urgency: 49120expectation: 231620 native bytes: 87728916
+D/CameraWhiteList(10937): check, whiteList empty
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+W/libc    (10937): Access denied finding property "persist.vendor.camera.privapp.list"
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/OplusCameraUtils(10937): current activityName: com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): getComponentName, componentName: com.diubangwenjian/com.diubangwenjian.MainActivity, packageName:com.diubangwenjian, activityName:com.diubangwenjian.MainActivity
+I/CameraManager(10937): openCameraDeviceUserAsync, use componentName: com.diubangwenjian/com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): current activityName: com.diubangwenjian.MainActivity
+I/OplusCameraUtils(10937): getComponentName, componentName: com.diubangwenjian/com.diubangwenjian.MainActivity, packageName:com.diubangwenjian, activityName:com.diubangwenjian.MainActivity
+D/Camera2PresenceSrc(10937): System onCameraUnavailable: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+I/OplusCameraManager(10937): parseSessionParameters result: null
+I/OplusCameraManagerGlobal(10937): setIsCameraUnitSession E
+D/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) connect: api=4 producerControlledByApp=true
+D/BufferQueueProducer(10937): [ImageReader-1920x1440f23m4-10937-3](id:2ab900000005,api:4,p:2691,c:10937) connect: api=4 producerControlledByApp=false
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 1047, pid: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 1047, pid: 0
+W/VRI[MainActivity](10937): handleResized abandoned!
+I/tflite  (10937): Replacing 43 out of 43 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 1 partitions for the whole graph.I/tflite  (10937): Replacing 35 out of 47 node(s) with delegate (TfLiteXNNPackDelegate) node, yielding 23 partitions for the whole graph.
+I/native  (10937): I0000 00:00:1793867790.697446   13239 oned_decoder_client.cc:696] barhopper::deep_learning::OnedDecoderClient is created successfully.
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [pairing] scan decoded details={"scope":"pairing","host":"192.168.0.107","port":5244,"fp":"c424d9ec…"}
+I/flutter (10937): [pairing] QR enroll start details={"scope":"pairing","targetHost":"192.168.0.107","targetPort":5244,"targetFp":"c424d9ec…","selfListenPort":5244,"selfHostRunning":false}
+I/flutter (10937): [pairing] ensureHostRunning skip: NAS FGS owns host details={"scope":"pairing"}
+I/flutter (10937): [pairing] local host ensured details={"scope":"pairing","running":false,"boundPort":null}
+I/flutter (10937): [pairing] building QR sealed… details={"scope":"pairing"}
+I/flutter (10937): [pairing] QR sealed ready, posting with TLS pin… details={"scope":"pairing","sealedLen":380,"selfFp":"f0ecb4d1…","pinFp":"c424d9ec…"}
+I/flutter (10937): [pairing] POST enroll begin details={"scope":"pairing","uri":"https://192.168.0.107:5244/api/v1/pair/enroll","path":"/api/v1/pair/enroll","pin":"c424d9ec…","sealedLen":380,"extraKeys":["client_pub","ticket"]}
+D/BufferQueueConsumer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) disconnect
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) dequeueBuffer: BufferQueue has 
+been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) queueBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) queueBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) queueBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) queueBuffer: BufferQueue has been abandoned
+E/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) cancelBuffer: BufferQueue has been abandoned
+I/flutter (10937): [pairing] TLS pin OK details={"scope":"pairing","host":"192.168.0.107","port":5244,"expected":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627","actual":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627"}
+I/flutter (10937): [pairing] TLS pin OK details={"scope":"pairing","host":"192.168.0.107","port":5244,"expected":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627","actual":"c424d9ec9046864fed709d13e49f61d1818bc3972a6be7072e0bbd38b3ee0627"}
+D/BufferQueueProducer(10937): [ImageReader-1440x1080f22m7-10937-5](id:2ab900000007,api:4,p:2691,c:10937) disconnect: api 4
+D/BufferQueueProducer(10937): [ImageReader-1920x1440f23m4-10937-3](id:2ab900000005,api:4,p:2691,c:10937) disconnect: api 4
+D/Camera2PresenceSrc(10937): System onCameraAvailable: 0
+I/OplusCameraManagerGlobal(10937): setClientInfo, packageName: com.diubangwenjian, uid: 10480, pid: 10937
+I/Quality (10937): MonitorInfo:com.diubangwenjian,onCaptureStarted,CameraDeviceImpl.java_2574,125
+D/Camera2PresenceSrc(10937): [FetchData] Refreshed camera list: CameraIdentifier{cameraIds=0}, CameraIdentifier{cameraIds=1}, CameraIdentifier{cameraIds=2}, CameraIdentifier{cameraIds=3}
+D/BufferQueueConsumer(10937): [ImageReader-1920x1440f23m4-10937-4](id:2ab900000006,api:0,p:-1,c:10937) disconnect
+I/flutter (10937): [pairing] POST enroll response details={"scope":"pairing","status":200,"elapsedMs":613,"dataType":"_Map<String, dynamic>"}
+I/flutter (10937): [pairing] POST enroll sealed ok details={"scope":"pairing","responseLen":412}
+I/flutter (10937): [pairing] QR enroll response ok, consuming… details={"scope":"pairing","responseLen":412}
+I/flutter (10937): [pairing] QR enroll success details={"scope":"pairing","peer":"OnePlus PLC110","peerFp":"c424d9ec…","address":"192.168.0.107:5244"}
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (10937): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.110","nas":true,"uiDiscoveryRunning":false,"online":0,"nearby":0,"paired":1}
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (10937): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [pairing] ensureHostRunning skip: NAS FGS owns host details={"scope":"pairing"}
+D/ViewRootImplExtImpl(10937): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1080, 2414), relayoutAsync=true, flags=0, newFlags=1265642752, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](10937): relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(1080, 2414), mLastSurfaceSize:Point(1080, 2414), mWidth:1080, mHeight:2414, requestedWidth:1080, requestedHeight:2414, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1080,2414] display=[0,0][1080,2414] parentFrame=[0,0][1080,2414]}, relayoutAsync:true, mSyncSeqId:0
+W/VRI[MainActivity](10937): updateBlastSurfaceIfNeeded, surfaceSize:Point(1080, 2414), lastSurfaceSize:Point(1080, 2414), format:-3, blastBufferQueue:android.graphics.BLASTBufferQueue@128c072
+I/flutter (10937): [realtime] ws client connected details={"scope":"realtime","fp":"c424d9ec"}
+D/BufferQueueConsumer(10937): [ImageReader-1920x1440f23m4-10937-0](id:2ab900000002,api:0,p:-1,c:10937) disconnect
+I/BpBinder(10937): onLastStrongRef automatically unlinking death recipients: 
+I/BpBinder(10937): onLastStrongRef automatically unlinking death recipients:
+D/BufferQueueConsumer(10937): [ImageReader-1920x1440f23m4-10937-3](id:2ab900000005,api:0,p:-1,c:10937) disconnect
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":72,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":73,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/WindowOnBackDispatcher(10937): onBackInvoked callback: android.view.ViewRootImpl$$ExternalSyntheticLambda13@7809286, animationCallback is null
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+D/Activity(10937): dispatchKeyEvent to com.diubangwenjian.MainActivity@6fe56ad will call onBackPressed
+I/flutter (10937): [realtime] peer ws leave devices list details={"scope":"realtime"}
+D/WindowOnBackDispatcher(10937):  predictive settings is disabled for com.diubangwenjian
+W/WindowOnBackDispatcher(10937): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(10937): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/IJankManager(10937): slideSceneEnd unknown scene 1003 mScene:-1
+D/OplusViewDragTouchViewHelper(10937): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(10937): the up motion event handled by client, just return
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":77,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":79,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":82,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+E/TransportRuntime.CctTransportBackend(10937): Couldn't encode request, returning with 400
+E/TransportRuntime.CctTransportBackend(10937): java.net.SocketTimeoutException: failed to connect to firebaselogging.googleapis.com/172.217.113.4 (port 443) from /192.168.0.110 (port 44050) after 30000ms: isConnected failed: ETIMEDOUT (Connection timed out)
+E/TransportRuntime.CctTransportBackend(10937):  at libcore.io.IoBridge.isConnected(IoBridge.java:343)
+E/TransportRuntime.CctTransportBackend(10937):  at libcore.io.IoBridge.connectErrno(IoBridge.java:237)
+E/TransportRuntime.CctTransportBackend(10937):  at libcore.io.IoBridge.connect(IoBridge.java:179)
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.PlainSocketImpl.socketConnect(PlainSocketImpl.java:142)
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.AbstractPlainSocketImpl.doConnect(AbstractPlainSocketImpl.java:390)
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.AbstractPlainSocketImpl.connectToAddress(AbstractPlainSocketImpl.java:230)  
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.AbstractPlainSocketImpl.connect(AbstractPlainSocketImpl.java:212)
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.SocksSocketImpl.connect(SocksSocketImpl.java:436)
+E/TransportRuntime.CctTransportBackend(10937):  at java.net.Socket.connect(Socket.java:646)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.Platform.connectSocket(Platform.java:182)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.io.RealConnection.connectSocket(RealConnection.java:145) 
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.io.RealConnection.connect(RealConnection.java:116)       
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.http.StreamAllocation.findConnection(StreamAllocation.java:186)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.http.StreamAllocation.findHealthyConnection(StreamAllocation.java:128)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.http.StreamAllocation.newStream(StreamAllocation.java:97)E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.http.HttpEngine.connect(HttpEngine.java:289)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.http.HttpEngine.sendRequest(HttpEngine.java:232)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:465)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.huc.HttpURLConnectionImpl.connect(HttpURLConnectionImpl.java:131)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getOutputStream(HttpURLConnectionImpl.java:262)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.huc.DelegatingHttpsURLConnection.getOutputStream(DelegatingHttpsURLConnection.java:219)
+E/TransportRuntime.CctTransportBackend(10937):  at com.android.okhttp.internal.huc.HttpsURLConnectionImpl.getOutputStream(HttpsURLConnectionImpl.java:30)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.cct.CctTransportBackend.doSend(CctTransportBackend.java:304)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.cct.CctTransportBackend.access$lambda$0(Unknown Source:0)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.cct.CctTransportBackend$$Lambda$1.apply(Unknown Source:4)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.runtime.retries.Retries.retry(Retries.java:54)      
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.cct.CctTransportBackend.send(CctTransportBackend.java:373)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.runtime.scheduling.jobscheduling.Uploader.logAndUpdateState(Uploader.java:121)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.runtime.scheduling.jobscheduling.Uploader.lambda$upload$1(Uploader.java:88)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.runtime.scheduling.jobscheduling.Uploader$$Lambda$1.run(Unknown Source:8)
+E/TransportRuntime.CctTransportBackend(10937):  at com.google.android.datatransport.runtime.SafeLoggingExecutor$SafeLoggingRunnable.run(SafeLoggingExecutor.java:47)
+E/TransportRuntime.CctTransportBackend(10937):  at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1156)      
+E/TransportRuntime.CctTransportBackend(10937):  at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:651)      
+E/TransportRuntime.CctTransportBackend(10937):  at java.lang.Thread.run(Thread.java:1119)
+E/TransportRuntime.CctTransportBackend(10937): Caused by: android.system.ErrnoException: isConnected failed: ETIMEDOUT (Connection timed out)
+E/TransportRuntime.CctTransportBackend(10937):  at libcore.io.IoBridge.isConnected(IoBridge.java:334)
+E/TransportRuntime.CctTransportBackend(10937):  ... 33 more
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=DEFAULT, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Scheduling upload for context TransportContext(cct, DEFAULT, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) with jobId=289940633 in 30000ms(Backend next call timestamp 0). Attempt 1
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+D/TransportRuntime.SQLiteEventStore(10937): Storing event with priority=VERY_LOW, name=FIREBASE_ML_SDK for destination cct
+D/TransportRuntime.JobInfoScheduler(10937): Upload for context TransportContext(cct, VERY_LOW, MSRodHRwczovL2ZpcmViYXNlbG9nZ2luZy5nb29nbGVhcGlzLmNvbS92MGNjL2xvZy9iYXRjaD9mb3JtYXQ9anNvbl9wcm90bzNc) is already scheduled. Returning...
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":84,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":88,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":89,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":93,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":94,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":98,"online":0,"nearby":0,"addr":"192.168.0.110","discoveryRunning":false}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (10937): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}

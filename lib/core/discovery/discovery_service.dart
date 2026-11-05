@@ -166,6 +166,10 @@ class DiscoveryService {
   Timer? _heartbeat;
   bool _starting = false;
   bool _announceEnabled = true;
+  int _txCount = 0;
+  int _rxCount = 0;
+  int _lastTxLogMs = 0;
+  int _lastRxLogMs = 0;
 
   /// fingerprint → 上次单播回声时刻（毫秒）。
   final Map<String, int> _lastUnicastReplyMs = {};
@@ -194,10 +198,21 @@ class DiscoveryService {
       await stop();
     }
     if (_socket != null) {
-
+      AppLogger.log(
+        'discovery start skip: already running',
+        scope: 'lan_dbg',
+        details: {
+          'rebuild': rebuild,
+          'tx': _txCount,
+          'rx': _rxCount,
+        },
+      );
       return true;
     }
-    if (_starting) return false;
+    if (_starting) {
+      AppLogger.log('discovery start skip: in progress', scope: 'lan_dbg');
+      return false;
+    }
     _starting = true;
     RawDatagramSocket? socket;
     try {
@@ -228,6 +243,27 @@ class DiscoveryService {
             ? payload
             : payload.copyWith(host: sourceHost);
 
+        _rxCount++;
+        final now = _now();
+        // 首包或 ≥15s 打一条，避免过夜刷屏。
+        if (_rxCount == 1 || now - _lastRxLogMs >= 15000) {
+          _lastRxLogMs = now;
+          AppLogger.log(
+            'discovery RX announce',
+            scope: 'lan_dbg',
+            details: {
+              'rx': _rxCount,
+              'from': sourceHost,
+              'name': normalized.name,
+              'fp': _fp8(normalized.fingerprint),
+              'peerHost': normalized.host,
+              'peerPort': normalized.port,
+              'nas': normalized.nas,
+              'wantReply': normalized.wantReply,
+            },
+          );
+        }
+
         _announceController.add(normalized);
 
 
@@ -246,11 +282,29 @@ class DiscoveryService {
         '(${announceInterval.inSeconds}s / offline ${offlineTimeout.inSeconds}s)',
         scope: 'discovery',
       );
+      final me = self();
+      AppLogger.log(
+        'discovery JOINED',
+        scope: 'lan_dbg',
+        details: {
+          'group': '$discoveryMulticastAddress:$discoveryPort',
+          'selfHost': me.host,
+          'selfPort': me.port,
+          'selfFp': _fp8(me.fingerprint),
+          'selfNas': me.nas,
+          'announceEnabled': _announceEnabled,
+        },
+      );
 
       socket = null;
       return true;
     } catch (error) {
       AppLogger.log('Discovery start failed: $error', scope: 'discovery');
+      AppLogger.log(
+        'discovery JOIN FAILED',
+        scope: 'lan_dbg',
+        error: error,
+      );
 
       final leftover = _socket ?? socket;
       _socket = null;
@@ -270,7 +324,11 @@ class DiscoveryService {
   void announceNow() => _sendMulticastAnnounce();
 
   Future<void> stop() async {
-
+    AppLogger.log(
+      'discovery STOP',
+      scope: 'lan_dbg',
+      details: {'hadSocket': _socket != null, 'tx': _txCount, 'rx': _rxCount},
+    );
     _heartbeat?.cancel();
     _heartbeat = null;
     final socket = _socket;
@@ -285,11 +343,20 @@ class DiscoveryService {
   }
 
   void _sendMulticastAnnounce() {
-    if (!_announceEnabled) return;
+    if (!_announceEnabled) {
+      AppLogger.log('discovery TX skipped: announce disabled', scope: 'lan_dbg');
+      return;
+    }
     final socket = _socket;
-    if (socket == null) return;
+    if (socket == null) {
+      AppLogger.log('discovery TX skipped: no socket', scope: 'lan_dbg');
+      return;
+    }
     final payload = self();
-    if (payload.fingerprint.isEmpty) return;
+    if (payload.fingerprint.isEmpty) {
+      AppLogger.log('discovery TX skipped: empty fp', scope: 'lan_dbg');
+      return;
+    }
     final bytes = utf8.encode(jsonEncode(
       payload.copyWith(wantReply: true).toJson(),
     ));
@@ -298,7 +365,27 @@ class DiscoveryService {
       InternetAddress(discoveryMulticastAddress),
       discoveryPort,
     );
+    _txCount++;
+    final now = _now();
+    if (_txCount == 1 || now - _lastTxLogMs >= 15000) {
+      _lastTxLogMs = now;
+      AppLogger.log(
+        'discovery TX announce',
+        scope: 'lan_dbg',
+        details: {
+          'tx': _txCount,
+          'host': payload.host,
+          'port': payload.port,
+          'fp': _fp8(payload.fingerprint),
+          'nas': payload.nas,
+          'name': payload.name,
+        },
+      );
+    }
   }
+
+  static String _fp8(String fp) =>
+      fp.length >= 8 ? fp.substring(0, 8) : fp;
 
   /// LocalSend 风格：对组播宣告立刻单播回声（wantReply=false，防环）。
   void _maybeUnicastReply({required InternetAddress to}) {

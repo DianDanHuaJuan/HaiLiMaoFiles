@@ -84,6 +84,8 @@ class _DevicesPageState extends State<DevicesPage> {
     unawaited(
       serviceLocator.localBasics.refresh(stats: false, address: true),
     );
+    // NAS FGS 占用发现时向后台要一帧在线快照。
+    unawaited(serviceLocator.announceNowRouted());
     if (mounted) setState(() {});
   }
 
@@ -127,7 +129,7 @@ class _DevicesPageState extends State<DevicesPage> {
     try {
       final result = await serviceLocator.ensureDiscovery(rebuild: true);
       if (result.ok) {
-        serviceLocator.discoveryService().announceNow();
+        await serviceLocator.announceNowRouted();
       }
       await serviceLocator.localBasics.refresh(stats: false, address: true);
       await Future<void>.delayed(const Duration(milliseconds: 800));

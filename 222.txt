@@ -1,0 +1,656 @@
+Installing build\app\outputs\flutter-apk\app-debug.apk...           5.4s
+D/FlutterJNI(18930): Beginning load of flutter...
+D/FlutterJNI(18930): flutter (null) was loaded normally!
+I/flutter (18930): [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+I/flutter (18930): [boot] bootstrap: critical path ready details={"scope":"boot","hostPort":5244}
+I/flutter (18930): [boot] deferred startup begin details={"scope":"boot"}
+I/flutter (18930): [lan_dbg] deferred startup branch details={"scope":"lan_dbg","nasOn":false,"addr":"192.168.0.107","paired":2}
+I/flutter (18930): [boot] nas stack mounted (guarded) details={"scope":"boot"}
+I/flutter (18930): [host] Host listening on :5244 (TLS) details={"scope":"host"}
+I/flutter (18930): [boot] deferred: minimal host up details={"scope":"boot","running":true,"boundPort":5244,"address":"192.168.0.107"}
+I/flutter (18930): [lan_dbg] MulticastLock acquire details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":1,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":false,"name":"OnePlus PLC110"}
+I/flutter (18930): [discovery] Discovery: joined 239.255.255.250:5245 (5s / offline 10s) details={"scope":"discovery"}
+I/flutter (18930): [lan_dbg] discovery JOINED details={"scope":"lan_dbg","group":"239.255.255.250:5245","selfHost":"192.168.0.107","selfPort":5244,"selfFp":"c424d9ec","selfNas":false,"announceEnabled":true}
+I/flutter (18930): [lan_dbg] ensureDiscovery done details={"scope":"lan_dbg","rebuild":false,"ok":true,"status":"ready","addr":"192.168.0.107","running":true}
+I/flutter (18930): [boot] deferred startup done details={"scope":"boot"}
+I/flutter (18930): [boot] transfer stack mounted details={"scope":"boot"}
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca V.E...... R....... 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+Syncing files to device PLC110...                                  164ms
+
+Flutter run key commands.
+r Hot reload.
+R Hot restart.
+h List all available interactive commands.
+d Detach (terminate "flutter run" but leave application running).
+c Clear the screen
+q Quit (terminate the application on the device).
+
+A Dart VM Service on PLC110 is available at: http://127.0.0.1:63230/yBfVDSkKqMo=/
+The Flutter DevTools debugger and profiler on PLC110 is available at:
+http://127.0.0.1:63230/yBfVDSkKqMo=/devtools/?uri=ws://127.0.0.1:63230/yBfVDSkKqMo=/ws
+I/.diubangwenjian(18930): HeapTask is not gc_task
+D/ProfileInstaller(18930): Installing profile for com.diubangwenjian
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316415750, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+D/ViewExtract(18930): [OplusViewExtractManager] OplusViewExtractManager init com.diubangwenjian
+I/PowerHalMgrImpl(18930): perfLockAcq is supported.
+I/PowerHalWrapper(18930): PowerHalWrapper.getInstance
+E/.diubangwenjian(18930): legacy_receive_flag: 1
+D/.diubangwenjian(18930): /proc/perfmgr_sbe/sbe_ioctl not exists: No such file or directory
+I/PowerHalMgrImpl(18930): hdl:267214, pid:18930
+D/OplusInputMethodManagerInternal(18930): get inputMethodManager extension: com.android.internal.view.IInputMethodManager$Stub$Proxy@193d5de
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316416055, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/OplusActivityThreadExtImpl(18930): init method, sSupressionGC = public static native void dalvik.system.VMRuntime.SupressionGC(int,int), sDesupressionGC = public static native void dalvik.system.VMRuntime.DesupressionGC(int)
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/PowerHalWrapper(18930): PowerHalWrapper.getInstance
+I/.diubangwenjian(18930): HeapTask is not gc_task
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316417788, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+W/FinalizerDaemon(18930): type=1400 audit(0.0:3240125): avc:  denied  { getopt } for  path="/dev/socket/usap_pool_primary" scontext=u:r:untrusted_app:s0:c41,c258,c512,c768 tcontext=u:r:zygote:s0 tclass=unix_stream_socket permissive=0 app=com.diubangwenjian
+I/PowerHalMgrImpl(18930): hdl:267221, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316417918, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316418602, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267226, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316418752, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316419585, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267231, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316420001, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/PowerHalMgrImpl(18930): hdl:267233, pid:18930
+I/.diubangwenjian(18930): HeapTask is not gc_task
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316423692, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316423744, mIsMoving = false, mUpdated = true
+I/VelocityTracker(18930): LSQ2 speed rezero
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/VelocityTracker(18930): LSQ2 speed rezero
+I/ScrollIdentify(18930): on fling
+I/VelocityTracker(18930): LSQ2 speed rezero
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":5,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":false,"name":"OnePlus PLC110"}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316424382, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316424436, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/PowerHalMgrImpl(18930): hdl:267239, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316425447, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316425507, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/WindowOnBackDispatcher(18930):  predictive settings is disabled for ApplicationInfo{69bf652 com.diubangwenjian}
+W/WindowOnBackDispatcher(18930): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(18930): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (18930): [pairing] QR show ready details={"scope":"pairing","host":"192.168.0.107","port":5244,"fp":"c424d9ec…","ticket":"3F_H7fDC","expiresAt":"2026-11-05T16:38:26.690138","viaFgs":false}
+I/PowerHalMgrImpl(18930): hdl:267241, pid:18930
+I/flutter (18930): [pairing] HOST recv QR enroll details={"scope":"pairing","remoteIp":"192.168.0.110","path":"/api/v1/pair/enroll"}
+I/flutter (18930): [pairing] HOST QR enroll handling… details={"scope":"pairing","ticket":"3F_H7fDC…","clientPubLen":44,"sealedLen":380}
+I/flutter (18930): [pairing] QR enroll writePeer ok details={"scope":"pairing","peerFp":"f0ecb4d1…","peerName":"OnePlus PJF110","remoteIp":"192.168.0.110","listenPort":5244}
+I/flutter (18930): [pairing] HOST QR enroll OK details={"scope":"pairing","responseLen":412}
+I/flutter (18930): [host] POST /api/v1/pair/enroll -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/info -> 200 details={"scope":"host"}
+I/flutter (18930): [realtime] ws connected details={"scope":"realtime","fp":"f0ecb4d1"}
+I/flutter (18930): [host] GET /api/v1/transfer/pending -> 200 details={"scope":"host"}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316433630, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316433668, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316435016, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267245, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316435182, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (26851): [INFO:/data/landun/workspace/wxa_lite_app/wxa_lite_app/third_party/luggage/fml/message_loop.cc(31)] create MessageLoop for current thread
+I/flutter (26851): [INFO:/data/landun/workspace/wxa_lite_app/wxa_lite_app/third_party/luggage/fml/message_loop.cc(31)] create MessageLoop for current thread
+I/flutter (26851): [INFO:/data/landun/workspace/wxa_lite_app/wxa_lite_app/third_party/luggage/fml/message_loop.cc(31)] create MessageLoop for current thread
+I/flutter (26851): [INFO:/data/landun/workspace/wxa_lite_app/wxa_lite_app/third_party/luggage/fml/message_loop.cc(31)] create MessageLoop for current thread
+I/flutter (26851): [WxaLiteApp] Hello WxaLiteApp defaultRouteName /-1000
+I/flutter (26851): engineId 1000
+I/flutter (26851): 2026-11-05 16:35:37 I/LiteApp.WxaRouter.WxaRouterChannel create channel. com.tencent.wxa/wxa_router
+I/flutter (26851): [I][MicroMsg.Flutter.EmojiUtils]: checkEnableSupportEmoji:true
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.EmojiHelper]: EmojiHelper instance create
+I/flutter (26851): [I][MicroMsg.Flutter.EmojiPlatformResPathProvider]: configInit
+I/flutter (26851): [2026-11-05 16:35:37.207280 | Catcher | WARNING] Screenshots path is empty. Screenshots won't work.
+I/flutter (26851): [2026-11-05 16:35:37.208736 | Catcher | FINE] Catcher configured successfully.
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.EmojiHelper]: initEmojiRes, OnWorkerIsolate start
+I/flutter (26851): [I][MicroMsg.Flutter.EmojiPlatformResPathProvider]: configInit
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.SystemEmojiProcessor]: try to init system emoji res , path:/data/user/0/com.tencent.mm/app_font/color_emoji_new
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.SystemEmojiProcessor]: check , read emoji headerinfo bytes count:16
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.SystemEmojiProcessor]: supportVersion:1,emojiVersion:1647833108401000, headerSize:119152
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.SystemEmojiProcessor]: emojiheader parse done, emoji item count:4084 , softbankItem count:470, nameIdxItem count:467
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.QQSmileyManager]: initXMLSmiley texts.length:105 _textsCh.length:105
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.QQSmileyManager]: initXMLSmiley success
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.QQSmileyManager]: updateSmiley: new smiley load size: 45
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.EmojiHelper]: initEmojiRes, OnWorkerIsolate end
+I/flutter (26851): [I][MicroMsg.Flutter.Emoji.EmojiHelper]: updateMainIsolateEmoji finish
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":9,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":false,"name":"OnePlus PLC110"}
+I/.diubangwenjian(18930): HeapTask is not gc_task
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":12,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":false,"name":"OnePlus PLC110"}
+I/flutter (18930): [realtime] ws disconnected details={"scope":"realtime","fp":"f0ecb4d1"}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316461178, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267251, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316461251, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316462019, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316462073, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/WindowOnBackDispatcher(18930):  predictive settings is disabled for ApplicationInfo{69bf652 com.diubangwenjian}
+W/WindowOnBackDispatcher(18930): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(18930): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/PowerHalMgrImpl(18930): hdl:267256, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316463194, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316463273, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/VRI[MainActivity](18930): onFocusEvent false
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:false mUpcomingWindowFocus:false
+D/VRI[MainActivity](18930): visibilityChanged oldVisibility=true newVisibility=false
+I/SurfaceView(18930): 230780600 surfaceDestroyed
+D/Surface (18930): setDisconnectFlag 1
+D/Surface (18930): setDisconnectFlag 1
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1](f:0,a:2) destructor()
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#1(BLAST Consumer)1](id:49f200000001,api:0,p:-1,c:18930) disconnect
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 8
+D/SurfaceView(18930): 172774466positionLost mSurfaceControl is null return;
+D/HWUI    (18930): RenderProxy::destroy: this=0xb4000076edb83c00, mContext=0xb4000076c0966a00
+D/HWUI    (18930): SkiaVulkanPipeline::setSurface: this=0xb4000076c1dd9380, surface=NULL
+D/Surface (18930): setDisconnectFlag 1
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:2, relayoutAsync:false, mSyncSeqId:0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#0](f:0,a:1) destructor()
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#0(BLAST Consumer)0](id:49f200000000,api:0,p:-1,c:18930) disconnect
+D/VRI[MainActivity](18930): setWindowStopped stopped:true
+I/flutter (18930): [lan_dbg] app paused details={"scope":"lan_dbg","nas":false,"addr":"192.168.0.107","online":0,"nearby":0}
+I/.diubangwenjian(18930): HeapTask is not gc_task
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca I.E...... R.....ID 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:true mUpcomingWindowFocus:false
+D/ColorModeChangeItem(18930): preExecute mColorMode=0
+D/VRI[MainActivity](18930): setWindowStopped stopped:false
+D/ViewRootImpl(18930): Skipping stats log for color mode
+D/ActivityThread(18930): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 2
+D/ResourcesManagerExtImpl(18930): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+V/AutofillClientController(18930): onActivityResumed()
+V/AutofillClientController(18930): onActivityPostResumed()
+V/AutofillClientController(18930): onActivityPostResumed(): Relayout fix enabled
+V/AutofillClientController(18930): forResume(): Not attempting refill.
+D/OplusScrollManager(18930): hookActivity: ActivityInfo{e5cc5a1 com.diubangwenjian.MainActivity} mRTOptEnable false mStartScrollerSpringEnable false
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 0
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:3, relayoutAsync:false, mSyncSeqId:0
+W/VRI[MainActivity](18930): updateBlastSurfaceIfNeeded, surfaceSize:Point(1272, 2800), lastSurfaceSize:Point(1272, 2800), format:-3, blastBufferQueue:null
+D/BufferQueueConsumer(18930): [](id:49f200000002,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#2(BLAST Consumer)2](id:49f200000002,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+D/Surface (18930): setDisconnectFlag 0
+D/SurfaceView(18930): 230780600, SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity], layerid: 85664 createBlastSurfaceControls
+D/BufferQueueConsumer(18930): [](id:49f200000003,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3(BLAST Consumer)3](id:49f200000003,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+I/SurfaceView(18930): 230780600 visibleChanged -- surfaceCreated
+D/Surface (18930): setDisconnectFlag 0
+D/Surface (18930): Surface::dispatchSetGameApi
+D/Surface (18930): dispatchSetGameApi pid[18930] tid[29442] GameApi[1]
+D/Surface (18930): dispatchSetGameApi res:0
+D/vulkan  (18930): set game api vulkan successfully
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getOrignalMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3 getOrignalMaxAcquireBufferCount 3
+D/SurfaceView(18930): 230780600 handleSyncNoBuffer
+I/SurfaceControl(18930):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x98186ef,currentBufferRatio=1.0,desiredRatio=1.0
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#2](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316468578156553(auto) mPendingTransactions.size=0 graphicBufferId=81303730913313 transform=0
+D/VRI[MainActivity](18930): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316468584819015(auto) mPendingTransactions.size=0 graphicBufferId=81303730913307 transform=0
+D/VRI[MainActivity](18930): draw finished. seqId=0
+D/SurfaceView(18930): 230780600 finishedDrawing
+D/SurfaceView(18930): 230780600 performDrawFinished mAttachedToWindow true
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/VRI[MainActivity](18930): onFocusEvent true
+I/flutter (18930): [lan_dbg] app resumed → ensureDiscovery details={"scope":"lan_dbg","nas":false,"addr":"192.168.0.107","paired":2}
+I/flutter (18930): [lan_dbg] discovery STOP details={"scope":"lan_dbg","hadSocket":true,"tx":14,"rx":0}
+D/InsetsController(18930): hide(ime(), fromIme=false)
+I/ImeTracker(18930): com.diubangwenjian:98e19390: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+I/flutter (18930): [lan_dbg] MulticastLock release details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [lan_dbg] MulticastLock acquire details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [discovery] Discovery: joined 239.255.255.250:5245 (5s / offline 10s) details={"scope":"discovery"}
+I/flutter (18930): [lan_dbg] discovery JOINED details={"scope":"lan_dbg","group":"239.255.255.250:5245","selfHost":"192.168.0.107","selfPort":5244,"selfFp":"c424d9ec","selfNas":false,"announceEnabled":true}
+I/flutter (18930): [lan_dbg] ensureDiscovery done details={"scope":"lan_dbg","rebuild":true,"ok":true,"status":"ready","addr":"192.168.0.107","running":true}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316469562, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca V.E...... R....... 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316469645, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/PowerHalMgrImpl(18930): hdl:267271, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316470719, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316470803, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/VRI[MainActivity](18930): onFocusEvent false
+I/PowerHalMgrImpl(18930): hdl:267275, pid:18930
+D/ColorModeChangeItem(18930): preExecute mColorMode=0
+D/ActivityThread(18930): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 4
+D/ResourcesManagerExtImpl(18930): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+V/AutofillClientController(18930): onActivityResumed()
+V/AutofillClientController(18930): onActivityPostResumed()
+V/AutofillClientController(18930): onActivityPostResumed(): Relayout fix enabled
+V/AutofillClientController(18930): forResume(): Not attempting refill.
+D/OplusScrollManager(18930): hookActivity: ActivityInfo{e5cc5a1 com.diubangwenjian.MainActivity} mRTOptEnable false mStartScrollerSpringEnable false
+D/permissions_handler(18930): No permissions found in manifest for: []15
+D/VRI[MainActivity](18930): onFocusEvent true
+D/VRI[MainActivity](18930): onFocusEvent false
+D/ColorModeChangeItem(18930): preExecute mColorMode=0
+D/ActivityThread(18930): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 4
+D/ResourcesManagerExtImpl(18930): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+V/AutofillClientController(18930): onActivityResumed()
+V/AutofillClientController(18930): onActivityPostResumed()
+V/AutofillClientController(18930): onActivityPostResumed(): Relayout fix enabled
+V/AutofillClientController(18930): forResume(): Not attempting refill.
+D/OplusScrollManager(18930): hookActivity: ActivityInfo{e5cc5a1 com.diubangwenjian.MainActivity} mRTOptEnable false mStartScrollerSpringEnable false
+D/VRI[MainActivity](18930): onFocusEvent true
+D/VRI[MainActivity](18930): onFocusEvent false
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:false mUpcomingWindowFocus:false
+D/VRI[MainActivity](18930): visibilityChanged oldVisibility=true newVisibility=false
+I/SurfaceView(18930): 230780600 surfaceDestroyed
+D/Surface (18930): setDisconnectFlag 1
+D/Surface (18930): setDisconnectFlag 1
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3](f:0,a:2) destructor()
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#3(BLAST Consumer)3](id:49f200000003,api:0,p:-1,c:18930) disconnect
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 8
+D/SurfaceView(18930): 242470905positionLost mSurfaceControl is null return;
+D/HWUI    (18930): RenderProxy::destroy: this=0xb4000076edb83c00, mContext=0xb4000076c0966a00
+D/HWUI    (18930): SkiaVulkanPipeline::setSurface: this=0xb4000076c1dd9380, surface=NULL
+D/Surface (18930): setDisconnectFlag 1
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:2, relayoutAsync:false, mSyncSeqId:0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#2](f:0,a:2) destructor()
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#2(BLAST Consumer)2](id:49f200000002,api:0,p:-1,c:18930) disconnect
+I/.diubangwenjian(18930): HeapTask is not gc_task
+D/VRI[MainActivity](18930): setWindowStopped stopped:true
+I/flutter (18930): [lan_dbg] app paused details={"scope":"lan_dbg","nas":false,"addr":"192.168.0.107","online":0,"nearby":0}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":17,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":false,"name":"OnePlus PLC110"}
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca I.E...... R.....ID 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:true mUpcomingWindowFocus:false
+D/ColorModeChangeItem(18930): preExecute mColorMode=0
+D/VRI[MainActivity](18930): setWindowStopped stopped:false
+D/ViewRootImpl(18930): Skipping stats log for color mode
+D/ActivityThread(18930): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 2
+D/ResourcesManagerExtImpl(18930): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+V/AutofillClientController(18930): onActivityResumed()
+V/AutofillClientController(18930): onActivityPostResumed()
+V/AutofillClientController(18930): onActivityPostResumed(): Relayout fix enabled
+V/AutofillClientController(18930): forResume(): Not attempting refill.
+D/OplusScrollManager(18930): hookActivity: ActivityInfo{e5cc5a1 com.diubangwenjian.MainActivity} mRTOptEnable false mStartScrollerSpringEnable false
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 0
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:3, relayoutAsync:false, mSyncSeqId:0
+W/VRI[MainActivity](18930): updateBlastSurfaceIfNeeded, surfaceSize:Point(1272, 2800), lastSurfaceSize:Point(1272, 2800), format:-3, blastBufferQueue:null
+D/BufferQueueConsumer(18930): [](id:49f200000004,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#4(BLAST Consumer)4](id:49f200000004,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+D/Surface (18930): setDisconnectFlag 0
+D/SurfaceView(18930): 230780600, SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity], layerid: 85709 createBlastSurfaceControls
+D/BufferQueueConsumer(18930): [](id:49f200000005,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5(BLAST Consumer)5](id:49f200000005,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+I/SurfaceView(18930): 230780600 visibleChanged -- surfaceCreated
+D/Surface (18930): setDisconnectFlag 0
+D/Surface (18930): Surface::dispatchSetGameApi
+D/Surface (18930): dispatchSetGameApi pid[18930] tid[29442] GameApi[1]
+D/Surface (18930): dispatchSetGameApi res:0
+D/vulkan  (18930): set game api vulkan successfully
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getOrignalMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5 getOrignalMaxAcquireBufferCount 3
+D/SurfaceView(18930): 230780600 handleSyncNoBuffer
+I/SurfaceControl(18930):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x98186ef,currentBufferRatio=1.0,desiredRatio=1.0
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#4](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316473950819938(auto) mPendingTransactions.size=0 graphicBufferId=81303730913331 transform=0
+D/VRI[MainActivity](18930): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+I/flutter (18930): [nas] NAS switch → true details={"scope":"nas","enabled":true}
+I/flutter (18930): [lan_dbg] discovery STOP details={"scope":"lan_dbg","hadSocket":true,"tx":18,"rx":0}
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316473966542708(auto) mPendingTransactions.size=0 graphicBufferId=81303730913325 transform=0
+D/VRI[MainActivity](18930): draw finished. seqId=0
+D/SurfaceView(18930): 230780600 finishedDrawing
+D/SurfaceView(18930): 230780600 performDrawFinished mAttachedToWindow true
+I/flutter (18930): [lan_dbg] MulticastLock release details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [nas_fgs] UI host released for NAS FGS details={"scope":"nas_fgs"}
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/VRI[MainActivity](18930): onFocusEvent true
+I/flutter (18930): [lan_dbg] app resumed → ensureDiscovery details={"scope":"lan_dbg","nas":true,"addr":"192.168.0.107","paired":2}
+I/flutter (18930): [lan_dbg] discovery STOP details={"scope":"lan_dbg","hadSocket":false,"tx":18,"rx":0}
+D/InsetsController(18930): hide(ime(), fromIme=false)
+I/ImeTracker(18930): com.diubangwenjian:ef98aa0d: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+I/flutter (18930): [lan_dbg] MulticastLock release details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [lan_dbg] MulticastLock acquire details={"scope":"lan_dbg","ok":true}
+I/flutter (18930): [discovery] Discovery: joined 239.255.255.250:5245 (5s / offline 10s) details={"scope":"discovery"}
+I/flutter (18930): [lan_dbg] discovery JOINED details={"scope":"lan_dbg","group":"239.255.255.250:5245","selfHost":"192.168.0.107","selfPort":5244,"selfFp":"c424d9ec","selfNas":true,"announceEnabled":true}
+I/flutter (18930): [lan_dbg] ensureDiscovery done details={"scope":"lan_dbg","rebuild":true,"ok":true,"status":"ready","addr":"192.168.0.107","running":true}
+D/colorx  (18930): I can't find colorx layer , let's enumerate colorx layers first.
+I/media_kit(18930): package:media_kit_libs_android_video attached.
+I/media_kit(18930): Saved application context.
+D/MMUD    (18930): mtk_memory_debug_init com.diubangwenjian 0xb4000077a3d47240
+D/MTK_COMPILER_OPT(18930): Conctrol flag is 0 for MTKInlineSIMD
+D/MTK_COMPILER_OPT(18930): Disable MTKInlineSIMD
+I/flutter (18930): [IMPORTANT:flutter/shell/platform/android/android_context_vk_impeller.cc(62)] Using the Impeller rendering backend (Vulkan).
+I/flutter (18930): [boot] nas stack mounted (guarded) details={"scope":"boot"}
+I/flutter (18930): [host] Host listening on :5244 (TLS) details={"scope":"host"}
+I/flutter (18930): [lan_dbg] ensureDiscovery SKIP: NAS FGS owns discovery details={"scope":"lan_dbg","rebuild":false,"addr":"192.168.0.107","uiSocket":false}
+I/flutter (18930): [lan_dbg] NAS FGS discovery ensure details={"scope":"lan_dbg","ok":true,"status":"ready","addr":"192.168.0.107","port":5244,"paired":2,"discoveryRunning":false}
+I/flutter (18930): [nas_fgs] NAS FGS runtime up details={"scope":"nas_fgs","port":5244,"address":"192.168.0.107","nas":true}
+I/flutter (18930): [boot] transfer stack mounted details={"scope":"boot"}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":1,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":1,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316474800, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316474862, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca V.E...... R....... 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+I/PowerHalMgrImpl(18930): hdl:267284, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316475942, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267287, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316476087, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316479190, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267294, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316479266, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316485974, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316486026, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316486593, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316486661, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+D/WindowOnBackDispatcher(18930):  predictive settings is disabled for ApplicationInfo{69bf652 com.diubangwenjian}
+W/WindowOnBackDispatcher(18930): OnBackInvokedCallback is not enabled for the application.
+W/WindowOnBackDispatcher(18930): Set 'android:enableOnBackInvokedCallback="true"' in the application manifest.
+I/flutter (18930): [nas_fgs] FGS QR show ready details={"scope":"nas_fgs","host":"192.168.0.107","port":5244,"ticket":"EDNO2_Fr"}
+I/flutter (18930): [pairing] QR show ready details={"scope":"pairing","host":"192.168.0.107","port":5244,"fp":"c424d9ec…","ticket":"EDNO2_Fr","expiresAt":"2026-11-05T16:39:27.782","viaFgs":true}
+I/PowerHalMgrImpl(18930): hdl:267299, pid:18930
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":23,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [pairing] HOST recv QR enroll details={"scope":"pairing","remoteIp":"192.168.0.110","path":"/api/v1/pair/enroll"}
+I/flutter (18930): [pairing] HOST QR enroll handling… details={"scope":"pairing","ticket":"EDNO2_Fr…","clientPubLen":44,"sealedLen":380}
+I/flutter (18930): [pairing] QR enroll writePeer ok details={"scope":"pairing","peerFp":"f0ecb4d1…","peerName":"OnePlus PJF110","remoteIp":"192.168.0.110","listenPort":5244}
+I/flutter (18930): [pairing] HOST QR enroll OK details={"scope":"pairing","responseLen":412}
+I/flutter (18930): [host] POST /api/v1/pair/enroll -> 200 details={"scope":"host"}
+I/flutter (18930): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":8,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":8,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [nas_ipc] UI refreshed after FGS pairing_settled details={"scope":"nas_ipc","fp":"f0ecb4d1"}
+I/flutter (18930): [host] GET /api/v1/ping -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/info -> 200 details={"scope":"host"}
+I/flutter (18930): [realtime] ws connected details={"scope":"realtime","fp":"f0ecb4d1"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [host] GET /api/v1/files -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/storage/volumes -> 200 details={"scope":"host"}
+D/ListServiceUtils(18930): mListServiceUtils::init CallingPid 18930
+D/ListServiceUtils(18930): mListServiceUtils::init this 0xb40000775bb3a8c0
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/DMABUFHEAPS(18930): Using DMA-BUF heap named: mtk_mm
+D/skia    (18930): stream getLength() supported, buffer addr 0x77a7a3a000 length 262400
+D/skia    (18930): LoadInputStreamToMem va 0x77a7a3a000  size 262400
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+D/libjpeg-alpha(18930): Huffman Builder run in subthread
+D/libjpeg-alpha(18930): Tile Decoder (#thread:4, size:256 256 256 312x304, alignment:256x16)
+D/libjpeg-alpha(18930): [Hybrid] Waiting thread (30817)
+D/libjpeg-alpha(18930): [Hybrid] Waiting thread terminated
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/flutter (18930): [host] GET /api/v1/thumbnail -> 200 details={"scope":"host"}
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316495464, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316495473, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/.diubangwenjian(18930): HeapTask is not gc_task
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/.diubangwenjian(18930): HeapTask is not gc_task
+D/VRI[MainActivity](18930): onFocusEvent false
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:false mUpcomingWindowFocus:false
+D/VRI[MainActivity](18930): visibilityChanged oldVisibility=true newVisibility=false
+I/SurfaceView(18930): 230780600 surfaceDestroyed
+D/Surface (18930): setDisconnectFlag 1
+D/Surface (18930): setDisconnectFlag 1
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5](f:0,a:3) destructor()
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#5(BLAST Consumer)5](id:49f200000005,api:0,p:-1,c:18930) disconnect
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 8
+D/SurfaceView(18930): 246041379positionLost mSurfaceControl is null return;
+D/HWUI    (18930): RenderProxy::destroy: this=0xb4000076edb83c00, mContext=0xb4000076c0966a00
+D/HWUI    (18930): SkiaVulkanPipeline::setSurface: this=0xb4000076c1dd9380, surface=NULL
+D/Surface (18930): setDisconnectFlag 1
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:2, relayoutAsync:false, mSyncSeqId:0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#4](f:0,a:2) destructor()
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#4(BLAST Consumer)4](id:49f200000004,api:0,p:-1,c:18930) disconnect
+D/VRI[MainActivity](18930): setWindowStopped stopped:true
+I/flutter (18930): [lan_dbg] app paused details={"scope":"lan_dbg","nas":true,"addr":"192.168.0.107","online":0,"nearby":0}
+I/flutter (18930): [realtime] ws disconnected details={"scope":"realtime","fp":"f0ecb4d1"}
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca I.E...... R.....ID 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":26,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+D/VRI[MainActivity](18930): dispatchAppVisibility visible:true mUpcomingWindowFocus:false
+D/ColorModeChangeItem(18930): preExecute mColorMode=0
+D/VRI[MainActivity](18930): setWindowStopped stopped:false
+D/ViewRootImpl(18930): Skipping stats log for color mode
+D/ActivityThread(18930): ComponentInfo{com.diubangwenjian/com.diubangwenjian.MainActivity} checkFinished=false 2
+D/ResourcesManagerExtImpl(18930): applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+V/AutofillClientController(18930): onActivityResumed()
+V/AutofillClientController(18930): onActivityPostResumed()
+V/AutofillClientController(18930): onActivityPostResumed(): Relayout fix enabled
+V/AutofillClientController(18930): forResume(): Not attempting refill.
+D/OplusScrollManager(18930): hookActivity: ActivityInfo{e5cc5a1 com.diubangwenjian.MainActivity} mRTOptEnable false mStartScrollerSpringEnable false
+I/DynamicFramerate [AnimationInfoManager](18930): onWindowVisibilityChanged: viewRoot-android.view.ViewRootImpl@922ae96 visibility changes to 0
+D/ViewRootImplExtImpl(18930): wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=363, isAutolayoutSwdpModified=false, residentWS=false, scenario=0, bounds=Rect(0, 0 - 1272, 2800), isFirstDraw=false, relayoutAsync=false, flags=0, newFlags=1468018016, title=com.diubangwenjian/com.diubangwenjian.MainActivity
+D/VRI[MainActivity](18930): relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(1272, 2800), mLastSurfaceSize:Point(1272, 2800), mWidth:1272, mHeight:2800, requestedWidth:1272, requestedHeight:2800, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2122252032, tmpFrames:ClientWindowFrames{frame=[0,0][1272,2800] display=[0,0][1272,2800] parentFrame=[0,0][0,0]}, relayoutResult:3, relayoutAsync:false, mSyncSeqId:0
+W/VRI[MainActivity](18930): updateBlastSurfaceIfNeeded, surfaceSize:Point(1272, 2800), lastSurfaceSize:Point(1272, 2800), format:-3, blastBufferQueue:null
+D/BufferQueueConsumer(18930): [](id:49f200000006,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [VRI[MainActivity]#6(BLAST Consumer)6](id:49f200000006,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+D/Surface (18930): setDisconnectFlag 0
+D/SurfaceView(18930): 230780600, SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity], layerid: 85734 createBlastSurfaceControls
+D/BufferQueueConsumer(18930): [](id:49f200000007,api:0,p:-1,c:18930) connect: controlledByApp=false
+D/BufferQueueConsumer(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7(BLAST Consumer)7](id:49f200000007,api:0,p:-1,c:18930) setMaxAcquiredBufferCount: 3
+I/SurfaceView(18930): 230780600 visibleChanged -- surfaceCreated
+D/Surface (18930): setDisconnectFlag 0
+D/Surface (18930): Surface::dispatchSetGameApi
+D/Surface (18930): dispatchSetGameApi pid[18930] tid[29442] GameApi[1]
+D/Surface (18930): dispatchSetGameApi res:0
+D/vulkan  (18930): set game api vulkan successfully
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getOrignalMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getBufferCacheFlag 0
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getMaxAcquireBufferCount 3
+D/BLASTBufferQueue(18930): dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7 getOrignalMaxAcquireBufferCount 3
+D/SurfaceView(18930): 230780600 handleSyncNoBuffer
+I/SurfaceControl(18930):  setExtendedRangeBrightness sc=Surface(name=com.diubangwenjian/com.diubangwenjian.MainActivity)/@0x98186ef,currentBufferRatio=1.0,desiredRatio=1.0
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/BLASTBufferQueue(18930): [VRI[MainActivity]#6](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316504782385479(auto) mPendingTransactions.size=0 graphicBufferId=81303730913349 transform=0
+D/VRI[MainActivity](18930): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+D/InsetsController(18930): setRequestedVisibleTypes, mRequestedVisibleTypes: statusBars navigationBars captionBar systemGestures mandatorySystemGestures tappableElement displayCutout windowDecor systemOverlays, requestedVisibleTypes: statusBars navigationBars captionBar systemGestures mandatorySystemGestures tappableElement displayCutout windowDecor systemOverlays, visibleTypes: navigationBars, type: 2, call: android.view.InsetsController.controlAnimationUnchecked:1570 android.view.InsetsController.applyAnimation:2392 android.view.InsetsController.applyAnimation:2358 android.view.InsetsController.onControlsChanged:1190 android.view.ViewRootImpl.onActiveControlsChanged:2782 android.view.ViewRootImpl.handleInsetsControlChanged:2736 android.view.ViewRootImpl$W.insetsControlChanged:13284 android.app.servertransaction.WindowStateInsetsControlChangeItem.execute:85 android.app.servertransaction.WindowStateTransactionItem.execute:62 android.app.servertransaction.TransactionExecutor.executeNonLifecycleItem:138
+W/VRI[MainActivity](18930): handleResized, msg:, frameChanged:false, configChanged:false, displayChanged:false, attachedFrameChanged:false, compatScaleChanged:false, pendingDragResizing=false
+D/OplusWindowManager(18930): get WMS extension: android.os.BinderProxy@d61e076
+D/BLASTBufferQueue(18930): [dc16eb8 SurfaceView[com.diubangwenjian/com.diubangwenjian.MainActivity]#7](f:0,a:1) acquireNextBufferLocked size=1272x2800 mFrameNumber=1 applyTransaction=true mTimestamp=316504803879556(auto) mPendingTransactions.size=0 graphicBufferId=81303730913343 transform=0
+D/VRI[MainActivity](18930): Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+D/VRI[MainActivity](18930): draw finished. seqId=0
+D/VRI[MainActivity](18930): draw finished. seqId=0
+D/SurfaceView(18930): 230780600 finishedDrawing
+D/SurfaceView(18930): 230780600 performDrawFinished mAttachedToWindow true
+D/SurfaceView(18930): 230780600 dispatchDraw mDrawFinished true isAboveParent false (mPrivateFlags & PFLAG_SKIP_DRAW) 128
+D/SurfaceView(18930): 230780600 clearSurfaceViewPort mCornerRadius 0.0
+D/VRI[MainActivity](18930): onFocusEvent true
+I/flutter (18930): [lan_dbg] app resumed → ensureDiscovery details={"scope":"lan_dbg","nas":true,"addr":"192.168.0.107","paired":2}
+I/flutter (18930): [lan_dbg] ensureDiscovery SKIP: NAS FGS owns discovery details={"scope":"lan_dbg","rebuild":true,"addr":"192.168.0.107","uiSocket":true}
+D/InsetsController(18930): hide(ime(), fromIme=false)
+I/ImeTracker(18930): com.diubangwenjian:6be897b9: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+I/flutter (18930): [lan_dbg] announceNowRouted details={"scope":"lan_dbg","viaFgs":true,"addr":"192.168.0.107","nas":true,"uiDiscoveryRunning":true,"online":0,"nearby":0,"paired":2}
+I/flutter (18930): [lan_dbg] discovery TX skipped: no socket details={"scope":"lan_dbg"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+W/InteractionJankMonitor(18930): Initializing without READ_DEVICE_CONFIG permission. enabled=false, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=com.diubangwenjian
+D/InsetsController(18930): setRequestedVisibleTypes, mRequestedVisibleTypes: statusBars navigationBars captionBar systemGestures mandatorySystemGestures tappableElement displayCutout windowDecor systemOverlays, requestedVisibleTypes: statusBars navigationBars captionBar systemGestures mandatorySystemGestures tappableElement displayCutout windowDecor systemOverlays, visibleTypes: navigationBars, type: 2, call: android.view.InsetsController.notifyFinished:1980 android.view.InsetsAnimationControlImpl.applyChangeInsets:385 android.view.InsetsController.lambda$new$3:950 android.view.InsetsController.$r8$lambda$meqKUiuVHZJFS86fhQQzBBmdABw:0 android.view.InsetsController$$ExternalSyntheticLambda10.run:0 android.view.Choreographer$CallbackRecord.run:1877 android.view.Choreographer$CallbackRecord.run:1886 android.view.Choreographer.doCallbacks:1398 android.view.Choreographer.doFrame:1248 android.view.Choreographer$FrameDisplayEventReceiver.run:1860
+I/.diubangwenjian(18930): HeapTask is not gc_task
+D/OplusScrollToTopManager(18930): com.diubangwenjian/com.diubangwenjian.MainActivity,This com.android.internal.policy.DecorView{d165fca V.E...... R....... 0,0-1272,2800 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 0, mVsyncTime = 316505923, mIsMoving = true, mUpdated = true
+V/AutofillManager(18930): requestHideFillUi(null): anchor = null
+I/PowerHalMgrImpl(18930): hdl:267305, pid:18930
+I/DynamicFramerate [AnimationSpeedAware](18930): onEventHandled: info: InputEventInfo: mX = 0, mY = 0, mAction = 1, mVsyncTime = 316506065, mIsMoving = false, mUpdated = true
+D/OplusViewDragTouchViewHelper(18930): dispatchTouchView action = 1
+I/ScrollIdentify(18930): on fling
+D/ViewRootImplExtImpl(18930): the up motion event handled by client, just return
+I/PowerHalMgrImpl(18930): hdl:267309, pid:18930
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":17,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":17,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":29,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":22,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":22,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":27,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":27,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":33,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":32,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":32,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":36,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":37,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":37,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":39,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":42,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":43,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":43,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":49,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":49,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":46,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] FGS → UI presence_snapshot details={"scope":"lan_dbg","n":54,"online":0,"nearby":0,"addr":"192.168.0.107","discoveryRunning":false}
+I/flutter (18930): [lan_dbg] UI ← FGS presence_snapshot details={"scope":"lan_dbg","n":54,"online":0,"nearby":0,"hookPeers":0}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] discovery TX announce details={"scope":"lan_dbg","tx":49,"host":"192.168.0.107","port":5244,"fp":"c424d9ec","nas":true,"name":"OnePlus PLC110"}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}
+I/flutter (18930): [lan_dbg] UI presence snapshot applied details={"scope":"lan_dbg","before":0,"after":0,"onlinePaired":0,"nearby":0,"fps":[]}

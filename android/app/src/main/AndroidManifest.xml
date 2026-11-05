@@ -64,7 +64,7 @@
             android:name="flutterEmbedding"
             android:value="2"
             />
-        <!-- 统一保活前台服务（doc/后台保活改进优化方案.md §4.1：standby/transfer/nas 三态合一） -->
+        <!-- 待机/传输壳：NAS 关闭时使用 -->
         <service
             android:name=".bridge.PresenceKeepAliveService"
             android:exported="false"
@@ -72,6 +72,17 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="lan_peer_file_sharing"/>
+        </service>
+        <!-- NAS 开启：flutter_foreground_task 持有后台 Engine（HTTP+发现） -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="true">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Persistent local NAS HTTPS server that must remain reachable on the LAN while the app is backgrounded or the screen is off."/>
         </service>
     </application>
     <!-- Required to query activities that can process text, see:

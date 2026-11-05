@@ -5,21 +5,28 @@ import android.content.Context
 import com.diubangwenjian.bridge.BatteryOptimizationBridge
 import com.diubangwenjian.bridge.MediaStoreBridge
 import com.diubangwenjian.bridge.MulticastLockBridge
+import com.diubangwenjian.bridge.NasForegroundTaskLifecycleListener
 import com.diubangwenjian.bridge.PresenceKeepAliveBridge
 import com.diubangwenjian.bridge.StorageVolumesBridge
 import com.diubangwenjian.bridge.SystemStatsBridge
 import com.diubangwenjian.bridge.ThumbnailBridge
 import com.diubangwenjian.bridge.VendorInfoBridge
+import com.pravera.flutter_foreground_task.FlutterForegroundTaskPlugin
 import io.flutter.embedding.engine.FlutterEngine
 
-// App process entry; backup receivers in phase 4.
-// Unified presence keep-alive is the foreground service for background survival
-// (doc/后台保活改进优化方案.md §4.1：standby/transfer/nas 合一).
+/// App process entry.
+///
+/// - [PresenceKeepAliveService]：NAS **关** 时的待机/传输壳
+/// - flutter_foreground_task：NAS **开** 时持有 HTTP+发现的后台 Engine
 class WenJianApplication : Application() {
+
+    private lateinit var nasForegroundTaskLifecycleListener: NasForegroundTaskLifecycleListener
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        nasForegroundTaskLifecycleListener = NasForegroundTaskLifecycleListener(this)
+        FlutterForegroundTaskPlugin.addTaskLifecycleListener(nasForegroundTaskLifecycleListener)
     }
 
     fun registerBridges(flutterEngine: FlutterEngine) {
