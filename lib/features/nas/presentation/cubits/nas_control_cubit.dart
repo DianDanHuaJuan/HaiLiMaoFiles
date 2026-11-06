@@ -9,19 +9,15 @@ import '../../application/stop_nas_service_use_case.dart';
 class NasControlState {
   const NasControlState({
     required this.enabled,
-    required this.needsFirstConfirm,
   });
 
   final bool enabled;
-  final bool needsFirstConfirm;
 
   NasControlState copyWith({
     bool? enabled,
-    bool? needsFirstConfirm,
   }) =>
       NasControlState(
         enabled: enabled ?? this.enabled,
-        needsFirstConfirm: needsFirstConfirm ?? this.needsFirstConfirm,
       );
 }
 
@@ -37,16 +33,10 @@ class NasControlCubit extends Cubit<NasControlState> {
         super(
           NasControlState(
             enabled: serviceSwitch.isEnabled,
-            needsFirstConfirm: serviceSwitch.needsFirstEnableConfirm,
           ),
         ) {
     _sub = _switch.stream.listen((enabled) {
-      emit(
-        state.copyWith(
-          enabled: enabled,
-          needsFirstConfirm: _switch.needsFirstEnableConfirm,
-        ),
-      );
+      emit(state.copyWith(enabled: enabled));
     });
   }
 
@@ -54,12 +44,6 @@ class NasControlCubit extends Cubit<NasControlState> {
   final StartNasServiceUseCase _start;
   final StopNasServiceUseCase _stop;
   late final StreamSubscription<bool> _sub;
-
-  /// 用户确认首次开启文案后调用。
-  Future<void> ackFirstConfirm() async {
-    await _switch.ackFirstEnableConfirm();
-    emit(state.copyWith(needsFirstConfirm: false));
-  }
 
   Future<void> setEnabled(bool enabled) async {
     if (enabled) {

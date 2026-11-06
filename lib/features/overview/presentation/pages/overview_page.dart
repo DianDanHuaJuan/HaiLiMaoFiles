@@ -10,7 +10,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
-import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../app/ui/sheet_transition_gate.dart';
@@ -534,11 +533,10 @@ class _InfoDisplayRow extends StatelessWidget {
 class _NasServiceChip extends StatelessWidget {
   const _NasServiceChip();
 
-  /// 开启时在底栏之上申请权限，不关闭 NAS 弹窗。
+  /// 开启时直接走系统权限请求；通知或全部文件访问未授予则保持关闭。
   ///
-  /// 依据：运行时权限（相册/视频）是 Activity 级系统对话框，叠在 Flutter 路由之上；
-  /// `manageExternalStorage` 会跳转系统设置页，返回后 ModalBottomSheet 仍在栈上。
-  /// 先前为避让而主动 pop 底栏是多余的。应用内确认框用 rootNavigator 盖在底栏上。
+  /// 通知：仅 Android 13+ 有运行时 POST_NOTIFICATIONS；更低版本默认可用。
+  /// 存储：Android 11+ 需全部文件访问；更低版本需传统存储/媒体权限。
   Future<void> _setEnabled(
     BuildContext context,
     NasControlCubit cubit,
@@ -549,78 +547,11 @@ class _NasServiceChip extends StatelessWidget {
       return;
     }
 
-    // 安卓 13+：先说明再弹系统通知权限（Activity 直申，避免 permission_handler 不弹窗）。
-    final alreadyNotif = await serviceLocator
-        .permissionService()
-        .checkNotificationPermission();
+    final gatesOk =
+        await serviceLocator.permissionService().requestNasEnableGates();
     if (!context.mounted) return;
-    if (!alreadyNotif) {
-      final allowRequest = await AppDialog.confirm(
-        context,
-        title: '需要通知权限',
-        message:
-            '开启 NAS 后会显示常驻通知，用于在后台/熄屏时保持服务运行。\n\n'
-            '若拒绝：熄屏或切到后台后，对端可能无法访问本机文件，NAS 服务也可能被系统结束。',
-        okLabel: '开启',
-        cancelLabel: '拒绝',
-        cancelForegroundColor: const Color(0xFF8B867C),
-        okBackgroundColor: const Color(0xFF3D8A5A),
-      );
-      if (!context.mounted) return;
-      if (allowRequest) {
-        final notifOk = await serviceLocator
-            .permissionService()
-            .requestNotificationPermission();
-        if (!context.mounted) return;
-        if (!notifOk) {
-          final goSettings = await AppDialog.confirm(
-            context,
-            title: '未获得通知权限',
-            message:
-                '系统未授予通知权限。没有常驻通知时，熄屏或切后台后 NAS 可能被系统结束，对端将无法访问。\n\n'
-                '可前往系统设置开启通知，或拒绝后仍继续开启（不推荐）。',
-            okLabel: '去设置',
-            cancelLabel: '拒绝',
-            cancelForegroundColor: const Color(0xFF8B867C),
-            okBackgroundColor: const Color(0xFF3D8A5A),
-          );
-          if (goSettings) {
-            await serviceLocator.permissionService().openAppSettings();
-            if (!context.mounted) return;
-          }
-        }
-      }
-    }
+    if (!gatesOk) return;
 
-    final perm =
-        await serviceLocator.permissionService().requestAllStorageForNas();
-    if (!context.mounted) return;
-    if (!perm.manageExternalOk) {
-      final goSettings = await AppDialog.confirm(
-        context,
-        title: '需要全部文件访问权限',
-        message:
-            '为完整共享本机文件，请在系统设置中允许「所有文件访问 / 文件与媒体」。'
-            '也可稍后在设置中授权。',
-        okLabel: '去设置',
-        cancelLabel: '仍然开启',
-      );
-      if (goSettings) {
-        await serviceLocator.permissionService().openAppSettings();
-        if (!context.mounted) return;
-      }
-    } else if (!perm.mediaOk) {
-      await AppDialog.alert(
-        context,
-        title: '媒体权限未授予',
-        message: '未获得相册/视频权限，对端可能看不到媒体文件。可在系统设置中开启后重试。',
-      );
-      if (!context.mounted) return;
-    }
-
-    if (cubit.state.needsFirstConfirm) {
-      await cubit.ackFirstConfirm();
-    }
     await cubit.setEnabled(true);
   }
 
@@ -628,7 +559,8 @@ class _NasServiceChip extends StatelessWidget {
     final cubit = serviceLocator.nasControlCubit();
     return AppSheet.show<void>(
       context: context,
-      heightFactor: 0.4,
+      // 副标题（自启动/电池优化说明）变长后抬高，避免开关区与共享范围挤在一起。
+      heightFactor: 0.6,
       builder: (sheetContext) {
         return BlocProvider.value(
           value: cubit,
@@ -717,8 +649,7 @@ class _NasServiceChip extends StatelessWidget {
   }
 }
 
-/// NAS 弹窗标题下：可跳转电池优化设置，可点 × 关闭（本进程内不再显示）。
-/// 交互参考 DiuBangNASClient 备份页 `_BatteryOptimizationHint`。
+/// NAS 弹窗标题下：自启动 / 电池优化可点跳转。
 class _NasBatteryOptHint extends StatefulWidget {
   const _NasBatteryOptHint();
 
@@ -727,20 +658,52 @@ class _NasBatteryOptHint extends StatefulWidget {
 }
 
 class _NasBatteryOptHintState extends State<_NasBatteryOptHint> {
-  static var _dismissedForProcess = false;
-
-  TapGestureRecognizer? _openSettings;
+  TapGestureRecognizer? _openAutoStart;
+  TapGestureRecognizer? _openBattery;
 
   @override
   void initState() {
     super.initState();
-    _openSettings = TapGestureRecognizer()..onTap = _openBatterySettings;
+    _openAutoStart = TapGestureRecognizer()..onTap = _openAutoStartSettings;
+    _openBattery = TapGestureRecognizer()..onTap = _openBatterySettings;
   }
 
   @override
   void dispose() {
-    _openSettings?.dispose();
+    _openAutoStart?.dispose();
+    _openBattery?.dispose();
     super.dispose();
+  }
+
+  Future<void> _openAutoStartSettings() async {
+    try {
+      await BatteryOptimization.openAutoStart();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              '请在「设置 → 应用 → 自启动」中打开本应用',
+            ),
+            duration: Duration(seconds: 4),
+          ),
+        );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(error.message ?? '无法打开自启动设置')),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('无法打开自启动设置')),
+        );
+    }
   }
 
   Future<void> _openBatterySettings() async {
@@ -752,7 +715,7 @@ class _NasBatteryOptHintState extends State<_NasBatteryOptHint> {
         ..showSnackBar(
           const SnackBar(
             content: Text(
-              '请在应用信息中找到「电池 / 耗电」相关选项，设为不优化或不限制',
+              '请在应用详情中找到「电池 / 耗电」相关选项，设为不优化或不限制',
             ),
             duration: Duration(seconds: 4),
           ),
@@ -776,39 +739,44 @@ class _NasBatteryOptHintState extends State<_NasBatteryOptHint> {
 
   @override
   Widget build(BuildContext context) {
-    if (_dismissedForProcess) return const SizedBox.shrink();
+    final baseSize =
+        (Theme.of(context).textTheme.bodySmall?.fontSize ?? 12) - 1;
     final muted = Theme.of(context).textTheme.bodySmall?.copyWith(
           color: const Color(0xFF9C9B99),
+          fontSize: baseSize,
           height: 1.35,
         );
     final link = Theme.of(context).textTheme.bodySmall?.copyWith(
           color: const Color(0xFFD4A017),
           fontWeight: FontWeight.w600,
+          fontSize: baseSize,
           height: 1.35,
         );
     return RichText(
-      textAlign: TextAlign.center,
+      textAlign: TextAlign.left,
       text: TextSpan(
         children: [
           TextSpan(
-            text: '若要后台或者熄屏后仍保持服务，请在系统设置中',
+            text: '为保证后台服务，请打开本应用',
             style: muted,
           ),
           TextSpan(
-            text: '关闭本应用电池优化',
+            text: '自启动权限',
             style: link,
-            recognizer: _openSettings,
+            recognizer: _openAutoStart,
           ),
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => setState(() => _dismissedForProcess = true),
-              child: const Padding(
-                padding: EdgeInsets.only(left: 6),
-                child: Icon(Icons.close, size: 14, color: Color(0xFF9C9B99)),
-              ),
-            ),
+          TextSpan(
+            text: '，并关闭本应用',
+            style: muted,
+          ),
+          TextSpan(
+            text: '电池优化',
+            style: link,
+            recognizer: _openBattery,
+          ),
+          TextSpan(
+            text: '选项。(荣耀华为用户需打开本应用的“保持WLAN链接”选项)',
+            style: muted,
           ),
         ],
       ),

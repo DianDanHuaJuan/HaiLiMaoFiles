@@ -12,7 +12,6 @@ class NasServiceSwitch {
   }) : _store = store;
 
   static const enabledKey = 'nas.service_enabled';
-  static const firstEnableAckKey = 'nas.first_enable_acked';
 
   final KeyValueStore _store;
   final void Function(bool enabled)? onChanged;
@@ -22,14 +21,6 @@ class NasServiceSwitch {
   Stream<bool> get stream => _controller.stream;
 
   bool get isEnabled => _store.getBool(enabledKey) ?? false;
-
-  /// 首次开启前需弹确认（ack 后不再弹）。
-  bool get needsFirstEnableConfirm =>
-      !(_store.getBool(firstEnableAckKey) ?? false);
-
-  Future<void> ackFirstEnableConfirm() async {
-    await _store.setBool(firstEnableAckKey, true);
-  }
 
   Future<void> setEnabled(bool enabled) async {
     if (isEnabled == enabled) return;

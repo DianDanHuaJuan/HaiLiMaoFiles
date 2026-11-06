@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/discovery/discovery_foreground_guard.dart';
+import '../core/device/battery_optimization.dart';
 import '../core/device/sleep_disconnect_detector.dart';
+import '../core/discovery/discovery_foreground_guard.dart';
 import 'di/service_locator.dart';
 import 'router/app_router.dart';
-import 'router/route_paths.dart';
 import 'theme/app_theme.dart';
 import 'ui/app_dialog.dart';
 import 'ui/stable_keyboard_insets.dart';
@@ -83,17 +83,19 @@ class _DiuBangAppState extends State<DiuBangApp> with WidgetsBindingObserver {
 
     _dialogOpen = true;
     try {
-      final openGuide = await AppDialog.confirm(
+      final openSettings = await AppDialog.confirm(
         context,
         title: '检测到熄屏后网络被断开',
         message: '这通常是厂商省电策略：熄屏后系统会休眠断网，'
-            '期间其他设备无法向你发送文件。请在系统设置中开启'
-            '「休眠时始终保持网络连接」，详细步骤可在引导页查看。',
+            '期间其他设备无法向你发送文件。\n\n'
+            '请在系统设置中开启「休眠时始终保持网络连接」'
+            '（部分机型在 设置 → 电池 → 更多电池设置）。'
+            '也可先进入本应用详情，从电池相关入口继续设置。',
         cancelLabel: '知道了',
-        okLabel: '查看设置指引',
+        okLabel: '打开应用详情',
       );
-      if (openGuide) {
-        DiuBangApp.router.push(RoutePaths.settingsKeepAlive);
+      if (openSettings) {
+        await BatteryOptimization.openAppDetails();
       }
     } finally {
       _dialogOpen = false;
