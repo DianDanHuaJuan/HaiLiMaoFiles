@@ -102,11 +102,6 @@ class NasRuntimeTaskHandler extends TaskHandler {
 
   /// 关 NAS / 通知停止 / 划掉（stopWithTask→onDestroy）共用：清开关并停服。
   Future<void> _userTerminate({required String reason}) async {
-    AppLogger.log(
-      'NAS FGS user terminate',
-      scope: 'nas_fgs',
-      details: {'reason': reason},
-    );
     if (_locatorReady) {
       try {
         if (serviceLocator.isNasServiceEnabled) {
@@ -162,7 +157,40 @@ class NasRuntimeTaskHandler extends TaskHandler {
     }
     if (event == NasRuntimeTaskContract.eventAnnounceNow) {
       if (_locatorReady) {
-        serviceLocator.discoveryService().announceNow();
+        unawaited(() async {
+          await serviceLocator.forceDiscoveryColdStart(
+            reason: 'ipc_announce_now',
+          );
+          _pushPresenceSnapshot();
+        }());
+      }
+      return;
+    }
+    if (event == NasRuntimeTaskContract.eventStopDiscoveryNetworkLost) {
+      if (_locatorReady) {
+        unawaited(serviceLocator.stopDiscoveryForNetworkLoss());
+      }
+      return;
+    }
+    if (event == NasRuntimeTaskContract.eventForceDiscoveryColdStart) {
+      if (_locatorReady) {
+        final throttled = map['throttled'] == true;
+        unawaited(() async {
+          await serviceLocator.forceDiscoveryColdStart(
+            reason: 'ipc_force_cold_start',
+            throttled: throttled,
+          );
+          _pushPresenceSnapshot();
+        }());
+      }
+      return;
+    }
+    if (event == NasRuntimeTaskContract.eventProbeOfflinePaired) {
+      if (_locatorReady) {
+        unawaited(() async {
+          await serviceLocator.probeOfflinePairedPeers();
+          _pushPresenceSnapshot();
+        }());
       }
       return;
     }
@@ -202,15 +230,6 @@ class NasRuntimeTaskHandler extends TaskHandler {
           'ticket': p.ticket,
           'serverPublicKey': p.serverPublicKey,
           if (p.stableIdHash != null) 'stableIdHash': p.stableIdHash,
-        },
-      );
-      AppLogger.log(
-        'FGS QR show ready',
-        scope: 'nas_fgs',
-        details: {
-          'host': p.host,
-          'port': p.port,
-          'ticket': p.ticket.length >= 8 ? p.ticket.substring(0, 8) : p.ticket,
         },
       );
     } catch (e, st) {
@@ -269,9 +288,9 @@ class NasRuntimeTaskHandler extends TaskHandler {
     _presencePulse?.cancel();
     _onlineSub = registry.onlinePairedStream.listen((_) => _pushPresenceSnapshot());
     _nearbySub = registry.nearbyStream.listen((_) => _pushPresenceSnapshot());
-    // 兜底：UI 晚挂回调时仍能收到一帧。
+    // 兜底推快照 + 周期自愈（eventAction=nothing，不能靠 onRepeat）。
     _presencePulse = Timer.periodic(const Duration(seconds: 3), (_) {
-      _pushPresenceSnapshot();
+      unawaited(_healAndPushPresence());
     });
 
     // enroll 落库后通知 UI 刷 peers（FGS 侧 onPairingSettled 已跑完本 isolate）。
@@ -284,8 +303,28 @@ class NasRuntimeTaskHandler extends TaskHandler {
     };
   }
 
-  int _presencePushCount = 0;
-  int _lastPresencePushLogMs = 0;
+  /// 仅在发现不健康 / 地址丢失时 heal，避免每 3s 刷 announce。
+  Future<void> _healAndPushPresence() async {
+    if (!_locatorReady) return;
+    try {
+      final discovery = serviceLocator.discoveryService();
+      final addr = serviceLocator.hostAddress;
+      if (discovery.needsRebuild ||
+          !discovery.isHealthy ||
+          addr.isEmpty ||
+          addr == '0.0.0.0') {
+        await serviceLocator.healDiscoveryAfterNetworkChange();
+      }
+    } catch (e, st) {
+      AppLogger.log(
+        'FGS heal pulse failed',
+        scope: 'nas_fgs',
+        error: e,
+        stackTrace: st,
+      );
+    }
+    _pushPresenceSnapshot();
+  }
 
   void _pushPresenceSnapshot() {
     if (!_locatorReady) return;
@@ -293,33 +332,13 @@ class NasRuntimeTaskHandler extends TaskHandler {
       final registry = serviceLocator.peerRegistry();
       final online = registry.onlinePaired;
       final nearby = registry.nearby;
-      final discoveryReady = serviceLocator.discoveryService().isRunning;
+      final discoveryReady = serviceLocator.discoveryService().isHealthy;
       FlutterForegroundTask.sendDataToMain({
         'event': NasRuntimeTaskContract.eventPresenceSnapshot,
         'discoveryReady': discoveryReady,
         'online': registry.serializeOnlinePeers(online),
         'nearby': registry.serializeOnlinePeers(nearby),
       });
-      _presencePushCount++;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final hasPeers = online.isNotEmpty || nearby.isNotEmpty;
-      // 有 peer 每次打；空表最多 15s 一条，方便看出「一直空」。
-      if (_presencePushCount == 1 ||
-          hasPeers ||
-          now - _lastPresencePushLogMs >= 15000) {
-        _lastPresencePushLogMs = now;
-        AppLogger.log(
-          'FGS → UI presence_snapshot',
-          scope: 'lan_dbg',
-          details: {
-            'n': _presencePushCount,
-            'online': online.length,
-            'nearby': nearby.length,
-            'addr': serviceLocator.hostAddress,
-            'discoveryReady': discoveryReady,
-          },
-        );
-      }
     } catch (e, st) {
       AppLogger.log(
         'push presence_snapshot failed',

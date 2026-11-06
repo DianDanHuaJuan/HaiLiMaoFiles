@@ -127,10 +127,8 @@ class _DevicesPageState extends State<DevicesPage> {
   Future<void> _refreshDevices() async {
     setState(() => _searching = true);
     try {
-      final result = await serviceLocator.ensureDiscovery(rebuild: true);
-      if (result.ok) {
-        await serviceLocator.announceNowRouted();
-      }
+      await serviceLocator.forceDiscoveryColdStart(reason: 'devices_pull');
+      await serviceLocator.probeOfflinePairedPeers();
       await serviceLocator.localBasics.refresh(stats: false, address: true);
       await Future<void>.delayed(const Duration(milliseconds: 800));
     } catch (_) {

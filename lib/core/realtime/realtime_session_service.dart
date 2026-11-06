@@ -109,11 +109,6 @@ class RealtimeSessionService {
       _touchIdle();
       _bump();
       onPeerConnected?.call(fingerprint);
-      AppLogger.log(
-        'ws client connected',
-        scope: 'realtime',
-        details: {'fp': fingerprint.substring(0, 8)},
-      );
       return true;
     } catch (e) {
       AppLogger.log('ws connect failed: $e', scope: 'realtime');

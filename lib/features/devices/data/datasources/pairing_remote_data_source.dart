@@ -44,45 +44,26 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
     Map<String, dynamic>? extraBody,
   }) async {
     final uri = PeerAddress(host: host, port: port).toHttpsUri(path);
-    AppLogger.log(
-      'POST enroll begin',
-      scope: 'pairing',
-      details: {
-        'uri': uri.toString(),
-        'path': path,
-        'pin': expectedFingerprint == null
-            ? 'none(TOFU)'
-            : '${expectedFingerprint.substring(0, 8)}…',
-        'sealedLen': sealed.length,
-        'extraKeys': extraBody?.keys.toList(),
-      },
-    );
 
     final dio = Dio();
     dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () => HttpClient()
         ..badCertificateCallback = (cert, hostName, portNum) {
-          if (expectedFingerprint == null) {
-            AppLogger.log(
-              'TLS TOFU accept',
-              scope: 'pairing',
-              details: {'host': hostName, 'port': portNum},
-            );
-            return true;
-          }
-          final actual =
-              CertificateFingerprint.fromDer(cert.der);
+          if (expectedFingerprint == null) return true;
+          final actual = CertificateFingerprint.fromDer(cert.der);
           final ok = actual == expectedFingerprint;
-          AppLogger.log(
-            ok ? 'TLS pin OK' : 'TLS pin MISMATCH',
-            scope: 'pairing',
-            details: {
-              'host': hostName,
-              'port': portNum,
-              'expected': expectedFingerprint,
-              'actual': actual,
-            },
-          );
+          if (!ok) {
+            AppLogger.log(
+              'TLS pin MISMATCH',
+              scope: 'pairing',
+              details: {
+                'host': hostName,
+                'port': portNum,
+                'expected': expectedFingerprint,
+                'actual': actual,
+              },
+            );
+          }
           return ok;
         },
     );
@@ -90,7 +71,6 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
       ..connectTimeout = const Duration(seconds: 10)
       ..receiveTimeout = const Duration(seconds: 45);
 
-    final sw = Stopwatch()..start();
     try {
       final response = await dio.post<dynamic>(
         uri.toString(),
@@ -104,19 +84,8 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
           validateStatus: (status) => status != null && status < 500,
         ),
       );
-      sw.stop();
 
       final status = response.statusCode ?? 0;
-      AppLogger.log(
-        'POST enroll response',
-        scope: 'pairing',
-        details: {
-          'status': status,
-          'elapsedMs': sw.elapsedMilliseconds,
-          'dataType': response.data?.runtimeType.toString(),
-        },
-      );
-
       if (status == 403) {
         throw PairingTransportException('对方拒绝配对（密码错误或票据失效）');
       }
@@ -134,11 +103,6 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
       if (data is Map) {
         final sealedResponse = data['sealed'];
         if (sealedResponse is String && sealedResponse.isNotEmpty) {
-          AppLogger.log(
-            'POST enroll sealed ok',
-            scope: 'pairing',
-            details: {'responseLen': sealedResponse.length},
-          );
           return sealedResponse;
         }
       }
@@ -146,7 +110,6 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
     } on PairingTransportException {
       rethrow;
     } on DioException catch (error) {
-      sw.stop();
       final reason = _dioReason(error);
       AppLogger.log(
         'POST enroll DioException',
@@ -156,21 +119,16 @@ class PairingRemoteDataSource implements PairingEnrollTransport {
           'reason': reason,
           'type': error.type.name,
           'status': error.response?.statusCode,
-          'message': error.message,
-          'underlying': error.error?.toString(),
-          'elapsedMs': sw.elapsedMilliseconds,
         },
         error: error,
       );
       throw PairingTransportException(reason);
     } catch (error, st) {
-      sw.stop();
       AppLogger.log(
         'POST enroll error',
         scope: 'pairing',
         error: error,
         stackTrace: st,
-        details: {'elapsedMs': sw.elapsedMilliseconds},
       );
       throw PairingTransportException('无法连接对方（$error）');
     }

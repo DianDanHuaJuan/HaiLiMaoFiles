@@ -67,7 +67,7 @@ class HttpHostService {
         } catch (_) {}
       }
 
-      var pipeline = const Pipeline().addMiddleware(_logRequests());
+      var pipeline = const Pipeline();
       for (final middleware in middlewares) {
         pipeline = pipeline.addMiddleware(middleware);
       }
@@ -99,10 +99,6 @@ class HttpHostService {
       );
       _server = server;
       _rebindLeft = 0;
-      AppLogger.log(
-        'Host listening on :${server.port} (TLS)',
-        scope: 'host',
-      );
     } finally {
       _starting = false;
     }
@@ -201,13 +197,4 @@ class HttpHostService {
     await httpResponse.addStream(response.read());
     await httpResponse.close();
   }
-
-  Middleware _logRequests() => (inner) => (request) async {
-        final response = await inner(request);
-        AppLogger.log(
-          '${request.method} /${request.url.path} -> ${response.statusCode}',
-          scope: 'host',
-        );
-        return response;
-      };
 }

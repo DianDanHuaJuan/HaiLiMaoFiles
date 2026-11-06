@@ -14,19 +14,10 @@ class PlatformMulticastLock implements MulticastLock {
   Future<void> acquire() async {
     if (!Platform.isAndroid) return;
     try {
-      final ok = await _channel.invokeMethod<bool>('acquire');
-      AppLogger.log(
-        'MulticastLock acquire',
-        scope: 'lan_dbg',
-        details: {'ok': ok},
-      );
+      await _channel.invokeMethod<bool>('acquire');
     } catch (e) {
       // 无 Wi-Fi 服务/权限异常：发现降级（组播可能收不到，配对仍可用）
-      AppLogger.log(
-        'MulticastLock acquire FAILED',
-        scope: 'lan_dbg',
-        error: e,
-      );
+      AppLogger.log('MulticastLock acquire failed: $e', scope: 'discovery');
     }
   }
 
@@ -34,18 +25,9 @@ class PlatformMulticastLock implements MulticastLock {
   Future<void> release() async {
     if (!Platform.isAndroid) return;
     try {
-      final ok = await _channel.invokeMethod<bool>('release');
-      AppLogger.log(
-        'MulticastLock release',
-        scope: 'lan_dbg',
-        details: {'ok': ok},
-      );
+      await _channel.invokeMethod<bool>('release');
     } catch (e) {
-      AppLogger.log(
-        'MulticastLock release FAILED',
-        scope: 'lan_dbg',
-        error: e,
-      );
+      AppLogger.log('MulticastLock release failed: $e', scope: 'discovery');
     }
   }
 }

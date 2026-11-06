@@ -417,36 +417,14 @@ class PeerApiClient {
     late final String selfFp;
     try {
       selfFp = await _requireSelfFingerprint();
-    } on AppException catch (e) {
-      AppLogger.log(
-        'dial skip: identity_not_ready',
-        scope: 'dial',
-        details: {'message': e.message},
-      );
+    } on AppException {
       return null;
     }
     final repository = await _peerRepository();
     final peer = await repository.findByFingerprint(fingerprint);
-    if (peer == null) {
-      AppLogger.log(
-        'dial skip: peer not in table',
-        scope: 'dial',
-        details: {'fp': fingerprint.substring(0, 8)},
-      );
-      return null;
-    }
+    if (peer == null) return null;
     final parsed = PeerAddress.tryParse(peer.lastSeenAddress);
-    if (parsed == null) {
-      AppLogger.log(
-        'dial skip: bad/missing address',
-        scope: 'dial',
-        details: {
-          'fp': fingerprint.substring(0, 8),
-          'address': peer.lastSeenAddress,
-        },
-      );
-      return null;
-    }
+    if (parsed == null) return null;
 
     final uri = parsed.toHttpsUri(path);
     final dio = _dioFor(peer);

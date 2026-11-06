@@ -100,6 +100,29 @@ class NasRuntimeIpc {
     });
   }
 
+  static Future<void> stopDiscoveryNetworkLost() async {
+    if (!await ownsRuntime) return;
+    FlutterForegroundTask.sendDataToTask({
+      'event': NasRuntimeTaskContract.eventStopDiscoveryNetworkLost,
+    });
+  }
+
+  /// [throttled]：回前台节流冷启；网卡恢复等应传 false。
+  static Future<void> forceDiscoveryColdStart({bool throttled = false}) async {
+    if (!await ownsRuntime) return;
+    FlutterForegroundTask.sendDataToTask({
+      'event': NasRuntimeTaskContract.eventForceDiscoveryColdStart,
+      'throttled': throttled,
+    });
+  }
+
+  static Future<void> probeOfflinePaired() async {
+    if (!await ownsRuntime) return;
+    FlutterForegroundTask.sendDataToTask({
+      'event': NasRuntimeTaskContract.eventProbeOfflinePaired,
+    });
+  }
+
   static Future<Map<String, dynamic>> _request(
     Map<String, Object?> body,
   ) async {
@@ -180,52 +203,19 @@ class NasRuntimeIpc {
     }
   }
 
-  static int _presenceRxCount = 0;
-  static int _lastPresenceRxLogMs = 0;
-
   static void _dispatchPresence(Map<String, dynamic> map) {
     final hook = applyPresenceSnapshot;
-    if (hook == null) {
-      AppLogger.log(
-        'UI presence_snapshot dropped: no hook',
-        scope: 'lan_dbg',
-      );
-      return;
-    }
+    if (hook == null) return;
     try {
       final online = _peersFromList(map['online']);
       final nearby = _peersFromList(map['nearby']);
       final discoveryReady = map['discoveryReady'] == true;
       final empty = online.isEmpty && nearby.isEmpty;
       // 发现未就绪的空快照不覆盖 UI（避免 FGS 启动瞬间洗白列表）。
-      if (!discoveryReady && empty) {
-        AppLogger.log(
-          'UI presence_snapshot ignored: not ready & empty',
-          scope: 'lan_dbg',
-        );
-        return;
-      }
+      if (!discoveryReady && empty) return;
       final byFp = <String, OnlinePeer>{};
       for (final p in [...online, ...nearby]) {
         byFp[p.fingerprint] = p;
-      }
-      _presenceRxCount++;
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (_presenceRxCount == 1 ||
-          !empty ||
-          now - _lastPresenceRxLogMs >= 15000) {
-        _lastPresenceRxLogMs = now;
-        AppLogger.log(
-          'UI ← FGS presence_snapshot',
-          scope: 'lan_dbg',
-          details: {
-            'n': _presenceRxCount,
-            'online': online.length,
-            'nearby': nearby.length,
-            'hookPeers': byFp.length,
-            'discoveryReady': discoveryReady,
-          },
-        );
       }
       hook(byFp.values.toList());
     } catch (e, st) {

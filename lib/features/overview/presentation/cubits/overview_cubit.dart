@@ -37,6 +37,7 @@ class OverviewCubit extends Cubit<OverviewState> {
       state.identityFuture,
       serviceLocator.localBasics.refresh(),
       serviceLocator.peerStatusService().requestStatusFromConnectedPeers(),
+      serviceLocator.probeOfflinePairedPeers(),
     ]);
   }
 

@@ -111,18 +111,6 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         return;
       }
       final round = await _beginDisplayRoundRouted();
-      AppLogger.log(
-        'QR show ready',
-        scope: 'pairing',
-        details: {
-          'host': round.payload.host,
-          'port': round.payload.port,
-          'fp': _fp8(round.payload.fingerprint),
-          'ticket': round.payload.ticket.substring(0, 8),
-          'expiresAt': round.expiresAt.toIso8601String(),
-          'viaFgs': await NasRuntimeIpc.ownsRuntime,
-        },
-      );
       emit(
         PairingFlowQrShow(
           round.payload,
@@ -186,23 +174,7 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
       return;
     }
     final payload = PairingPayload.decode(raw);
-    if (payload == null) {
-      AppLogger.log(
-        'scan ignored: not NASPAIR4',
-        scope: 'pairing',
-        details: {'rawLen': raw.length},
-      );
-      return;
-    }
-    AppLogger.log(
-      'scan decoded',
-      scope: 'pairing',
-      details: {
-        'host': payload.host,
-        'port': payload.port,
-        'fp': _fp8(payload.fingerprint),
-      },
-    );
+    if (payload == null) return;
     await _enrollQr(payload);
   }
 
@@ -216,31 +188,11 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         (state as PairingFlowRunning).mode != PairingMode.password) {
       return;
     }
-    AppLogger.log(
-      'password enroll start',
-      scope: 'pairing',
-      details: {
-        'targetHost': host,
-        'targetPort': port,
-        'passwordLen': password.length,
-        'selfListenPort': serviceLocator.hostPort,
-        'selfHostRunning': serviceLocator.isHostRunning,
-      },
-    );
     try {
       await serviceLocator.ensureHostRunning();
-      AppLogger.log(
-        'local host ensured',
-        scope: 'pairing',
-        details: {
-          'running': serviceLocator.isHostRunning,
-          'boundPort': serviceLocator.boundHostPort,
-        },
-      );
       final identity = await deviceIdentityService.identity;
       final client = await _clientService;
 
-      AppLogger.log('building password sealed…', scope: 'pairing');
       final sealed = await client.buildPasswordEnroll(
         password: password,
         fingerprint: identity.fingerprint,
@@ -250,11 +202,6 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         listenPort: serviceLocator.hostPort,
         stableIdHash: await _selfStableIdHash(),
       );
-      AppLogger.log(
-        'password sealed ready, posting…',
-        scope: 'pairing',
-        details: {'sealedLen': sealed.length, 'selfFp': _fp8(identity.fingerprint)},
-      );
       final sealedResponse = await transport.postEnroll(
         host: host,
         port: port,
@@ -262,15 +209,9 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         sealed: sealed,
       );
       if (sealedResponse == null) {
-        AppLogger.log('password enroll: empty sealed response', scope: 'pairing');
         emit(const PairingFlowFailed('无法连接对方或密码错误'));
         return;
       }
-      AppLogger.log(
-        'password enroll response ok, consuming…',
-        scope: 'pairing',
-        details: {'responseLen': sealedResponse.length},
-      );
       final result = await client.consumePasswordResponse(
         password: password,
         sealedResponse: sealedResponse,
@@ -278,19 +219,9 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         port: port,
       );
       if (result == null) {
-        AppLogger.log('password consume failed', scope: 'pairing');
         emit(const PairingFlowFailed('应答校验失败，配对未完成'));
         return;
       }
-      AppLogger.log(
-        'password enroll success',
-        scope: 'pairing',
-        details: {
-          'peer': result.peer.name,
-          'peerFp': _fp8(result.peer.fingerprint),
-          'address': result.peer.lastSeenAddress,
-        },
-      );
       await onPaired?.call(result.peer);
       emit(PairingFlowSuccess(
         peerName: result.peer.name,
@@ -322,31 +253,11 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
 
   Future<void> _enrollQr(PairingPayload payload) async {
     emit(const PairingFlowRunning(PairingMode.qrShow));
-    AppLogger.log(
-      'QR enroll start',
-      scope: 'pairing',
-      details: {
-        'targetHost': payload.host,
-        'targetPort': payload.port,
-        'targetFp': _fp8(payload.fingerprint),
-        'selfListenPort': serviceLocator.hostPort,
-        'selfHostRunning': serviceLocator.isHostRunning,
-      },
-    );
     try {
       await serviceLocator.ensureHostRunning();
-      AppLogger.log(
-        'local host ensured',
-        scope: 'pairing',
-        details: {
-          'running': serviceLocator.isHostRunning,
-          'boundPort': serviceLocator.boundHostPort,
-        },
-      );
       final identity = await deviceIdentityService.identity;
       final client = await _clientService;
 
-      AppLogger.log('building QR sealed…', scope: 'pairing');
       final package = await client.buildQrEnroll(
         payload: payload,
         fingerprint: identity.fingerprint,
@@ -355,15 +266,6 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         model: identity.model,
         listenPort: serviceLocator.hostPort,
         stableIdHash: await _selfStableIdHash(),
-      );
-      AppLogger.log(
-        'QR sealed ready, posting with TLS pin…',
-        scope: 'pairing',
-        details: {
-          'sealedLen': package.sealed.length,
-          'selfFp': _fp8(identity.fingerprint),
-          'pinFp': _fp8(payload.fingerprint),
-        },
       );
       final sealedResponse = await transport.postEnroll(
         host: payload.host,
@@ -377,34 +279,18 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
         },
       );
       if (sealedResponse == null) {
-        AppLogger.log('QR enroll: empty sealed response', scope: 'pairing');
         emit(const PairingFlowFailed('无法连接对方或配对被拒绝'));
         return;
       }
-      AppLogger.log(
-        'QR enroll response ok, consuming…',
-        scope: 'pairing',
-        details: {'responseLen': sealedResponse.length},
-      );
       final result = await client.consumeQrResponse(
         payload: payload,
         sealedResponse: sealedResponse,
         sessionKey: package.sessionKey,
       );
       if (result == null) {
-        AppLogger.log('QR consume failed (fp mismatch?)', scope: 'pairing');
         emit(const PairingFlowFailed('应答校验失败（指纹不一致），配对未完成'));
         return;
       }
-      AppLogger.log(
-        'QR enroll success',
-        scope: 'pairing',
-        details: {
-          'peer': result.peer.name,
-          'peerFp': _fp8(result.peer.fingerprint),
-          'address': result.peer.lastSeenAddress,
-        },
-      );
       await onPaired?.call(result.peer);
       emit(PairingFlowSuccess(
         peerName: result.peer.name,
@@ -435,7 +321,4 @@ class PairingFlowCubit extends Cubit<PairingFlowState> {
       return null;
     }
   }
-
-  static String _fp8(String fp) =>
-      fp.length <= 8 ? fp : '${fp.substring(0, 8)}…';
 }

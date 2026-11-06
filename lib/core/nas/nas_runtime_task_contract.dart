@@ -28,6 +28,11 @@ abstract final class NasRuntimeTaskContract {
   static const eventAnnounceNow = 'announce_now';
   static const eventRequestPresence = 'request_presence';
 
+  /// UI → FGS：网络丢失只 stop 发现；恢复/强制冷启；探测离线已配对。
+  static const eventStopDiscoveryNetworkLost = 'stop_discovery_network_lost';
+  static const eventForceDiscoveryColdStart = 'force_discovery_cold_start';
+  static const eventProbeOfflinePaired = 'probe_offline_paired';
+
   /// FGS → UI：在线权威快照（整表替换 UI PeerRegistry）。
   static const eventPresenceSnapshot = 'presence_snapshot';
 

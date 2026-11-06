@@ -25,12 +25,6 @@ Future<void> bootstrap() async {
   await configureDependencies(
     keyValueStore: KeyValueStore(sharedPreferences: prefs),
   );
-
-  AppLogger.log(
-    'bootstrap: critical path ready',
-    scope: 'boot',
-    details: {'hostPort': serviceLocator.hostPort},
-  );
 }
 
 /// 在 [runApp] 之后调用：等首帧结束再踢延后档，避免与首绘抢同一帧。

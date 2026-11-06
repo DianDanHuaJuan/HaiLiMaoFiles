@@ -27,9 +27,13 @@ object MulticastLockBridge {
 
     private fun acquire(result: MethodChannel.Result) {
         try {
+            // 断网后旧 lock 可能名存实亡：若已 held 先放下再新建（与冷启配套）。
             if (lock?.isHeld == true) {
-                result.success(true)
-                return
+                try {
+                    lock?.release()
+                } catch (_: Exception) {
+                }
+                lock = null
             }
             val appContext = WenJianApplication.appContext
                 ?: run {
@@ -50,8 +54,10 @@ object MulticastLockBridge {
     private fun release(result: MethodChannel.Result) {
         try {
             lock?.takeIf { it.isHeld }?.release()
+            lock = null
             result.success(true)
         } catch (e: Exception) {
+            lock = null
             result.error("release_failed", e.message, null)
         }
     }

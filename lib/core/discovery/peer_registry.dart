@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import '../common/app_logger.dart';
 import '../identity/peer.dart';
 import '../network/peer_address.dart';
 import 'discovery_service.dart';
@@ -113,24 +112,6 @@ class PeerRegistry {
         existing.model != next.model ||
         existing.emoji != next.emoji ||
         existing.nasService != next.nasService;
-    if (existing == null) {
-      AppLogger.log(
-        'Discovery: seen ${payload.name} '
-        '(${payload.fingerprint.substring(0, 8)}…)',
-        scope: 'discovery',
-      );
-      AppLogger.log(
-        'registry FIRST see',
-        scope: 'lan_dbg',
-        details: {
-          'name': payload.name,
-          'fp': payload.fingerprint.substring(0, 8),
-          'address': address,
-          'nas': payload.nas,
-          'onlineTotal': _online.length,
-        },
-      );
-    }
     if (meaningful) {
       _emit();
     }
@@ -182,26 +163,9 @@ class PeerRegistry {
 
   /// NAS FGS → UI：用权威快照整表替换在线视图（含已配对与 nearby）。
   void replacePresenceFromSnapshot(List<OnlinePeer> peers) {
-    final before = _online.length;
     _online
       ..clear()
       ..addEntries(peers.map((p) => MapEntry(p.fingerprint, p)));
-    AppLogger.log(
-      'UI presence snapshot applied',
-      scope: 'lan_dbg',
-      details: {
-        'before': before,
-        'after': _online.length,
-        'onlinePaired': onlinePaired.length,
-        'nearby': nearby.length,
-        'fps': [
-          for (final p in peers.take(6))
-            p.fingerprint.length >= 8
-                ? p.fingerprint.substring(0, 8)
-                : p.fingerprint,
-        ],
-      },
-    );
     _emit();
   }
 

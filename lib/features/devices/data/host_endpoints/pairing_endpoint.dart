@@ -24,36 +24,12 @@ class PairingEndpoint {
 
   Handler get handler => (Request request) async {
         final remoteIp = _remoteIpFromRequest(request);
-        AppLogger.log(
-          'HOST recv QR enroll',
-          scope: 'pairing',
-          details: {
-            'remoteIp': remoteIp,
-            'path': request.requestedUri.path,
-          },
-        );
         final body = await request.readAsString();
         final parsed = _extractBody(body);
         if (parsed == null) {
-          AppLogger.log(
-            'HOST QR enroll bad payload',
-            scope: 'pairing',
-            details: {'bodyLen': body.length},
-          );
           return Response(400, body: 'bad payload');
         }
 
-        AppLogger.log(
-          'HOST QR enroll handling…',
-          scope: 'pairing',
-          details: {
-            'ticket': parsed.ticket.length >= 8
-                ? '${parsed.ticket.substring(0, 8)}…'
-                : parsed.ticket,
-            'clientPubLen': parsed.clientPublicKey.length,
-            'sealedLen': parsed.sealed.length,
-          },
-        );
         final response = await hostService.handleQrEnroll(
           sealed: parsed.sealed,
           clientPublicKey: parsed.clientPublicKey,
@@ -64,11 +40,6 @@ class PairingEndpoint {
           AppLogger.log('HOST QR enroll REJECTED', scope: 'pairing');
           return Response(403, body: 'enroll rejected');
         }
-        AppLogger.log(
-          'HOST QR enroll OK',
-          scope: 'pairing',
-          details: {'responseLen': response.length},
-        );
         return Response.ok(
           jsonEncode({'sealed': response}),
           headers: {'content-type': 'application/json'},
@@ -108,30 +79,12 @@ class PairPasswordEndpoint {
 
   Handler get handler => (Request request) async {
         final remoteIp = _remoteIpFromRequest(request);
-        AppLogger.log(
-          'HOST recv password enroll',
-          scope: 'pairing',
-          details: {
-            'remoteIp': remoteIp,
-            'path': request.requestedUri.path,
-          },
-        );
         final body = await request.readAsString();
         final sealed = _extractSealed(body);
         if (sealed == null) {
-          AppLogger.log(
-            'HOST password enroll bad payload',
-            scope: 'pairing',
-            details: {'bodyLen': body.length},
-          );
           return Response(400, body: 'bad payload');
         }
 
-        AppLogger.log(
-          'HOST password enroll handling…',
-          scope: 'pairing',
-          details: {'sealedLen': sealed.length},
-        );
         final response = await hostService.handlePasswordEnroll(
           sealed: sealed,
           remoteIp: remoteIp,
@@ -140,11 +93,6 @@ class PairPasswordEndpoint {
           AppLogger.log('HOST password enroll REJECTED', scope: 'pairing');
           return Response(403, body: 'enroll rejected');
         }
-        AppLogger.log(
-          'HOST password enroll OK',
-          scope: 'pairing',
-          details: {'responseLen': response.length},
-        );
         return Response.ok(
           jsonEncode({'sealed': response}),
           headers: {'content-type': 'application/json'},

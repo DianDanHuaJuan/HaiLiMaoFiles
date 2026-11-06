@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import '../common/app_logger.dart';
 import 'mime_types.dart';
 import 'storage_path_policy.dart';
 
@@ -20,24 +19,10 @@ class MediaScanner {
   Future<void> scanPath(String absolutePath) async {
     if (absolutePath.isEmpty) return;
     if (kIsWeb || !Platform.isAndroid) return;
-    if (!await shouldScanIntoMediaStore(absolutePath)) {
-      AppLogger.log(
-        'MediaScanner skip removable path',
-        scope: 'storage',
-        details: {'path': absolutePath},
-      );
-      return;
-    }
+    if (!await shouldScanIntoMediaStore(absolutePath)) return;
     try {
       final file = File(absolutePath);
-      if (!await file.exists() || await file.length() <= 0) {
-        AppLogger.log(
-          'MediaScanner skip empty file',
-          scope: 'storage',
-          details: {'path': absolutePath},
-        );
-        return;
-      }
+      if (!await file.exists() || await file.length() <= 0) return;
       final mime = MimeTypes.fromFileName(absolutePath);
       await _channel.invokeMethod<void>('scanPath', {
         'path': absolutePath,

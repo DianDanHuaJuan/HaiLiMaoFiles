@@ -308,18 +308,6 @@ class PairingHostService {
       AppLogger.log('QR enroll reject: writePeer failed', scope: 'pairing');
       return null;
     }
-    AppLogger.log(
-      'QR enroll writePeer ok',
-      scope: 'pairing',
-      details: {
-        'peerFp': request.fingerprint.length >= 8
-            ? '${request.fingerprint.substring(0, 8)}…'
-            : request.fingerprint,
-        'peerName': request.deviceName,
-        'remoteIp': remoteIp,
-        'listenPort': request.listenPort,
-      },
-    );
     return _crypto.seal(key: key, plaintext: response.toJson());
   }
 
@@ -338,11 +326,6 @@ class PairingHostService {
       return null;
     }
     final key = await _passwordService.deriveKey(roundPassword);
-    AppLogger.log(
-      'password enroll key ready',
-      scope: 'pairing',
-      details: {'deriveMs': sw.elapsedMilliseconds},
-    );
     final opened = await _crypto.open(key: key, sealed: sealed);
     if (opened == null) {
       AppLogger.log(
@@ -359,19 +342,6 @@ class PairingHostService {
       AppLogger.log('password enroll reject: writePeer failed', scope: 'pairing');
       return null;
     }
-    AppLogger.log(
-      'password enroll writePeer ok',
-      scope: 'pairing',
-      details: {
-        'peerFp': request.fingerprint.length >= 8
-            ? '${request.fingerprint.substring(0, 8)}…'
-            : request.fingerprint,
-        'peerName': request.deviceName,
-        'remoteIp': remoteIp,
-        'listenPort': request.listenPort,
-        'elapsedMs': sw.elapsedMilliseconds,
-      },
-    );
     return _crypto.seal(key: key, plaintext: response.toJson());
   }
 

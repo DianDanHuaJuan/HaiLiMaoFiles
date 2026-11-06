@@ -134,11 +134,6 @@ class NasPeerPreviewCache {
     await _persist();
     if (session == null) return;
     await _deletePaths(session.paths);
-    AppLogger.log(
-      'nas preview cache session cleared',
-      scope: 'cache',
-      details: {'fp': fp.length >= 8 ? fp.substring(0, 8) : fp, 'n': session.paths.length},
-    );
   }
 
   /// 启动扫尾：清理所有残留会话（含杀进程留下的 active）。
@@ -153,11 +148,6 @@ class NasPeerPreviewCache {
     peers.clear();
     await _persist();
     await _deletePaths(allPaths);
-    AppLogger.log(
-      'nas preview cache purge on launch',
-      scope: 'cache',
-      details: {'n': allPaths.length},
-    );
   }
 
   Future<void> _deletePaths(Set<String> paths) async {

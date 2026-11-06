@@ -52,11 +52,6 @@ class RealtimeHub {
       channel: channel,
     );
     registry.put(connection);
-    AppLogger.log(
-      'ws connected',
-      scope: 'realtime',
-      details: {'fp': peerFingerprint.substring(0, 8)},
-    );
     onPeerConnected?.call(peerFingerprint);
 
     channel.stream.listen(
@@ -81,11 +76,6 @@ class RealtimeHub {
       onDone: () {
         registry.remove(peerFingerprint);
         onPeerDisconnected?.call(peerFingerprint);
-        AppLogger.log(
-          'ws disconnected',
-          scope: 'realtime',
-          details: {'fp': peerFingerprint.substring(0, 8)},
-        );
       },
       onError: (_) {
         registry.remove(peerFingerprint);

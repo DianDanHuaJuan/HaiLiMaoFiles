@@ -166,10 +166,7 @@ class DiscoveryService {
   Timer? _heartbeat;
   bool _starting = false;
   bool _announceEnabled = true;
-  int _txCount = 0;
-  int _rxCount = 0;
-  int _lastTxLogMs = 0;
-  int _lastRxLogMs = 0;
+  bool _transportFailed = false;
 
   /// fingerprint → 上次单播回声时刻（毫秒）。
   final Map<String, int> _lastUnicastReplyMs = {};
@@ -178,6 +175,12 @@ class DiscoveryService {
   Stream<AnnouncePayload> get announceStream => _announceController.stream;
 
   bool get isRunning => _socket != null;
+
+  /// 发送失败 / 网卡抖动后需 stop+start 才能恢复 JOIN（仅 isRunning 不够）。
+  bool get needsRebuild => _transportFailed || _socket == null;
+
+  /// 组播真正可用：已 JOIN 且近期未判定传输失败。
+  bool get isHealthy => isRunning && !_transportFailed;
 
   /// 是否对外宣告（false=隐身：仍收组播，不发 announce/回声）。
   bool get announceEnabled => _announceEnabled;
@@ -193,26 +196,12 @@ class DiscoveryService {
   /// 加入组播。已在跑且 [rebuild] 为 false 时直接成功。
   /// 返回是否已 listen + 心跳就绪。
   Future<bool> start({bool rebuild = false}) async {
-
-    if (rebuild) {
+    final forceRebuild = rebuild || _transportFailed;
+    if (forceRebuild) {
       await stop();
     }
-    if (_socket != null) {
-      AppLogger.log(
-        'discovery start skip: already running',
-        scope: 'lan_dbg',
-        details: {
-          'rebuild': rebuild,
-          'tx': _txCount,
-          'rx': _rxCount,
-        },
-      );
-      return true;
-    }
-    if (_starting) {
-      AppLogger.log('discovery start skip: in progress', scope: 'lan_dbg');
-      return false;
-    }
+    if (_socket != null) return true;
+    if (_starting) return false;
     _starting = true;
     RawDatagramSocket? socket;
     try {
@@ -224,7 +213,6 @@ class DiscoveryService {
       socket.joinMulticast(
         InternetAddress(discoveryMulticastAddress),
       );
-      _socket = socket;
       socket.listen((event) {
         final live = _socket;
         if (live == null || event != RawSocketEvent.read) return;
@@ -243,27 +231,6 @@ class DiscoveryService {
             ? payload
             : payload.copyWith(host: sourceHost);
 
-        _rxCount++;
-        final now = _now();
-        // 首包或 ≥15s 打一条，避免过夜刷屏。
-        if (_rxCount == 1 || now - _lastRxLogMs >= 15000) {
-          _lastRxLogMs = now;
-          AppLogger.log(
-            'discovery RX announce',
-            scope: 'lan_dbg',
-            details: {
-              'rx': _rxCount,
-              'from': sourceHost,
-              'name': normalized.name,
-              'fp': _fp8(normalized.fingerprint),
-              'peerHost': normalized.host,
-              'peerPort': normalized.port,
-              'nas': normalized.nas,
-              'wantReply': normalized.wantReply,
-            },
-          );
-        }
-
         _announceController.add(normalized);
 
 
@@ -271,43 +238,21 @@ class DiscoveryService {
           _maybeUnicastReply(to: datagram.address);
         }
       });
+      _transportFailed = false;
       _socket = socket;
       socket = null;
 
       _sendMulticastAnnounce();
       _heartbeat =
           Timer.periodic(announceInterval, (_) => _sendMulticastAnnounce());
-      AppLogger.log(
-        'Discovery: joined $discoveryMulticastAddress:$discoveryPort '
-        '(${announceInterval.inSeconds}s / offline ${offlineTimeout.inSeconds}s)',
-        scope: 'discovery',
-      );
-      final me = self();
-      AppLogger.log(
-        'discovery JOINED',
-        scope: 'lan_dbg',
-        details: {
-          'group': '$discoveryMulticastAddress:$discoveryPort',
-          'selfHost': me.host,
-          'selfPort': me.port,
-          'selfFp': _fp8(me.fingerprint),
-          'selfNas': me.nas,
-          'announceEnabled': _announceEnabled,
-        },
-      );
-
       socket = null;
       return true;
     } catch (error) {
       AppLogger.log('Discovery start failed: $error', scope: 'discovery');
-      AppLogger.log(
-        'discovery JOIN FAILED',
-        scope: 'lan_dbg',
-        error: error,
-      );
 
       final leftover = _socket ?? socket;
       _socket = null;
+      _transportFailed = true;
       if (leftover != null) {
         try {
           leftover.close();
@@ -324,15 +269,11 @@ class DiscoveryService {
   void announceNow() => _sendMulticastAnnounce();
 
   Future<void> stop() async {
-    AppLogger.log(
-      'discovery STOP',
-      scope: 'lan_dbg',
-      details: {'hadSocket': _socket != null, 'tx': _txCount, 'rx': _rxCount},
-    );
     _heartbeat?.cancel();
     _heartbeat = null;
     final socket = _socket;
     _socket = null;
+    // transportFailed 保留到下次成功 start，迫使 rebuild 路径。
     if (socket != null) {
       try {
         socket.leaveMulticast(InternetAddress(discoveryMulticastAddress));
@@ -343,49 +284,57 @@ class DiscoveryService {
   }
 
   void _sendMulticastAnnounce() {
-    if (!_announceEnabled) {
-      AppLogger.log('discovery TX skipped: announce disabled', scope: 'lan_dbg');
-      return;
-    }
+    if (!_announceEnabled) return;
     final socket = _socket;
-    if (socket == null) {
-      AppLogger.log('discovery TX skipped: no socket', scope: 'lan_dbg');
-      return;
-    }
+    if (socket == null) return;
     final payload = self();
-    if (payload.fingerprint.isEmpty) {
-      AppLogger.log('discovery TX skipped: empty fp', scope: 'lan_dbg');
+    if (payload.fingerprint.isEmpty) return;
+    if (!_isUsableHost(payload.host)) {
+      _markTransportFailed('bad_self_host');
       return;
     }
     final bytes = utf8.encode(jsonEncode(
       payload.copyWith(wantReply: true).toJson(),
     ));
-    socket.send(
-      bytes,
-      InternetAddress(discoveryMulticastAddress),
-      discoveryPort,
-    );
-    _txCount++;
-    final now = _now();
-    if (_txCount == 1 || now - _lastTxLogMs >= 15000) {
-      _lastTxLogMs = now;
-      AppLogger.log(
-        'discovery TX announce',
-        scope: 'lan_dbg',
-        details: {
-          'tx': _txCount,
-          'host': payload.host,
-          'port': payload.port,
-          'fp': _fp8(payload.fingerprint),
-          'nas': payload.nas,
-          'name': payload.name,
-        },
+    try {
+      socket.send(
+        bytes,
+        InternetAddress(discoveryMulticastAddress),
+        discoveryPort,
       );
+    } catch (e, st) {
+      AppLogger.log(
+        'discovery TX failed',
+        scope: 'discovery',
+        error: e,
+        stackTrace: st,
+      );
+      _markTransportFailed('send_failed');
+      return;
     }
   }
 
-  static String _fp8(String fp) =>
-      fp.length >= 8 ? fp.substring(0, 8) : fp;
+  void _markTransportFailed(String reason) {
+    if (_transportFailed && _socket == null) return;
+    _transportFailed = true;
+    AppLogger.log(
+      'discovery transport failed → needs rebuild ($reason)',
+      scope: 'discovery',
+    );
+    _heartbeat?.cancel();
+    _heartbeat = null;
+    final socket = _socket;
+    _socket = null;
+    if (socket != null) {
+      try {
+        socket.leaveMulticast(InternetAddress(discoveryMulticastAddress));
+      } catch (_) {}
+      try {
+        socket.close();
+      } catch (_) {}
+    }
+    unawaited(_lock.release());
+  }
 
   /// LocalSend 风格：对组播宣告立刻单播回声（wantReply=false，防环）。
   void _maybeUnicastReply({required InternetAddress to}) {
@@ -403,7 +352,17 @@ class DiscoveryService {
     final bytes = utf8.encode(jsonEncode(
       payload.copyWith(wantReply: false).toJson(),
     ));
-    socket.send(bytes, to, discoveryPort);
+    try {
+      socket.send(bytes, to, discoveryPort);
+    } catch (e, st) {
+      AppLogger.log(
+        'discovery unicast reply failed',
+        scope: 'discovery',
+        error: e,
+        stackTrace: st,
+      );
+      _markTransportFailed('unicast_failed');
+    }
   }
 
   bool _isUsableHost(String host) =>

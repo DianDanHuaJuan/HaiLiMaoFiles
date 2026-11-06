@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import '../common/app_logger.dart';
 import '../storage/nas_peer_preview_cache.dart';
 import 'realtime_session_service.dart';
 
@@ -46,14 +45,6 @@ class PeerWsSession {
 
     if (_activePeerFp != null && _activePeerFp != fp) {
       final prev = _activePeerFp!;
-      AppLogger.log(
-        'peer ws switch',
-        scope: 'realtime',
-        details: {
-          'from': _short(fp: prev),
-          'to': _short(fp: fp),
-        },
-      );
       if (session.isConnected) {
         await session.disconnect();
       }
@@ -75,13 +66,9 @@ class PeerWsSession {
     final had = leaving != null || session.isConnected;
     _activePeerFp = null;
     if (!had) return;
-    AppLogger.log('peer ws leave devices list', scope: 'realtime');
     await session.disconnect();
     if (leaving != null) {
       await _previewCache.endPeerSession(leaving);
     }
   }
-
-  String _short({required String fp}) =>
-      fp.length >= 8 ? fp.substring(0, 8) : fp;
 }

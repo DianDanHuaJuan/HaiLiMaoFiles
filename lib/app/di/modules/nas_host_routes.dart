@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import '../../../core/common/app_logger.dart';
 import '../../../core/host/http_host_service.dart';
 import '../../../core/storage/backup_receive_service.dart';
 import '../../../core/storage/inbox_catalog_service.dart';
@@ -169,5 +168,4 @@ void mountNasHostRoutes({
     prefix: true,
   );
 
-  AppLogger.log('nas stack mounted (guarded)', scope: 'boot');
 }

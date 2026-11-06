@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import '../common/app_logger.dart';
-
 /// 删除未完成接收文件（失败 / 取消 / 中断）。不抛错。
 Future<void> discardIncompleteFile(String? absolutePath) async {
   final path = absolutePath?.trim() ?? '';
@@ -10,11 +8,6 @@ Future<void> discardIncompleteFile(String? absolutePath) async {
     final file = File(path);
     if (await file.exists()) {
       await file.delete();
-      AppLogger.log(
-        'discard incomplete receive',
-        scope: 'storage',
-        details: {'path': path},
-      );
     }
   } catch (_) {}
 }
