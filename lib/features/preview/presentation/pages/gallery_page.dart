@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../core/file_provider/file_entry.dart';
 import '../../../../core/protocol/nas_api_paths.dart';
+import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
 import '../../application/load_preview_use_case.dart';
 import '../../application/view_original_use_case.dart';
@@ -318,6 +319,9 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
   }
 
   /// 预览层：磁盘缓存 → 大缩略图；本机有路径时可直开文件。
+  ///
+  /// 外置卷（`extvol:`）单独策略：跳过 preview 档，直接打开/下载原图；
+  /// 内部相册与共享根仍走原 preview →「查看原图」路径。
   Future<void> _resolveImagePreview() async {
     if (widget.isSelf) {
       final path = widget.entry.absolutePath;
@@ -330,6 +334,24 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
         });
         return;
       }
+    }
+
+    final isExternalVolume =
+        widget.entry.rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix);
+    if (isExternalVolume) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _previewFailed = false;
+      });
+      await _viewOriginal();
+      if (!mounted) return;
+      if (!_original.isOriginalReady) {
+        setState(() {
+          _error = _original.errorMessage ?? '无法加载原图';
+        });
+      }
+      return;
     }
 
     final preview = await _loadPreview(
@@ -376,7 +398,7 @@ class _GalleryMediaPageState extends State<_GalleryMediaPage> {
       return;
     }
 
-    // 远端 preview 失败不升级为原图；保留 grid 占位与「查看原图」。
+    // 远端内部存储：preview 失败不升级为原图；保留 grid 占位与「查看原图」。
     if (!mounted) return;
     setState(() {
       _loading = false;

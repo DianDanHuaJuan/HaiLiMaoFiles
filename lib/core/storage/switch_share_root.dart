@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../common/app_exception.dart';
 import 'storage_constants.dart';
+import 'storage_path_policy.dart';
 import 'storage_root.dart';
 import 'storage_root_store.dart';
 import 'storage_volumes.dart';
@@ -19,13 +20,12 @@ class SwitchShareRoot {
   final StorageRootStore _roots;
   final StorageVolumes _volumes;
 
-  /// 用户点选卷根或任意目录后调用。
+  /// 用户点选卷内子目录或任意目录后调用。
   ///
-  /// [nestShareFolder] 为 true 时，若所选目录名不是 [StorageConstants.folderName]，
-  /// 则在其下创建/使用 `diubangfiles` 作为写根（避免把整盘根当 inbox）。
+  /// 直接以所选路径为写根，不再套 `diubangfiles`。
+  /// 若所选为某存储介质根目录则拒绝（避免整盘当 inbox）。
   Future<StorageRoot> toDirectory(
     String selectedPath, {
-    bool nestShareFolder = true,
     String? displayName,
   }) async {
     final trimmed = selectedPath.trim();
@@ -41,11 +41,14 @@ class SwitchShareRoot {
         message: '禁止使用应用私有目录作为落盘位置',
       );
     }
+    if (await isStorageVolumeRoot(trimmed, volumes: _volumes)) {
+      throw const AppException(
+        code: 'storage_volume_root',
+        message: '不能将存储介质的根目录设为存储位置，请选择根目录下的子文件夹。',
+      );
+    }
 
-    final target = await resolveWritableShareDir(
-      trimmed,
-      nestShareFolder: nestShareFolder,
-    );
+    final target = await resolveWritableShareDir(trimmed);
     final now = DateTime.now().millisecondsSinceEpoch;
     final name = displayName?.trim().isNotEmpty == true
         ? displayName!.trim()
@@ -84,7 +87,13 @@ class SwitchShareRoot {
         message: '禁止使用应用私有目录作为落盘位置',
       );
     }
-    await resolveWritableShareDir(root.uriOrPath, nestShareFolder: false);
+    if (await isStorageVolumeRoot(root.uriOrPath, volumes: _volumes)) {
+      throw const AppException(
+        code: 'storage_volume_root',
+        message: '不能将存储介质的根目录设为存储位置，请选择根目录下的子文件夹。',
+      );
+    }
+    await resolveWritableShareDir(root.uriOrPath);
     await _roots.setCurrent(root);
     return root;
   }
@@ -132,11 +141,8 @@ class SwitchShareRoot {
   }
 }
 
-/// 解析并探测可写共享目录。
-Future<Directory> resolveWritableShareDir(
-  String selectedPath, {
-  bool nestShareFolder = true,
-}) async {
+/// 解析并探测可写共享目录（直接使用所选路径，不套子目录）。
+Future<Directory> resolveWritableShareDir(String selectedPath) async {
   var path = selectedPath.trim().replaceAll('\\', '/');
   while (path.length > 1 && path.endsWith('/')) {
     path = path.substring(0, path.length - 1);
@@ -148,13 +154,7 @@ Future<Directory> resolveWritableShareDir(
     );
   }
 
-  Directory dir = Directory(path);
-  if (nestShareFolder) {
-    final leaf = p.basename(dir.path);
-    if (leaf != StorageConstants.folderName) {
-      dir = Directory(p.join(dir.path, StorageConstants.folderName));
-    }
-  }
+  final dir = Directory(path);
   if (isAppPrivateStoragePath(dir.path)) {
     throw const AppException(
       code: 'storage_private_forbidden',

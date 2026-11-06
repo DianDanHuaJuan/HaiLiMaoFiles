@@ -10,6 +10,7 @@ import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/common/app_exception.dart';
 import '../../../../core/identity/device_identity_service.dart';
+import '../../../../core/storage/storage_path_policy.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_root_store.dart';
 import '../../../common/widgets/section_header.dart';
@@ -254,6 +255,13 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     } on AppException catch (e) {
       if (!mounted) return;
       setState(() => _error = e.message);
+      if (e.code == 'storage_volume_root') {
+        await AppDialog.alert(
+          context,
+          title: '无法使用该目录',
+          message: e.message,
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = '$e');
@@ -289,12 +297,7 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
       return;
     }
     if (!await _ensureManageStorage()) return;
-    await _runSwitch(
-      () => serviceLocator.switchShareRoot().toDirectory(
-        path,
-        nestShareFolder: false,
-      ),
-    );
+    await _runSwitch(() => serviceLocator.switchShareRoot().toDirectory(path));
   }
 
   /// 应用前只接受已存在、可识别的绝对目录，不替用户新建路径。
@@ -302,6 +305,9 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     if (path.isEmpty) return '请输入目录路径';
     if (!path.startsWith('/')) return '路径无法对应到真实目录';
     if (isAppPrivateStoragePath(path)) return '禁止使用应用私有目录';
+    if (await isStorageVolumeRoot(path)) {
+      return '不能将存储介质的根目录设为存储位置，请选择根目录下的子文件夹。';
+    }
     final type = await FileSystemEntity.type(path);
     if (type == FileSystemEntityType.notFound) return '目录不存在';
     if (type != FileSystemEntityType.directory) return '这不是文件夹';

@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/file_provider/file_entry.dart';
+import '../../../../core/storage/external_volume_browser.dart';
 import '../../application/load_preview_use_case.dart';
 
 class GalleryState {
@@ -58,10 +59,29 @@ class GalleryCubit extends Cubit<GalleryState> {
   }
 
   void prefetchAround(int index) {
-    // fire-and-forget
+    if (mediaFiles.isEmpty) return;
+    final center = index.clamp(0, mediaFiles.length - 1);
+    // 外置卷走原图策略，不预取 preview（避免无效 /thumbnail）。
+    if (mediaFiles[center]
+        .rootId
+        .startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+      return;
+    }
+    final forPrefetch = [
+      for (final e in mediaFiles)
+        if (!e.rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) e,
+    ];
+    if (forPrefetch.isEmpty) return;
+    final current = mediaFiles[center];
+    final mappedCenter = forPrefetch.indexWhere(
+      (e) =>
+          e.rootId == current.rootId &&
+          e.relativePath == current.relativePath,
+    );
+    if (mappedCenter < 0) return;
     _loadPreview.prefetchNeighbors(
-      mediaFiles: mediaFiles,
-      centerIndex: index,
+      mediaFiles: forPrefetch,
+      centerIndex: mappedCenter,
       isSelf: isSelf,
       peerFingerprint: peerFingerprint,
       radius: 2,

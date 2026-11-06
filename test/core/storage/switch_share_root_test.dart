@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:diubangwenjian/core/common/app_exception.dart';
 import 'package:diubangwenjian/core/common/key_value_store.dart';
-import 'package:diubangwenjian/core/storage/storage_constants.dart';
+import 'package:diubangwenjian/core/storage/storage_path_policy.dart';
 import 'package:diubangwenjian/core/storage/storage_root.dart';
 import 'package:diubangwenjian/core/storage/storage_root_store.dart';
 import 'package:diubangwenjian/core/storage/switch_share_root.dart';
@@ -40,14 +40,14 @@ void main() {
     }
   });
 
-  test('toDirectory 在所选目录下建 diubangfiles 并设为当前', () async {
+  test('toDirectory 直接以所选目录为写根，不套 diubangfiles', () async {
     final vol = await Directory.systemTemp.createTemp('wenjian_vol_');
     addTearDown(() async {
       if (await vol.exists()) await vol.delete(recursive: true);
     });
 
     final root = await switcher.toDirectory(vol.path);
-    expect(p.basename(root.uriOrPath), StorageConstants.folderName);
+    expect(p.normalize(root.uriOrPath), p.normalize(vol.path));
     expect(await Directory(root.uriOrPath).exists(), isTrue);
     expect((await store.ensureCurrent()).id, root.id);
     expect(await store.historyRoots(), isNotEmpty);
@@ -86,8 +86,8 @@ void main() {
     );
   });
 
-  test('resolveWritableShareDir 已是 diubangfiles 则不再嵌套', () async {
-    final nested = Directory(p.join(tempDir.path, StorageConstants.folderName));
+  test('resolveWritableShareDir 使用原路径', () async {
+    final nested = Directory(p.join(tempDir.path, 'photos'));
     await nested.create(recursive: true);
     final dir = await resolveWritableShareDir(nested.path);
     expect(
@@ -100,7 +100,6 @@ void main() {
     await expectLater(
       switcher.toDirectory(
         '/data/user/0/com.example/app_flutter/diubangfiles',
-        nestShareFolder: false,
       ),
       throwsA(
         predicate(
@@ -108,6 +107,32 @@ void main() {
               e is AppException && e.code == 'storage_private_forbidden',
         ),
       ),
+    );
+  });
+
+  test('toDirectory 拒绝内置盘根目录', () async {
+    await expectLater(
+      switcher.toDirectory('/storage/emulated/0'),
+      throwsA(
+        predicate(
+          (e) => e is AppException && e.code == 'storage_volume_root',
+        ),
+      ),
+    );
+  });
+
+  test('isStorageVolumeRoot 识别常见卷根', () async {
+    expect(await isStorageVolumeRoot('/storage/emulated/0'), isTrue);
+    expect(await isStorageVolumeRoot('/storage/emulated/0/'), isTrue);
+    expect(await isStorageVolumeRoot('/sdcard'), isTrue);
+    expect(await isStorageVolumeRoot('/storage/ABCD-EF01'), isTrue);
+    expect(
+      await isStorageVolumeRoot('/storage/emulated/0/Download'),
+      isFalse,
+    );
+    expect(
+      await isStorageVolumeRoot('/storage/ABCD-EF01/DCIM'),
+      isFalse,
     );
   });
 }
