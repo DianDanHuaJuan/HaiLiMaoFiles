@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../common/app_logger.dart';
 import '../file_provider/file_entry.dart';
 import '../transfer/stream_transfer_tuning.dart';
 import 'incomplete_file.dart';
@@ -20,9 +21,27 @@ class ExternalVolumeBrowser {
   Future<List<StorageVolumeInfo>> listExternalVolumes() async {
     final all = await _volumes.list();
     // 非主卷即视为外置（部分机型 OTG 的 isRemovable 标志不可靠）。
-    return all
+    final external = all
         .where((v) => !v.isPrimary && v.path.isNotEmpty)
         .toList(growable: false);
+    AppLogger.log(
+      'listExternalVolumes',
+      scope: 'extvol',
+      details: {
+        'allCount': all.length,
+        'externalCount': external.length,
+        'external': [
+          for (final v in external)
+            {
+              'path': v.path,
+              'removable': v.isRemovable,
+              'writable': v.writable,
+              'state': v.state,
+            },
+        ],
+      },
+    );
+    return external;
   }
 
   String rootIdFor(String volumePath) => '$rootIdPrefix${_norm(volumePath)}';
@@ -48,33 +67,49 @@ class ExternalVolumeBrowser {
 
     final rootId = rootIdFor(root);
     final out = <FileEntry>[];
-    await for (final entity in dir.list(followLinks: false)) {
-      final name = p.basename(entity.path);
-      if (name.startsWith('.')) continue;
-      final isDir = entity is Directory;
-      if (entity is! File && entity is! Directory) continue;
-      final rel = relativePath.isEmpty
-          ? name
-          : '$relativePath/$name'.replaceAll('\\', '/');
-      var size = 0;
-      var modified = 0;
-      try {
-        final st = await entity.stat();
-        size = isDir ? 0 : st.size;
-        modified = st.modified.millisecondsSinceEpoch;
-      } catch (_) {}
-      out.add(
-        FileEntry(
-          name: name,
-          relativePath: rel.replaceAll('\\', '/'),
-          rootId: rootId,
-          rootDisplayName: volumeLabel,
-          isDirectory: isDir,
-          sizeBytes: size,
-          modifiedAtMs: modified,
-          absolutePath: entity.path,
-        ),
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        final name = p.basename(entity.path);
+        if (name.startsWith('.')) continue;
+        final isDir = entity is Directory;
+        if (entity is! File && entity is! Directory) continue;
+        final rel = relativePath.isEmpty
+            ? name
+            : '$relativePath/$name'.replaceAll('\\', '/');
+        var size = 0;
+        var modified = 0;
+        try {
+          final st = await entity.stat();
+          size = isDir ? 0 : st.size;
+          modified = st.modified.millisecondsSinceEpoch;
+        } catch (_) {}
+        out.add(
+          FileEntry(
+            name: name,
+            relativePath: rel.replaceAll('\\', '/'),
+            rootId: rootId,
+            rootDisplayName: volumeLabel,
+            isDirectory: isDir,
+            sizeBytes: size,
+            modifiedAtMs: modified,
+            absolutePath: entity.path,
+          ),
+        );
+      }
+    } catch (e, st) {
+      // 典型：无 MES 时 PathAccessException / FileSystemException。
+      AppLogger.log(
+        'extvol Directory.list failed',
+        scope: 'extvol',
+        error: e,
+        stackTrace: st,
+        details: {
+          'volumePath': root,
+          'relativePath': relativePath,
+          'dirPath': dirPath,
+        },
       );
+      rethrow;
     }
     out.sort((a, b) {
       if (a.isDirectory != b.isDirectory) {

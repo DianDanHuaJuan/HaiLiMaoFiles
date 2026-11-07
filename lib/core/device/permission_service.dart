@@ -6,7 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart'
     as permission_handler;
 
-/// 本机权限申请/检查（阶段 A：上传主路径不依赖 MANAGE_EXTERNAL_STORAGE）。
+import '../common/app_logger.dart';
+import '../storage/storage_access_diagnostics.dart';
+
+/// 本机权限申请/检查。
+///
+/// **硬约束**：NAS HTTP / FGS Isolate **禁止**调用本类的 `request*`（无 Activity
+/// 会 PlatformException）。后台只允许 [StorageAccessDiagnostics] / `Permission.status`。
 class PermissionService {
   static const _notifChannel =
       MethodChannel('com.diubangwenjian/notification_permission');
@@ -15,6 +21,11 @@ class PermissionService {
 
   Future<bool> requestStoragePermission() async {
     final status = await permission_handler.Permission.storage.request();
+    AppLogger.log(
+      'request storage',
+      scope: 'storage_perm',
+      details: {'status': '$status'},
+    );
     return status.isGranted;
   }
 
@@ -61,12 +72,28 @@ class PermissionService {
     }
   }
 
-  /// NAS 开启门禁：通知 + 全部文件访问（Android 11+）/ 传统存储（更低版本）。
-  ///
-  /// 任一门禁未通过返回 false；调用方应保持 NAS 关闭。
+  /// NAS 开启门禁：通知 + 文件访问。**必须在有 Activity 的 UI 调用**。
   Future<bool> requestNasEnableGates() async {
-    if (!await _ensureNotificationGranted()) return false;
+    AppLogger.log('NAS enable gates begin', scope: 'storage_perm');
+    if (!await _ensureNotificationGranted()) {
+      AppLogger.log(
+        'NAS enable gates fail: notification',
+        scope: 'storage_perm',
+      );
+      return false;
+    }
     final storage = await requestAllStorageForNas();
+    await StorageAccessDiagnostics.logSnapshot('after_nas_enable_gates');
+    AppLogger.log(
+      'NAS enable gates done',
+      scope: 'storage_perm',
+      details: {
+        'filesAccessOk': storage.filesAccessOk,
+        'mediaOk': storage.mediaOk,
+        'manageExternalOk': storage.manageExternalOk,
+        'sdkInt': storage.sdkInt,
+      },
+    );
     return storage.filesAccessOk;
   }
 
@@ -75,31 +102,75 @@ class PermissionService {
     return requestNotificationPermission();
   }
 
-  Future<int> _androidSdkInt() async {
+  Future<int> androidSdkInt() async {
     if (_androidSdkCache != null) return _androidSdkCache!;
     if (kIsWeb || !Platform.isAndroid) return 0;
     final info = await DeviceInfoPlugin().androidInfo;
     return _androidSdkCache = info.version.sdkInt;
   }
 
-  /// NAS 开启前申请媒体 + 全部文件访问。
+  /// NAS 开启前申请存储（**仅 UI 线程**）。
+  ///
+  /// - API &lt; 33：只申请 [Permission.storage]（photos/videos 映射不到 READ_MEDIA_*）。
+  /// - API ≥ 33：photos + videos + storage。
+  /// - API ≥ 30：再申请 manageExternalStorage。
+  /// - API &lt; 30：不申请 MES；[NasStoragePermissionResult.filesAccessOk] 以 storage 为准。
   Future<NasStoragePermissionResult> requestAllStorageForNas() async {
-    // 合并申请，减少多次系统弹窗被后续流程打断的概率。
+    final sdk = await androidSdkInt();
     var photos = false;
     var videos = false;
     var storageGranted = false;
+
     if (!kIsWeb && Platform.isAndroid) {
-      final results = await requestMultiplePermissions([
-        permission_handler.Permission.photos,
-        permission_handler.Permission.videos,
+      final toRequest = <permission_handler.Permission>[
+        if (sdk >= 33) ...[
+          permission_handler.Permission.photos,
+          permission_handler.Permission.videos,
+        ],
         permission_handler.Permission.storage,
-      ]);
+      ];
+      AppLogger.log(
+        'requestAllStorageForNas request',
+        scope: 'storage_perm',
+        details: {
+          'sdkInt': sdk,
+          'permissions': [for (final p in toRequest) p.toString()],
+        },
+      );
+      final Map<permission_handler.Permission,
+          permission_handler.PermissionStatus> results;
+      try {
+        results = await requestMultiplePermissions(toRequest);
+      } catch (e, st) {
+        AppLogger.log(
+          'requestAllStorageForNas request threw',
+          scope: 'storage_perm',
+          error: e,
+          stackTrace: st,
+          details: {'sdkInt': sdk},
+        );
+        rethrow;
+      }
       final photoStatus = results[permission_handler.Permission.photos];
       final videoStatus = results[permission_handler.Permission.videos];
       final storageStatus = results[permission_handler.Permission.storage];
       photos = photoStatus?.isGranted == true || photoStatus?.isLimited == true;
       videos = videoStatus?.isGranted == true || videoStatus?.isLimited == true;
       storageGranted = storageStatus?.isGranted == true;
+      if (sdk < 33 && storageGranted) {
+        photos = true;
+        videos = true;
+      }
+      AppLogger.log(
+        'requestAllStorageForNas media/storage result',
+        scope: 'storage_perm',
+        details: {
+          'sdkInt': sdk,
+          'photos': '$photoStatus→$photos',
+          'videos': '$videoStatus→$videos',
+          'storage': '$storageStatus→$storageGranted',
+        },
+      );
     } else {
       photos = await requestPhotosPermission();
       videos = await requestVideosPermission();
@@ -107,30 +178,66 @@ class PermissionService {
     }
 
     var manageGranted = true;
-    if (!kIsWeb && Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid && sdk >= 30) {
       final manage = permission_handler.Permission.manageExternalStorage;
-      final status = await manage.status;
-      if (!status.isGranted) {
-        final after = await manage.request();
-        manageGranted = after.isGranted;
-      } else {
-        manageGranted = true;
+      final before = await manage.status;
+      AppLogger.log(
+        'MES status before request',
+        scope: 'storage_perm',
+        details: {'status': '$before', 'sdkInt': sdk},
+      );
+      if (!before.isGranted) {
+        try {
+          final after = await manage.request();
+          manageGranted = after.isGranted;
+          AppLogger.log(
+            'MES request result',
+            scope: 'storage_perm',
+            details: {'status': '$after', 'granted': manageGranted},
+          );
+        } catch (e, st) {
+          manageGranted = false;
+          AppLogger.log(
+            'MES request threw (often: no Activity)',
+            scope: 'storage_perm',
+            error: e,
+            stackTrace: st,
+          );
+        }
       }
+    } else if (!kIsWeb && Platform.isAndroid) {
+      AppLogger.log(
+        'skip MES request (sdk<30)',
+        scope: 'storage_perm',
+        details: {'sdkInt': sdk},
+      );
     }
 
-    final sdk = await _androidSdkInt();
-    // Android 11+：必须以「全部文件访问」为准；更低版本以传统存储/媒体权限为准。
     final filesAccessOk = !Platform.isAndroid
         ? true
         : sdk >= 30
             ? manageGranted
-            : (storageGranted || photos || videos);
+            : storageGranted;
 
-    return NasStoragePermissionResult(
-      mediaOk: photos || videos,
+    final result = NasStoragePermissionResult(
+      mediaOk: photos || videos || (sdk < 33 && storageGranted),
       manageExternalOk: manageGranted,
       filesAccessOk: filesAccessOk,
+      sdkInt: sdk,
+      storageGranted: storageGranted,
     );
+    AppLogger.log(
+      'requestAllStorageForNas summary',
+      scope: 'storage_perm',
+      details: {
+        'sdkInt': sdk,
+        'filesAccessOk': filesAccessOk,
+        'mediaOk': result.mediaOk,
+        'manageExternalOk': manageGranted,
+        'storageGranted': storageGranted,
+      },
+    );
+    return result;
   }
 
   Future<bool> checkStoragePermission() async {
@@ -161,6 +268,8 @@ class NasStoragePermissionResult {
     required this.mediaOk,
     required this.manageExternalOk,
     required this.filesAccessOk,
+    this.sdkInt = 0,
+    this.storageGranted = false,
   });
 
   final bool mediaOk;
@@ -168,4 +277,6 @@ class NasStoragePermissionResult {
 
   /// NAS 开启所需的文件访问门禁是否已满足。
   final bool filesAccessOk;
+  final int sdkInt;
+  final bool storageGranted;
 }

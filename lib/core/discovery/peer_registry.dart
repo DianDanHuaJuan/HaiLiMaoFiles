@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../common/app_logger.dart';
 import '../identity/peer.dart';
 import '../network/peer_address.dart';
 import 'discovery_service.dart';
@@ -113,6 +114,16 @@ class PeerRegistry {
         existing.emoji != next.emoji ||
         existing.nasService != next.nasService;
     if (meaningful) {
+      AppLogger.log(
+        existing == null ? 'presence online (first announce)' : 'presence updated',
+        scope: 'presence',
+        details: {
+          'fp': _shortFp(payload.fingerprint),
+          'address': address,
+          'nas': payload.nas,
+          'onlineCount': _online.length,
+        },
+      );
       _emit();
     }
   }
@@ -156,7 +167,14 @@ class PeerRegistry {
   /// 吊销 / 指纹被替代时立刻从在线表拿掉（不经过 10s 超时）。
   void markUnreachable(String fingerprint) {
     if (_online.remove(fingerprint) != null) {
-
+      AppLogger.log(
+        'presence markUnreachable',
+        scope: 'presence',
+        details: {
+          'fp': _shortFp(fingerprint),
+          'onlineCount': _online.length,
+        },
+      );
       _emit();
     }
   }
@@ -202,23 +220,32 @@ class PeerRegistry {
 
     final toRemove = <String>[];
     final toVerify = <OnlinePeer>[];
+    final removeReasons = <String, String>{};
 
     for (final peer in expired) {
       final fp = peer.fingerprint;
       final paired = pairedFps.contains(fp);
       final hasAddress = PeerAddress.tryParse(peer.address) != null ||
           _pairedAddress(fp) != null;
+      final staleSec =
+          ((now - peer.lastSeenMillis) / 1000).round();
 
       if (!paired ||
           !hasAddress ||
           verifyPairedReachable == null) {
         toRemove.add(fp);
+        removeReasons[fp] = !paired
+            ? 'unpaired_stale_${staleSec}s'
+            : (!hasAddress
+                ? 'no_address_stale_${staleSec}s'
+                : 'no_ping_gate_stale_${staleSec}s');
         continue;
       }
 
       final coolUntil = _pingFailUntilMillis[fp] ?? 0;
       if (now < coolUntil) {
         toRemove.add(fp);
+        removeReasons[fp] = 'ping_cooldown_stale_${staleSec}s';
         continue;
       }
 
@@ -227,7 +254,20 @@ class PeerRegistry {
     }
 
     if (toRemove.isNotEmpty) {
-
+      AppLogger.log(
+        'presence sweep remove',
+        scope: 'presence',
+        details: {
+          'count': toRemove.length,
+          'peers': [
+            for (final fp in toRemove)
+              {
+                'fp': _shortFp(fp),
+                'reason': removeReasons[fp] ?? 'stale',
+              },
+          ],
+        },
+      );
       for (final fp in toRemove) {
         _online.remove(fp);
         _pingInFlight.remove(fp);
@@ -253,12 +293,27 @@ class PeerRegistry {
   ) async {
     final fp = peer.fingerprint;
     _pingInFlight.add(fp);
+    AppLogger.log(
+      'presence ping gate start',
+      scope: 'presence',
+      details: {
+        'fp': _shortFp(fp),
+        'address': peer.address,
+        'staleMs': _now() - peer.lastSeenMillis,
+      },
+    );
 
     var ok = false;
     try {
       ok = await verify(peer);
-    } catch (_) {
+    } catch (e) {
       ok = false;
+      AppLogger.log(
+        'presence ping gate threw',
+        scope: 'presence',
+        error: e,
+        details: {'fp': _shortFp(fp)},
+      );
     } finally {
       _pingInFlight.remove(fp);
     }
@@ -269,7 +324,11 @@ class PeerRegistry {
     if (ok) {
       _pingFailUntilMillis.remove(fp);
       _online[fp] = cur.copyWithSeen(millis: _now());
-
+      AppLogger.log(
+        'presence ping gate ok → renew',
+        scope: 'presence',
+        details: {'fp': _shortFp(fp), 'address': peer.address},
+      );
       return;
     }
 
@@ -277,13 +336,29 @@ class PeerRegistry {
         _now() + presencePingFailCooldown.inMilliseconds;
     // 门闸期间若已有新 announce，勿误摘。
     if (_now() - cur.lastSeenMillis < offlineTimeout.inMilliseconds) {
-
+      AppLogger.log(
+        'presence ping fail but announce revived',
+        scope: 'presence',
+        details: {'fp': _shortFp(fp)},
+      );
       return;
     }
     _online.remove(fp);
-
+    AppLogger.log(
+      'presence ping fail → offline',
+      scope: 'presence',
+      details: {
+        'fp': _shortFp(fp),
+        'address': peer.address,
+        'cooldownSec': presencePingFailCooldown.inSeconds,
+        'onlineCount': _online.length,
+      },
+    );
     _emit();
   }
+
+  static String _shortFp(String fp) =>
+      fp.length > 12 ? '${fp.substring(0, 12)}…' : fp;
 
   String? _pairedAddress(String fingerprint) {
     for (final p in pairedPeers()) {

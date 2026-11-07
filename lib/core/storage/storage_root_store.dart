@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart'
 import '../common/app_exception.dart';
 import '../common/app_logger.dart';
 import '../common/key_value_store.dart';
+import 'storage_access_diagnostics.dart';
 import 'storage_constants.dart';
 import 'storage_root.dart';
 
@@ -34,8 +35,16 @@ class StorageRootStore {
   Future<StorageRoot> ensureCurrent() async {
     await _load();
     final ready = _usableCurrent();
-    if (ready != null) return ready;
+    if (ready != null) {
+      AppLogger.log(
+        'ensureCurrent hit cache',
+        scope: 'storage',
+        details: {'id': ready.id, 'path': ready.uriOrPath},
+      );
+      return ready;
+    }
 
+    AppLogger.log('ensureCurrent miss → create default', scope: 'storage');
     // 单飞：并发调用共用一次创建，避免双开探测文件互踩。
     return _ensureCurrentInFlight ??= _ensureCurrentLocked().whenComplete(() {
       _ensureCurrentInFlight = null;
@@ -63,11 +72,27 @@ class StorageRootStore {
       _currentId = null;
     }
 
-    final created = await _createDefaultRoot();
-    _cache = [...?_cache, created];
-    _currentId = created.id;
-    await _persist();
-    return created;
+    try {
+      final created = await _createDefaultRoot();
+      _cache = [...?_cache, created];
+      _currentId = created.id;
+      await _persist();
+      AppLogger.log(
+        'ensureCurrent created default root',
+        scope: 'storage',
+        details: {'id': created.id, 'path': created.uriOrPath},
+      );
+      return created;
+    } catch (e, st) {
+      await StorageAccessDiagnostics.logSnapshot('ensureCurrent_create_failed');
+      AppLogger.log(
+        'ensureCurrent create failed',
+        scope: 'storage',
+        error: e,
+        stackTrace: st,
+      );
+      rethrow;
+    }
   }
 
   StorageRoot? _usableCurrent() {
@@ -263,12 +288,19 @@ Future<Directory> _resolveDefaultShareDirectoryBody(
     try {
       await probe.delete();
     } catch (_) {}
+    AppLogger.log(
+      'public Download writable',
+      scope: 'storage',
+      details: {'path': public.path},
+    );
     return public;
   } catch (e) {
     AppLogger.log(
       'public Download not writable: $e',
       scope: 'storage',
+      details: {'path': public.path},
     );
+    await StorageAccessDiagnostics.logSnapshot('download_not_writable');
     throw AppException(
       code: 'storage_public_not_writable',
       message: '公共 Download 目录不可写，请授予「所有文件访问」权限后重试',
@@ -277,12 +309,33 @@ Future<Directory> _resolveDefaultShareDirectoryBody(
   }
 }
 
+/// 后台安全：只读权限状态，**绝不** [Permission.request]
+///（FGS/HTTP 无 Activity → PlatformException → 远端 HTTP 500）。
+///
+/// 权限须在开启 NAS 的 UI 流程中申请完毕。
 Future<void> _ensureAndroidManageExternalStorage() async {
   if (!Platform.isAndroid) return;
-  final manage = permission_handler.Permission.manageExternalStorage;
-  final status = await manage.status;
-  if (status.isGranted) return;
-  await manage.request();
+  try {
+    final manage = permission_handler.Permission.manageExternalStorage;
+    final storage = permission_handler.Permission.storage;
+    final manageStatus = await manage.status;
+    final storageStatus = await storage.status;
+    AppLogger.log(
+      'storage perm status (no request)',
+      scope: 'storage',
+      details: {
+        'manageExternalStorage': '$manageStatus',
+        'storage': '$storageStatus',
+      },
+    );
+  } catch (e, st) {
+    AppLogger.log(
+      'storage perm status read failed',
+      scope: 'storage',
+      error: e,
+      stackTrace: st,
+    );
+  }
 }
 
 Future<Directory?> _tryPublicDownloadDir() async {

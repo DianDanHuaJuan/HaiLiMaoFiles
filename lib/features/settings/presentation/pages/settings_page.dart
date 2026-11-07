@@ -227,12 +227,15 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
     final result = await serviceLocator
         .permissionService()
         .requestAllStorageForNas();
-    if (result.manageExternalOk) return true;
+    if (result.filesAccessOk) return true;
     if (!mounted) return false;
+    final needMes = result.sdkInt >= 30;
     final open = await AppDialog.confirm(
       context,
-      title: '需要全部文件访问权限',
-      message: '切换到外置 U 盘 / 公共目录需要「所有文件访问」权限。请在系统设置中开启后重试。',
+      title: needMes ? '需要全部文件访问权限' : '需要存储权限',
+      message: needMes
+          ? '切换到外置 U 盘 / 公共目录需要「所有文件访问」权限。请在系统设置中开启后重试。'
+          : '访问共享目录需要读写手机存储权限。请在系统设置中开启后重试。',
       cancelLabel: '取消',
       okLabel: '去设置',
     );

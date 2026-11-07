@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
+import '../../../../../core/common/app_logger.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
@@ -12,6 +13,7 @@ import '../../../../../core/storage/file_chunk_stream.dart';
 import '../../../../../core/storage/media_library_service.dart';
 import '../../../../../core/storage/mime_types.dart';
 import '../../../../../core/storage/share_reader.dart';
+import '../../../../../core/storage/storage_access_diagnostics.dart';
 import '../../nas_share_scope.dart';
 import '../../share_path_resolver.dart';
 
@@ -38,6 +40,14 @@ class StorageVolumesHandler {
             );
           }
           final vols = await _browser.listExternalVolumes();
+          AppLogger.log(
+            'storage/volumes ok',
+            scope: 'nas_files',
+            details: {
+              'count': vols.length,
+              'paths': [for (final v in vols) v.path],
+            },
+          );
           return Response.ok(
             jsonEncode({
               'count': vols.length,
@@ -55,7 +65,14 @@ class StorageVolumesHandler {
             }),
             headers: {'content-type': 'application/json; charset=utf-8'},
           );
-        } catch (e) {
+        } catch (e, st) {
+          AppLogger.log(
+            'storage/volumes failed',
+            scope: 'nas_files',
+            error: e,
+            stackTrace: st,
+          );
+          await StorageAccessDiagnostics.logSnapshot('volumes_handler_500');
           return Response.internalServerError(
             body: 'list volumes failed: $e',
             headers: {'content-type': 'text/plain; charset=utf-8'},
@@ -87,15 +104,26 @@ class FileListHandler {
   final ExternalVolumeBrowser externalBrowser;
 
   Handler get handler => (Request request) async {
-        try {
-          final peer = request.context[peerKey] as Peer?;
-          if (peer == null) {
-            return Response.unauthorized('peer required');
-          }
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) {
+          return Response.unauthorized('peer required');
+        }
 
-          var rootId = request.url.queryParameters['rootId'] ?? '';
-          final relPath = (request.url.queryParameters['path'] ?? '')
-              .replaceAll('\\', '/');
+        var rootId = request.url.queryParameters['rootId'] ?? '';
+        final relPath = (request.url.queryParameters['path'] ?? '')
+            .replaceAll('\\', '/');
+        AppLogger.log(
+          'GET /files',
+          scope: 'nas_files',
+          details: {
+            'rootId': rootId,
+            'path': relPath,
+            'peer': peer.fingerprint.length > 12
+                ? '${peer.fingerprint.substring(0, 12)}…'
+                : peer.fingerprint,
+          },
+        );
+        try {
           if (relPath.isNotEmpty &&
               rootId != MediaLibraryService.rootId &&
               rootId.isNotEmpty &&
@@ -132,6 +160,15 @@ class FileListHandler {
             rootId: rootId,
             relativePath: relPath,
           );
+          AppLogger.log(
+            'files fs/share list ok',
+            scope: 'nas_files',
+            details: {
+              'rootId': rootId,
+              'path': relPath,
+              'count': entries.length,
+            },
+          );
           return Response.ok(
             jsonEncode({
               'rootId': rootId,
@@ -152,7 +189,17 @@ class FileListHandler {
             }),
             headers: {'content-type': 'application/json; charset=utf-8'},
           );
-        } catch (e) {
+        } catch (e, st) {
+          AppLogger.log(
+            'files list 500',
+            scope: 'nas_files',
+            error: e,
+            stackTrace: st,
+            details: {'rootId': rootId, 'path': relPath},
+          );
+          await StorageAccessDiagnostics.logSnapshot(
+            'files_list_500:$rootId',
+          );
           return Response.internalServerError(
             body: 'file list failed: $e',
             headers: {'content-type': 'text/plain; charset=utf-8'},
@@ -163,9 +210,21 @@ class FileListHandler {
   Future<Response> _externalResponse(String rootId, String relPath) async {
     final volPath = externalBrowser.volumePathFromRootId(rootId);
     if (volPath == null || volPath.isEmpty) {
+      AppLogger.log(
+        'extvol bad rootId',
+        scope: 'nas_files',
+        details: {'rootId': rootId},
+      );
       return Response.badRequest(body: 'invalid external rootId');
     }
-    if (!await externalBrowser.isVolumeMounted(volPath)) {
+    final mounted = await externalBrowser.isVolumeMounted(volPath);
+    if (!mounted) {
+      AppLogger.log(
+        'extvol not mounted',
+        scope: 'nas_files',
+        details: {'volPath': volPath},
+      );
+      await StorageAccessDiagnostics.logSnapshot('extvol_not_mounted');
       return Response.notFound('external volume not mounted');
     }
     if (relPath.isNotEmpty &&
@@ -180,40 +239,62 @@ class FileListHandler {
         break;
       }
     }
-    var entries = await externalBrowser.listDirectory(
-      volumePath: volPath,
-      volumeLabel: label.isEmpty ? '外置存储' : label,
-      relativePath: relPath,
-    );
-    if (shareScope?.isCustom == true) {
-      entries = [
-        for (final e in entries)
-          if (e.absolutePath != null &&
-              e.absolutePath!.isNotEmpty &&
-              shareScope!.allows(e.absolutePath!))
-            e,
-      ];
-    }
-    return Response.ok(
-      jsonEncode({
-        'rootId': rootId,
-        'path': relPath,
-        'count': entries.length,
-        'items': [
+    try {
+      var entries = await externalBrowser.listDirectory(
+        volumePath: volPath,
+        volumeLabel: label.isEmpty ? '外置存储' : label,
+        relativePath: relPath,
+      );
+      if (shareScope?.isCustom == true) {
+        entries = [
           for (final e in entries)
-            {
-              'name': e.name,
-              'relativePath': e.relativePath,
-              'isDirectory': e.isDirectory,
-              'sizeBytes': e.sizeBytes,
-              'modifiedAtMs': e.modifiedAtMs,
-              'rootId': e.rootId,
-              'rootDisplayName': e.rootDisplayName,
-            },
-        ],
-      }),
-      headers: {'content-type': 'application/json; charset=utf-8'},
-    );
+            if (e.absolutePath != null &&
+                e.absolutePath!.isNotEmpty &&
+                shareScope!.allows(e.absolutePath!))
+              e,
+        ];
+      }
+      AppLogger.log(
+        'extvol list ok',
+        scope: 'nas_files',
+        details: {
+          'volPath': volPath,
+          'path': relPath,
+          'count': entries.length,
+          'label': label,
+        },
+      );
+      return Response.ok(
+        jsonEncode({
+          'rootId': rootId,
+          'path': relPath,
+          'count': entries.length,
+          'items': [
+            for (final e in entries)
+              {
+                'name': e.name,
+                'relativePath': e.relativePath,
+                'isDirectory': e.isDirectory,
+                'sizeBytes': e.sizeBytes,
+                'modifiedAtMs': e.modifiedAtMs,
+                'rootId': e.rootId,
+                'rootDisplayName': e.rootDisplayName,
+              },
+          ],
+        }),
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    } catch (e, st) {
+      AppLogger.log(
+        'extvol list failed',
+        scope: 'nas_files',
+        error: e,
+        stackTrace: st,
+        details: {'volPath': volPath, 'path': relPath},
+      );
+      await StorageAccessDiagnostics.logSnapshot('extvol_list_failed');
+      rethrow;
+    }
   }
 
   bool _inShareScope(MediaLibraryAsset asset) {
@@ -376,25 +457,42 @@ class FileContentHandler {
           if (volPath == null) {
             return Response.badRequest(body: 'invalid external rootId');
           }
-          final file = await externalBrowser.resolveFile(
-            volumePath: volPath,
-            relativePath: rel,
-          );
-          if (file == null) {
-            return Response.notFound('file not found');
+          try {
+            final file = await externalBrowser.resolveFile(
+              volumePath: volPath,
+              relativePath: rel,
+            );
+            if (file == null) {
+              AppLogger.log(
+                'extvol content not found',
+                scope: 'nas_files',
+                details: {'volPath': volPath, 'path': rel},
+              );
+              return Response.notFound('file not found');
+            }
+            if (shareScope?.isCustom == true && !shareScope!.allows(file.path)) {
+              return Response.notFound('file not found');
+            }
+            final length = await file.length();
+            final name = p.basename(file.path);
+            return fileRangeResponse(
+              request: request,
+              file: file,
+              length: length,
+              fileName: name,
+              mimeType: MimeTypes.fromFileNameOrOctet(name),
+            );
+          } catch (e, st) {
+            AppLogger.log(
+              'extvol content failed',
+              scope: 'nas_files',
+              error: e,
+              stackTrace: st,
+              details: {'volPath': volPath, 'path': rel},
+            );
+            await StorageAccessDiagnostics.logSnapshot('extvol_content_failed');
+            rethrow;
           }
-          if (shareScope?.isCustom == true && !shareScope!.allows(file.path)) {
-            return Response.notFound('file not found');
-          }
-          final length = await file.length();
-          final name = p.basename(file.path);
-          return fileRangeResponse(
-            request: request,
-            file: file,
-            length: length,
-            fileName: name,
-            mimeType: MimeTypes.fromFileNameOrOctet(name),
-          );
         }
         if (shareScope?.isCustom == true) {
           final file = shareScope!.resolveFile(rel);

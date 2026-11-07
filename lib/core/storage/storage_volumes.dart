@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../common/app_logger.dart';
+
 /// 本机挂载存储卷（内置 / SD / OTG）。
 class StorageVolumeInfo {
   const StorageVolumeInfo({
@@ -48,12 +50,36 @@ class StorageVolumes {
     try {
       final raw = await _channel.invokeMethod<List<dynamic>>('listVolumes');
       if (raw == null) return const [];
-      return raw
+      final list = raw
           .whereType<Map>()
           .map((e) => StorageVolumeInfo.fromMap(e))
           .where((v) => v.path.isNotEmpty)
           .toList(growable: false);
-    } catch (_) {
+      AppLogger.log(
+        'StorageVolumes.list',
+        scope: 'extvol',
+        details: {
+          'count': list.length,
+          'items': [
+            for (final v in list)
+              {
+                'path': v.path,
+                'primary': v.isPrimary,
+                'removable': v.isRemovable,
+                'writable': v.writable,
+                'state': v.state,
+              },
+          ],
+        },
+      );
+      return list;
+    } catch (e, st) {
+      AppLogger.log(
+        'StorageVolumes.list failed',
+        scope: 'extvol',
+        error: e,
+        stackTrace: st,
+      );
       return const [];
     }
   }

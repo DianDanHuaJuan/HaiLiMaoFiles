@@ -313,6 +313,16 @@ class NasRuntimeTaskHandler extends TaskHandler {
           !discovery.isHealthy ||
           addr.isEmpty ||
           addr == '0.0.0.0') {
+        AppLogger.log(
+          'FGS heal discovery',
+          scope: 'nas_fgs',
+          details: {
+            'needsRebuild': discovery.needsRebuild,
+            'healthy': discovery.isHealthy,
+            'host': addr,
+            'online': serviceLocator.peerRegistry().onlinePaired.length,
+          },
+        );
         await serviceLocator.healDiscoveryAfterNetworkChange();
       }
     } catch (e, st) {

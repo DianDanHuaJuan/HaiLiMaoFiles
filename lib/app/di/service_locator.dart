@@ -1083,6 +1083,16 @@ class ServiceLocator {
     required String reason,
     bool throttled = false,
   }) async {
+    AppLogger.log(
+      'discovery cold start',
+      scope: 'discovery',
+      details: {
+        'reason': reason,
+        'throttled': throttled,
+        'host': hostAddress,
+        'fgsIsolate': isNasRuntimeIsolate,
+      },
+    );
     final fgs = await NasRuntimeForeground.isRunning();
     if (!isNasRuntimeIsolate && fgs) {
       await NasRuntimeIpc.forceDiscoveryColdStart(throttled: throttled);
@@ -1092,6 +1102,14 @@ class ServiceLocator {
     if (throttled && _lastDiscoveryJoinAt != null) {
       final elapsed = DateTime.now().difference(_lastDiscoveryJoinAt!);
       if (elapsed < _resumeColdStartMin) {
+        AppLogger.log(
+          'discovery cold start throttled → announce only',
+          scope: 'discovery',
+          details: {
+            'reason': reason,
+            'elapsedSec': elapsed.inSeconds,
+          },
+        );
         discoveryService().announceNow();
         return const DiscoveryEnsureResult(DiscoveryEnsureStatus.ready);
       }
@@ -1100,11 +1118,26 @@ class ServiceLocator {
     await refreshLocalAddress();
     final addr = hostAddress;
     if (addr.isEmpty || addr == '0.0.0.0') {
+      AppLogger.log(
+        'discovery cold start no network',
+        scope: 'discovery',
+        details: {'reason': reason, 'host': addr},
+      );
       await stopDiscovery();
       _armRxWatchdog();
       return const DiscoveryEnsureResult(DiscoveryEnsureStatus.noNetwork);
     }
     final result = await ensureDiscovery(rebuild: true);
+    AppLogger.log(
+      'discovery cold start done',
+      scope: 'discovery',
+      details: {
+        'reason': reason,
+        'ok': result.ok,
+        'status': result.status.name,
+        'host': hostAddress,
+      },
+    );
     if (result.ok) {
       _noteDiscoveryRebuilt(reason);
     } else {
@@ -1128,7 +1161,26 @@ class ServiceLocator {
       final dial = p.lastSeenAddress;
       return dial != null && PeerAddress.tryParse(dial) != null;
     }).toList();
-    if (targets.isEmpty) return;
+    if (targets.isEmpty) {
+      AppLogger.log(
+        'probe offline paired: none',
+        scope: 'presence',
+      );
+      return;
+    }
+    AppLogger.log(
+      'probe offline paired',
+      scope: 'presence',
+      details: {
+        'count': targets.length,
+        'fps': [
+          for (final p in targets.take(8))
+            p.fingerprint.length > 12
+                ? '${p.fingerprint.substring(0, 12)}…'
+                : p.fingerprint,
+        ],
+      },
+    );
     for (var i = 0; i < targets.length; i += _offlineProbeMaxConcurrent) {
       final batch = targets.skip(i).take(_offlineProbeMaxConcurrent);
       await Future.wait(batch.map(_pingPairedPeerForGreen));
@@ -1136,6 +1188,9 @@ class ServiceLocator {
   }
 
   Future<bool> _pingPairedPeerForGreen(Peer peer) async {
+    final short = peer.fingerprint.length > 12
+        ? '${peer.fingerprint.substring(0, 12)}…'
+        : peer.fingerprint;
     try {
       final response = await peerApiClient().get(
         peer.fingerprint,
@@ -1143,7 +1198,17 @@ class ServiceLocator {
         connectTimeout: presencePingGateTimeout,
         receiveTimeout: presencePingGateTimeout,
       );
-      if (response == null || response.statusCode != 200) return false;
+      final ok = response != null && response.statusCode == 200;
+      AppLogger.log(
+        ok ? 'offline probe ping ok' : 'offline probe ping fail',
+        scope: 'presence',
+        details: {
+          'fp': short,
+          'dial': peer.lastSeenAddress,
+          'status': response?.statusCode,
+        },
+      );
+      if (!ok) return false;
       final dial = peer.lastSeenAddress!;
       peerRegistry().markReachable(
         fingerprint: peer.fingerprint,
@@ -1154,7 +1219,13 @@ class ServiceLocator {
         address: dial,
       );
       return true;
-    } catch (_) {
+    } catch (e) {
+      AppLogger.log(
+        'offline probe ping threw',
+        scope: 'presence',
+        error: e,
+        details: {'fp': short, 'dial': peer.lastSeenAddress},
+      );
       return false;
     }
   }
@@ -1171,6 +1242,14 @@ class ServiceLocator {
   void _armRxWatchdog() {
     _rxWatchdog?.cancel();
     _rxWatchdog = Timer(_rxWatchdogPeriod, () {
+      AppLogger.log(
+        'UDP RX watchdog fired (15m no foreign announce)',
+        scope: 'discovery',
+        details: {
+          'healthy': discoveryService().isHealthy,
+          'host': hostAddress,
+        },
+      );
       unawaited(
         forceDiscoveryColdStart(reason: 'rx_watchdog_15m'),
       );
@@ -1197,6 +1276,18 @@ class ServiceLocator {
           r == ConnectivityResult.ethernet ||
           r == ConnectivityResult.other,
     );
+    if (_hadLanConnectivity != lan) {
+      AppLogger.log(
+        'discovery connectivity',
+        scope: 'discovery',
+        details: {
+          'lan': lan,
+          'wasLan': _hadLanConnectivity,
+          'results': [for (final r in results) r.name],
+          'host': hostAddress,
+        },
+      );
+    }
     if (_hadLanConnectivity && !lan) {
       _discoveryNetDebounce?.cancel();
       unawaited(stopDiscoveryForNetworkLoss());
@@ -1281,13 +1372,32 @@ class ServiceLocator {
 
   /// 方案 A：UDP 超时后短 ping；拨号前对齐 announce 地址到 peers 表。
   Future<bool> _verifyPairedReachableForPresence(OnlinePeer peer) async {
+    final short = peer.fingerprint.length > 12
+        ? '${peer.fingerprint.substring(0, 12)}…'
+        : peer.fingerprint;
     try {
       final addr = PeerAddress.tryParse(peer.address)?.formatted;
-      if (addr == null) return false;
+      if (addr == null) {
+        AppLogger.log(
+          'presence HTTPS ping skip: bad address',
+          scope: 'presence',
+          details: {'fp': short, 'address': peer.address},
+        );
+        return false;
+      }
       final repo = await peerRepository();
       final existing = await repo.findByFingerprint(peer.fingerprint);
       if (existing == null) return false;
       if (existing.lastSeenAddress != addr) {
+        AppLogger.log(
+          'presence sync dial address',
+          scope: 'presence',
+          details: {
+            'fp': short,
+            'from': existing.lastSeenAddress,
+            'to': addr,
+          },
+        );
         await repo.updateLastSeenAddress(peer.fingerprint, addr);
         await refreshPairedPeers();
         peerApiClient().invalidate(peer.fingerprint);
@@ -1298,8 +1408,24 @@ class ServiceLocator {
         connectTimeout: presencePingGateTimeout,
         receiveTimeout: presencePingGateTimeout,
       );
-      return response != null && response.statusCode == 200;
-    } catch (_) {
+      final ok = response != null && response.statusCode == 200;
+      AppLogger.log(
+        ok ? 'presence HTTPS ping ok' : 'presence HTTPS ping fail',
+        scope: 'presence',
+        details: {
+          'fp': short,
+          'dial': addr,
+          'status': response?.statusCode,
+        },
+      );
+      return ok;
+    } catch (e) {
+      AppLogger.log(
+        'presence HTTPS ping threw',
+        scope: 'presence',
+        error: e,
+        details: {'fp': short, 'address': peer.address},
+      );
       return false;
     }
   }

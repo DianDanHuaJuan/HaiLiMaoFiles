@@ -99,6 +99,11 @@ class HttpHostService {
       );
       _server = server;
       _rebindLeft = 0;
+      AppLogger.log(
+        'HTTPS host listening',
+        scope: 'host',
+        details: {'port': server.port, 'shared': true},
+      );
     } finally {
       _starting = false;
     }
@@ -128,6 +133,17 @@ class HttpHostService {
     final server = _server;
     _server = null;
     if (server == null) return;
+    AppLogger.log(
+      'HTTPS host stopped',
+      scope: 'host',
+      details: {'wasPort': (() {
+        try {
+          return server.port;
+        } catch (_) {
+          return null;
+        }
+      })()},
+    );
     await server.close(force: true);
   }
 
@@ -137,23 +153,63 @@ class HttpHostService {
     Handler handler,
   ) async {
     final shelfRequest = _toShelfRequest(httpRequest);
+    final path = '/${shelfRequest.url.path}';
+    final remote = httpRequest.connectionInfo?.remoteAddress.address ?? '?';
+    final started = DateTime.now();
     var response = Response.internalServerError();
     try {
       response = await handler(shelfRequest);
     } on HijackException {
       // 已 hijack（WebSocket 升级等）：连接被业务接管，跳过写回
+      AppLogger.log(
+        'HTTPS hijack',
+        scope: 'host',
+        details: {
+          'method': shelfRequest.method,
+          'path': path,
+          'remote': remote,
+        },
+      );
       if (!shelfRequest.canHijack) return;
     } catch (error, stackTrace) {
       AppLogger.log(
         'Handler error: $error\n$stackTrace',
         scope: 'host',
+        details: {
+          'method': shelfRequest.method,
+          'path': path,
+          'remote': remote,
+        },
+      );
+    }
+    final ms = DateTime.now().difference(started).inMilliseconds;
+    // 缩略图等高频路径降噪：仅非 2xx 或慢请求打点；ping/info/files 全量。
+    final noisy = path.contains('/thumbnail') || path.contains('/content');
+    final interesting = !noisy ||
+        response.statusCode >= 400 ||
+        ms >= 2000 ||
+        path.contains('/ping') ||
+        path.contains('/info');
+    if (interesting) {
+      AppLogger.log(
+        'HTTPS ${shelfRequest.method} $path → ${response.statusCode}',
+        scope: 'host',
+        details: {
+          'remote': remote,
+          'ms': ms,
+          'status': response.statusCode,
+        },
       );
     }
     try {
       await _writeResponse(response, httpRequest.response);
     } catch (error) {
       // 客户端中断等写回失败：连接级错误，宿主不因此退出
-      AppLogger.log('Response write failed: $error', scope: 'host');
+      AppLogger.log(
+        'Response write failed: $error',
+        scope: 'host',
+        details: {'path': path, 'remote': remote, 'ms': ms},
+      );
     }
   }
 

@@ -164,12 +164,22 @@ class DiscoveryService {
 
   RawDatagramSocket? _socket;
   Timer? _heartbeat;
+  Timer? _statsPulse;
   bool _starting = false;
   bool _announceEnabled = true;
   bool _transportFailed = false;
 
   /// fingerprint → 上次单播回声时刻（毫秒）。
   final Map<String, int> _lastUnicastReplyMs = {};
+
+  /// 调试计数（长时间放置对照掉线）。
+  int _txOk = 0;
+  int _txFail = 0;
+  int _rxOk = 0;
+  int _unicastOk = 0;
+  int _lastStatsLogMs = 0;
+  /// fingerprint → 上次打印 RX 日志的时刻。
+  final Map<String, int> _lastRxLogMs = {};
 
   final _announceController = StreamController<AnnouncePayload>.broadcast();
   Stream<AnnouncePayload> get announceStream => _announceController.stream;
@@ -232,7 +242,7 @@ class DiscoveryService {
             : payload.copyWith(host: sourceHost);
 
         _announceController.add(normalized);
-
+        _noteRx(normalized, sourceHost);
 
         if (normalized.wantReply) {
           _maybeUnicastReply(to: datagram.address);
@@ -242,9 +252,24 @@ class DiscoveryService {
       _socket = socket;
       socket = null;
 
+      AppLogger.log(
+        'UDP discovery started',
+        scope: 'discovery',
+        details: {
+          'port': discoveryPort,
+          'multicast': discoveryMulticastAddress,
+          'selfHost': self().host,
+          'selfPort': self().port,
+          'announceEnabled': _announceEnabled,
+        },
+      );
       _sendMulticastAnnounce();
       _heartbeat =
           Timer.periodic(announceInterval, (_) => _sendMulticastAnnounce());
+      _statsPulse?.cancel();
+      _statsPulse = Timer.periodic(const Duration(seconds: 60), (_) {
+        _logStatsPulse(force: true);
+      });
       socket = null;
       return true;
     } catch (error) {
@@ -271,8 +296,21 @@ class DiscoveryService {
   Future<void> stop() async {
     _heartbeat?.cancel();
     _heartbeat = null;
+    _statsPulse?.cancel();
+    _statsPulse = null;
     final socket = _socket;
     _socket = null;
+    AppLogger.log(
+      'UDP discovery stopped',
+      scope: 'discovery',
+      details: {
+        'txOk': _txOk,
+        'txFail': _txFail,
+        'rxOk': _rxOk,
+        'unicastOk': _unicastOk,
+        'transportFailed': _transportFailed,
+      },
+    );
     // transportFailed 保留到下次成功 start，迫使 rebuild 路径。
     if (socket != null) {
       try {
@@ -302,17 +340,70 @@ class DiscoveryService {
         InternetAddress(discoveryMulticastAddress),
         discoveryPort,
       );
+      _txOk++;
+      _logStatsPulse();
     } catch (e, st) {
+      _txFail++;
       AppLogger.log(
         'discovery TX failed',
         scope: 'discovery',
         error: e,
         stackTrace: st,
+        details: {'txFail': _txFail, 'selfHost': payload.host},
       );
       _markTransportFailed('send_failed');
       return;
     }
   }
+
+  void _noteRx(AnnouncePayload payload, String sourceHost) {
+    _rxOk++;
+    final fp = payload.fingerprint;
+    final now = _now();
+    final last = _lastRxLogMs[fp] ?? 0;
+    // 每对端最多约 30s 打一条 RX，避免 5s 心跳刷屏。
+    if (now - last >= 30000) {
+      _lastRxLogMs[fp] = now;
+      AppLogger.log(
+        'UDP RX announce',
+        scope: 'discovery',
+        details: {
+          'fp': _shortFp(fp),
+          'from': sourceHost,
+          'host': payload.host,
+          'port': payload.port,
+          'wantReply': payload.wantReply,
+          'nas': payload.nas,
+          'rxOk': _rxOk,
+        },
+      );
+    }
+    _logStatsPulse();
+  }
+
+  void _logStatsPulse({bool force = false}) {
+    final now = _now();
+    if (!force && now - _lastStatsLogMs < 60000) return;
+    _lastStatsLogMs = now;
+    AppLogger.log(
+      'UDP discovery pulse',
+      scope: 'discovery',
+      details: {
+        'healthy': isHealthy,
+        'running': isRunning,
+        'needsRebuild': needsRebuild,
+        'announceEnabled': _announceEnabled,
+        'selfHost': self().host,
+        'txOk': _txOk,
+        'txFail': _txFail,
+        'rxOk': _rxOk,
+        'unicastOk': _unicastOk,
+      },
+    );
+  }
+
+  static String _shortFp(String fp) =>
+      fp.length > 12 ? '${fp.substring(0, 12)}…' : fp;
 
   void _markTransportFailed(String reason) {
     if (_transportFailed && _socket == null) return;
@@ -354,12 +445,14 @@ class DiscoveryService {
     ));
     try {
       socket.send(bytes, to, discoveryPort);
+      _unicastOk++;
     } catch (e, st) {
       AppLogger.log(
         'discovery unicast reply failed',
         scope: 'discovery',
         error: e,
         stackTrace: st,
+        details: {'to': to.address},
       );
       _markTransportFailed('unicast_failed');
     }

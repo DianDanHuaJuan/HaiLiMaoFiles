@@ -13,6 +13,7 @@ import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../app/ui/sheet_transition_gate.dart';
+import '../../../../core/common/app_logger.dart';
 import '../../../../core/device/battery_optimization.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
@@ -551,6 +552,19 @@ class _NasServiceChip extends StatelessWidget {
         await serviceLocator.permissionService().requestNasEnableGates();
     if (!context.mounted) return;
     if (!gatesOk) return;
+
+    // UI 线程预建共享根，避免首个远端 fs 请求在 FGS 里触发建根 + request。
+    try {
+      await serviceLocator.storageRootStore().ensureCurrent();
+    } catch (e) {
+      // 门禁已过但仍建根失败：仍允许开 NAS（媒体墙可用）；fs 会带明确错误。
+      AppLogger.log(
+        'NAS enable ensureCurrent failed',
+        scope: 'storage',
+        error: e,
+      );
+    }
+    if (!context.mounted) return;
 
     await cubit.setEnabled(true);
   }
