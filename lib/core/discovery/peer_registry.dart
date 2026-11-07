@@ -114,16 +114,29 @@ class PeerRegistry {
         existing.emoji != next.emoji ||
         existing.nasService != next.nasService;
     if (meaningful) {
-      AppLogger.log(
-        existing == null ? 'presence online (first announce)' : 'presence updated',
-        scope: 'presence',
-        details: {
-          'fp': _shortFp(payload.fingerprint),
-          'address': address,
-          'nas': payload.nas,
-          'onlineCount': _online.length,
-        },
-      );
+      if (existing == null) {
+        AppLogger.log(
+          'presence online (first announce)',
+          scope: 'presence',
+          details: {
+            'fp': _shortFp(payload.fingerprint),
+            'address': address,
+            'nas': payload.nas,
+            'onlineCount': _online.length,
+          },
+        );
+      } else {
+        AppLogger.logVerbose(
+          'presence updated',
+          scope: 'presence',
+          details: {
+            'fp': _shortFp(payload.fingerprint),
+            'address': address,
+            'nas': payload.nas,
+            'onlineCount': _online.length,
+          },
+        );
+      }
       _emit();
     }
   }
@@ -293,7 +306,7 @@ class PeerRegistry {
   ) async {
     final fp = peer.fingerprint;
     _pingInFlight.add(fp);
-    AppLogger.log(
+    AppLogger.logVerbose(
       'presence ping gate start',
       scope: 'presence',
       details: {
@@ -324,7 +337,7 @@ class PeerRegistry {
     if (ok) {
       _pingFailUntilMillis.remove(fp);
       _online[fp] = cur.copyWithSeen(millis: _now());
-      AppLogger.log(
+      AppLogger.logVerbose(
         'presence ping gate ok → renew',
         scope: 'presence',
         details: {'fp': _shortFp(fp), 'address': peer.address},

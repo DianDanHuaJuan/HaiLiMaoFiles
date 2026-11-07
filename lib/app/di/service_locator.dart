@@ -1162,7 +1162,7 @@ class ServiceLocator {
       return dial != null && PeerAddress.tryParse(dial) != null;
     }).toList();
     if (targets.isEmpty) {
-      AppLogger.log(
+      AppLogger.logVerbose(
         'probe offline paired: none',
         scope: 'presence',
       );
@@ -1409,15 +1409,27 @@ class ServiceLocator {
         receiveTimeout: presencePingGateTimeout,
       );
       final ok = response != null && response.statusCode == 200;
-      AppLogger.log(
-        ok ? 'presence HTTPS ping ok' : 'presence HTTPS ping fail',
-        scope: 'presence',
-        details: {
-          'fp': short,
-          'dial': addr,
-          'status': response?.statusCode,
-        },
-      );
+      if (ok) {
+        AppLogger.logVerbose(
+          'presence HTTPS ping ok',
+          scope: 'presence',
+          details: {
+            'fp': short,
+            'dial': addr,
+            'status': response!.statusCode,
+          },
+        );
+      } else {
+        AppLogger.log(
+          'presence HTTPS ping fail',
+          scope: 'presence',
+          details: {
+            'fp': short,
+            'dial': addr,
+            'status': response?.statusCode,
+          },
+        );
+      }
       return ok;
     } catch (e) {
       AppLogger.log(

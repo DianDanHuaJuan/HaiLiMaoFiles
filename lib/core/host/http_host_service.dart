@@ -183,15 +183,24 @@ class HttpHostService {
       );
     }
     final ms = DateTime.now().difference(started).inMilliseconds;
-    // 缩略图等高频路径降噪：仅非 2xx 或慢请求打点；ping/info/files 全量。
-    final noisy = path.contains('/thumbnail') || path.contains('/content');
-    final interesting = !noisy ||
-        response.statusCode >= 400 ||
-        ms >= 2000 ||
-        path.contains('/ping') ||
-        path.contains('/info');
-    if (interesting) {
+    // 缩略图/content/ping：仅非 2xx 或慢请求；其余路径默认打点。
+    // ping 成功走 verbose，避免 presence 门闸刷屏。
+    final noisy = path.contains('/thumbnail') ||
+        path.contains('/content') ||
+        path.contains('/ping');
+    final failedOrSlow = response.statusCode >= 400 || ms >= 2000;
+    if (!noisy || failedOrSlow) {
       AppLogger.log(
+        'HTTPS ${shelfRequest.method} $path → ${response.statusCode}',
+        scope: 'host',
+        details: {
+          'remote': remote,
+          'ms': ms,
+          'status': response.statusCode,
+        },
+      );
+    } else if (path.contains('/ping')) {
+      AppLogger.logVerbose(
         'HTTPS ${shelfRequest.method} $path → ${response.statusCode}',
         scope: 'host',
         details: {

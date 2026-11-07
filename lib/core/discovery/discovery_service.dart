@@ -364,7 +364,7 @@ class DiscoveryService {
     // 每对端最多约 30s 打一条 RX，避免 5s 心跳刷屏。
     if (now - last >= 30000) {
       _lastRxLogMs[fp] = now;
-      AppLogger.log(
+      AppLogger.logVerbose(
         'UDP RX announce',
         scope: 'discovery',
         details: {
@@ -385,7 +385,7 @@ class DiscoveryService {
     final now = _now();
     if (!force && now - _lastStatsLogMs < 60000) return;
     _lastStatsLogMs = now;
-    AppLogger.log(
+    AppLogger.logVerbose(
       'UDP discovery pulse',
       scope: 'discovery',
       details: {
