@@ -10,13 +10,19 @@ import '../../../core/common/key_value_store.dart';
 /// 默认不记录文件夹，读入口走原路径。自定义时只允许已选文件夹（含子目录）。
 /// 与接收落盘目录无关。
 class NasShareScope {
-  NasShareScope({required KeyValueStore keyValueStore}) : _store = keyValueStore;
+  NasShareScope({
+    required KeyValueStore keyValueStore,
+    this.onPersisted,
+  }) : _store = keyValueStore;
 
   static const modeKey = 'nas.share_scope_mode';
   static const foldersKey = 'nas.share_scope_folders';
   static const _custom = 'custom';
 
   final KeyValueStore _store;
+
+  /// 共享范围已落盘后回调（冷总线 commit）。
+  Future<void> Function()? onPersisted;
 
   bool get isCustom => _store.getString(modeKey) == _custom;
 
@@ -91,6 +97,7 @@ class NasShareScope {
   Future<void> restoreDefault() async {
     await _store.remove(modeKey);
     await _store.remove(foldersKey);
+    await onPersisted?.call();
   }
 
   /// `s0`、`s0/a/b` → 已选文件夹下的绝对路径。无法对应时返回 null。
@@ -190,6 +197,7 @@ class NasShareScope {
   Future<void> _save(List<String> paths) async {
     await _store.setString(modeKey, _custom);
     await _store.setString(foldersKey, jsonEncode(paths));
+    await onPersisted?.call();
   }
 
   ({int index, String rest})? _parseSlot(String relativePath) {

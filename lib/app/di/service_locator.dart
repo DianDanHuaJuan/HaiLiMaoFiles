@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth/peer_fingerprint_middleware.dart';
@@ -31,6 +32,8 @@ import '../../core/network/peer_address.dart';
 import '../../core/nas/nas_keep_alive.dart';
 import '../../core/nas/nas_runtime_foreground.dart';
 import '../../core/nas/nas_runtime_ipc.dart';
+import '../../core/nas/nas_runtime_task_contract.dart';
+import '../../core/nas/shared_replica_store.dart';
 import '../../core/device/presence_keep_alive.dart';
 import '../../core/network/peer_api_client.dart';
 import '../../core/pairing/pairing_services.dart';
@@ -121,6 +124,7 @@ class ServiceLocator {
   PeerRegistry? _peerRegistry;
   PeerApiClient? _peerApiClient;
   StorageRootStore? _storageRootStore;
+  SharedReplicaStore? _sharedReplicaStore;
   SwitchShareRoot? _switchShareRoot;
   ShareWriter? _shareWriter;
   ShareReader? _shareReader;
@@ -208,6 +212,17 @@ class ServiceLocator {
         await PresenceKeepAlive.setStandby(true);
       } catch (_) {}
     };
+    NasRuntimeIpc.onSharedReplicaChanged = (generation, reason) async {
+      await sharedReplicaStore().applyRemote(
+        generation: generation,
+        reason: reason,
+      );
+    };
+    NasRuntimeIpc.onUnreadChanged = (fp, op) {
+      chatUnreadStore().applyRemote(fingerprint: fp, op: op);
+    };
+    NasRuntimeIpc.onPeersDirty = () => applyPeersDirty();
+    unawaited(sharedReplicaStore().warmLocalGeneration());
     // 地址探测放到 runDeferredStartup（首帧后），不挡 DI
     _localBasics ??= LocalBasics(
       refreshAddress: refreshLocalAddress,
@@ -347,7 +362,8 @@ class ServiceLocator {
     await _keyValueStore?.setString(_kPreferredIpv4, address);
     _applyHostAddress(address);
     _addressFuture = Future.value(address);
-    discoveryService().announceNow();
+    await sharedReplicaStore().commit(reason: 'preferred_ipv4');
+    await announceNowRouted();
   }
 
   void _applyHostAddress(String address) {
@@ -372,9 +388,59 @@ class ServiceLocator {
     }();
   }
 
+  /// 冷总线世代（docs/FGS与UI双引擎数据同步策略.md）。
+  SharedReplicaStore sharedReplicaStore() {
+    if (_sharedReplicaStore != null) return _sharedReplicaStore!;
+    final store = SharedReplicaStore(keyValueStore: keyValueStore);
+    store.isFgsIsolate = () => isNasRuntimeIsolate;
+    store.onApply = applySharedReplica;
+    _sharedReplicaStore = store;
+    return store;
+  }
+
+  Future<void> _commitSharedReplica(String reason) =>
+      sharedReplicaStore().commit(reason: reason);
+
+  /// 冷总线对侧失效后的派生刷新（不清票 / 不拆宿主）。
+  Future<void> applySharedReplica(String reason) async {
+    await keyValueStore.reload();
+    deviceIdentityService.reloadDisplayFromStore();
+    // 存储根靠 ensureCurrent → _syncFromDiskIfNeeded；此处预热一次。
+    try {
+      await storageRootStore().ensureCurrent();
+    } catch (_) {}
+    if (reason.contains('ipv4') ||
+        reason.contains('identity') ||
+        reason == 'preferred_ipv4' ||
+        reason.startsWith('identity')) {
+      try {
+        await refreshLocalAddress();
+      } catch (_) {}
+    }
+    try {
+      if (isNasRuntimeIsolate) {
+        discoveryService().announceNow();
+      } else {
+        await announceNowRouted();
+      }
+    } catch (_) {}
+    if (reason.contains('peer') || reason == 'peers') {
+      await applyPeersDirty();
+    }
+  }
+
+  /// 热总线：peers 名册重载（SQLite 已是真相）。
+  Future<void> applyPeersDirty() async {
+    await refreshPairedPeers();
+    await peerRegistry().reloadPaired();
+  }
+
   /// 共享根持久化（阶段 2.6a）。
   StorageRootStore storageRootStore() {
-    return _storageRootStore ??= StorageRootStore(keyValueStore: keyValueStore);
+    return _storageRootStore ??= StorageRootStore(
+      keyValueStore: keyValueStore,
+      onPersisted: (reason) => _commitSharedReplica(reason),
+    );
   }
 
   /// 切换共享写根（路径 / OTG；设置页入口）。
@@ -503,7 +569,23 @@ class ServiceLocator {
   }
 
   ChatUnreadStore chatUnreadStore() {
-    return _chatUnreadStore ??= ChatUnreadStore(keyValueStore: keyValueStore);
+    return _chatUnreadStore ??= ChatUnreadStore(
+      onUnreadDelta: (fp, op) {
+        unawaited(_publishUnreadDelta(fp, op));
+      },
+    );
+  }
+
+  Future<void> _publishUnreadDelta(String fingerprint, String op) async {
+    if (isNasRuntimeIsolate) {
+      FlutterForegroundTask.sendDataToMain({
+        'event': NasRuntimeTaskContract.eventUnreadChanged,
+        'fingerprint': fingerprint,
+        'op': op,
+      });
+      return;
+    }
+    await NasRuntimeIpc.publishUnreadDelta(fingerprint: fingerprint, op: op);
   }
 
   /// 互传编排（懒异步单例）。
@@ -667,10 +749,14 @@ class ServiceLocator {
   /// 仅在 NAS FGS 后台 Engine 内调用：拉起宿主 + 发现（+ 有配对时传文件栈）。
   Future<void> startNasOwnedRuntime() async {
     isNasRuntimeIsolate = true;
+    await sharedReplicaStore().warmLocalGeneration();
     _ensureDiscoveryNetworkGuard();
     await refreshLocalAddress();
     await refreshPairedPeers();
     await deviceIdentityService.identity;
+    try {
+      await storageRootStore().ensureCurrent();
+    } catch (_) {}
     final host = await hostService();
     if (!host.isRunning) {
       await host.start();
@@ -782,7 +868,10 @@ class ServiceLocator {
       _sharePathResolver ??= SharePathResolver(rootStore: storageRootStore());
 
   NasShareScope nasShareScope() =>
-      _nasShareScope ??= NasShareScope(keyValueStore: keyValueStore);
+      _nasShareScope ??= NasShareScope(
+        keyValueStore: keyValueStore,
+        onPersisted: () => _commitSharedReplica('share_scope'),
+      );
 
   ThumbnailService thumbnailService() =>
       _thumbnailService ??= ThumbnailService();
@@ -980,6 +1069,7 @@ class ServiceLocator {
           discoveryService().announceNow();
         } catch (_) {}
       },
+      onPersisted: () => _commitSharedReplica('nas_enabled'),
     );
   }
 
@@ -1322,6 +1412,13 @@ class ServiceLocator {
     await peerRegistry().reloadPaired();
     peerRegistry().markUnreachable(fingerprint);
     peerApiClient().invalidate(fingerprint);
+    if (isNasRuntimeIsolate) {
+      FlutterForegroundTask.sendDataToMain({
+        'event': NasRuntimeTaskContract.eventPeersDirty,
+      });
+    } else {
+      await NasRuntimeIpc.publishPeersDirty();
+    }
   }
 
   DiscoveryForegroundGuard _discoveryForegroundGuard() {
@@ -1543,9 +1640,16 @@ class ServiceLocator {
     } catch (_) {}
   }
 
-  /// 本机显示名 / emoji 变更后：立刻 announce，并向已连对端再推 WS static。
+  /// 本机显示名 / emoji 变更后：冷总线 + announce，并向已连对端再推 WS static。
   Future<void> publishLocalIdentityDisplay() async {
-    discoveryService().announceNow();
+    await _commitSharedReplica('identity_display');
+    try {
+      if (isNasRuntimeIsolate) {
+        discoveryService().announceNow();
+      } else {
+        await announceNowRouted();
+      }
+    } catch (_) {}
     try {
       await peerStatusService().republishStaticToConnected();
     } catch (_) {}

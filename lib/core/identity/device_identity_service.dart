@@ -133,6 +133,18 @@ class DeviceIdentityService {
   static bool _isValidFingerprint(String fp) =>
       RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(fp);
 
+  /// 冷总线 apply：prefs 已 reload 后重读展示字段并打补丁缓存。
+  void reloadDisplayFromStore() {
+    final store = _keyValueStore;
+    if (store == null) return;
+    _nameOverride = store.getString(_kNameOverride);
+    _emoji = store.containsKey(_kEmoji) ? (store.getString(_kEmoji) ?? '') : '';
+    _patchCache(
+      deviceName: _nameOverride ?? _cachedDefaultName,
+      emoji: _emoji,
+    );
+  }
+
   /// 改显示名（别名；持久化到 KeyValueStore）。
   Future<void> rename(String newName) async {
     final name = newName.trim();

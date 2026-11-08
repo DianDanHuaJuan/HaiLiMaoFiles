@@ -32,6 +32,16 @@ class NasRuntimeIpc {
   /// 由 ServiceLocator 注入：用户终止 NAS（通知停止 / 划掉）后刷 UI 开关。
   static Future<void> Function(String reason)? onUserTerminated;
 
+  /// 冷总线：对侧 SharedReplica generation 变更。
+  static Future<void> Function(int generation, String reason)?
+      onSharedReplicaChanged;
+
+  /// 热总线：未读增量。
+  static void Function(String fingerprint, String op)? onUnreadChanged;
+
+  /// 热总线：peers 名册需重载。
+  static Future<void> Function()? onPeersDirty;
+
   /// 在 UI bootstrap 挂一次；可重复调用。
   static void attach() {
     if (kIsWeb || _attached) return;
@@ -123,6 +133,27 @@ class NasRuntimeIpc {
     });
   }
 
+  /// UI → FGS：热未读增量。
+  static Future<void> publishUnreadDelta({
+    required String fingerprint,
+    required String op,
+  }) async {
+    if (!await ownsRuntime) return;
+    FlutterForegroundTask.sendDataToTask({
+      'event': NasRuntimeTaskContract.eventUnreadChanged,
+      'fingerprint': fingerprint,
+      'op': op,
+    });
+  }
+
+  /// UI → FGS：peers 名册脏（解绑等）。
+  static Future<void> publishPeersDirty() async {
+    if (!await ownsRuntime) return;
+    FlutterForegroundTask.sendDataToTask({
+      'event': NasRuntimeTaskContract.eventPeersDirty,
+    });
+  }
+
   static Future<Map<String, dynamic>> _request(
     Map<String, Object?> body,
   ) async {
@@ -192,6 +223,49 @@ class NasRuntimeIpc {
           hook(reason).catchError((Object e, StackTrace st) {
             AppLogger.log(
               'user_terminated UI hook failed',
+              scope: 'nas_ipc',
+              error: e,
+              stackTrace: st,
+            );
+          }),
+        );
+      }
+      return;
+    }
+
+    if (event == NasRuntimeTaskContract.eventSharedReplicaChanged) {
+      final gen = (map['generation'] as num?)?.toInt() ?? 0;
+      final reason = '${map['reason'] ?? ''}';
+      final hook = onSharedReplicaChanged;
+      if (hook != null) {
+        unawaited(
+          hook(gen, reason).catchError((Object e, StackTrace st) {
+            AppLogger.log(
+              'shared_replica_changed UI hook failed',
+              scope: 'nas_ipc',
+              error: e,
+              stackTrace: st,
+            );
+          }),
+        );
+      }
+      return;
+    }
+
+    if (event == NasRuntimeTaskContract.eventUnreadChanged) {
+      final fp = '${map['fingerprint'] ?? ''}';
+      final op = '${map['op'] ?? ''}';
+      onUnreadChanged?.call(fp, op);
+      return;
+    }
+
+    if (event == NasRuntimeTaskContract.eventPeersDirty) {
+      final hook = onPeersDirty;
+      if (hook != null) {
+        unawaited(
+          hook().catchError((Object e, StackTrace st) {
+            AppLogger.log(
+              'peers_dirty UI hook failed',
               scope: 'nas_ipc',
               error: e,
               stackTrace: st,

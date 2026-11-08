@@ -198,6 +198,49 @@ class NasRuntimeTaskHandler extends TaskHandler {
       _pushPresenceSnapshot();
       return;
     }
+    if (event == NasRuntimeTaskContract.eventSharedReplicaChanged) {
+      if (!_locatorReady) return;
+      final gen = (map['generation'] as num?)?.toInt() ?? 0;
+      final reason = '${map['reason'] ?? ''}';
+      unawaited(
+        serviceLocator
+            .sharedReplicaStore()
+            .applyRemote(generation: gen, reason: reason)
+            .catchError((Object e, StackTrace st) {
+          AppLogger.log(
+            'shared_replica_changed FGS apply failed',
+            scope: 'nas_fgs',
+            error: e,
+            stackTrace: st,
+          );
+        }),
+      );
+      return;
+    }
+    if (event == NasRuntimeTaskContract.eventUnreadChanged) {
+      if (!_locatorReady) return;
+      final fp = '${map['fingerprint'] ?? ''}';
+      final op = '${map['op'] ?? ''}';
+      serviceLocator.chatUnreadStore().applyRemote(
+            fingerprint: fp,
+            op: op,
+          );
+      return;
+    }
+    if (event == NasRuntimeTaskContract.eventPeersDirty) {
+      if (!_locatorReady) return;
+      unawaited(
+        serviceLocator.applyPeersDirty().catchError((Object e, StackTrace st) {
+          AppLogger.log(
+            'peers_dirty FGS apply failed',
+            scope: 'nas_fgs',
+            error: e,
+            stackTrace: st,
+          );
+        }),
+      );
+      return;
+    }
   }
 
   Future<void> _handleBeginDisplayRound(Map<String, dynamic> map) async {

@@ -41,4 +41,14 @@ abstract final class NasRuntimeTaskContract {
 
   /// FGS → UI：用户终止（关通知停止 / 划掉导致的开关已关）。
   static const eventUserTerminated = 'user_terminated';
+
+  /// 冷总线：SharedReplica generation 变更（配置级；见双引擎数据同步策略）。
+  static const eventSharedReplicaChanged = 'shared_replica_changed';
+
+  /// 热总线：聊天未读增量（不落冷 generation）。
+  /// 载荷：`fingerprint` + `op`=`mark`|`clear`。
+  static const eventUnreadChanged = 'unread_changed';
+
+  /// 热总线：peers 名册需重载（解绑等；SQLite 已更新）。
+  static const eventPeersDirty = 'peers_dirty';
 }

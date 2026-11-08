@@ -1,22 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
-
-import '../../../core/common/key_value_store.dart';
 
 /// 聊天未读（星号）：有 inbound 文字/报价即标记，进该 peer 聊天页清除。
 ///
-/// 见 docs/聊天互传路线综合策略.md §3。
+/// **热总线**：仅内存；跨 Engine 靠 [onUnreadDelta] IPC，不写 SharedReplica。
+/// 见 docs/FGS与UI双引擎数据同步策略.md §4。
 class ChatUnreadStore extends ChangeNotifier {
-  ChatUnreadStore({KeyValueStore? keyValueStore}) : _kv = keyValueStore {
-    _load();
-  }
+  ChatUnreadStore({this.onUnreadDelta});
 
-  static const _prefsKey = 'chat_unread_peers';
+  /// 本侧用户操作后通知对侧（`mark` / `clear`）；applyRemote 时勿设。
+  void Function(String fingerprint, String op)? onUnreadDelta;
 
-  final KeyValueStore? _kv;
   final Set<String> _unread = {};
   String? _viewingPeer;
+  bool _applyingRemote = false;
 
   Set<String> get unreadPeers => Set.unmodifiable(_unread);
 
@@ -44,33 +40,40 @@ class ChatUnreadStore extends ChangeNotifier {
     final fp = peerFingerprint.trim();
     if (fp.isEmpty) return;
     if (_viewingPeer == fp) return;
-    if (_unread.add(fp)) {
-      _persist();
-      notifyListeners();
-    }
+    if (!_unread.add(fp)) return;
+    notifyListeners();
+    _emit(fp, 'mark');
   }
 
   void clear(String peerFingerprint) {
     final fp = peerFingerprint.trim();
     if (fp.isEmpty) return;
-    if (_unread.remove(fp)) {
-      _persist();
-      notifyListeners();
+    if (!_unread.remove(fp)) return;
+    notifyListeners();
+    _emit(fp, 'clear');
+  }
+
+  /// 对侧热 IPC：合并进本机 Set，不回声。
+  void applyRemote({required String fingerprint, required String op}) {
+    final fp = fingerprint.trim();
+    if (fp.isEmpty) return;
+    _applyingRemote = true;
+    try {
+      if (op == 'clear') {
+        if (_unread.remove(fp)) notifyListeners();
+        return;
+      }
+      if (op == 'mark') {
+        if (_viewingPeer == fp) return;
+        if (_unread.add(fp)) notifyListeners();
+      }
+    } finally {
+      _applyingRemote = false;
     }
   }
 
-  void _load() {
-    final raw = _kv?.getString(_prefsKey);
-    if (raw == null || raw.isEmpty) return;
-    for (final part in raw.split(',')) {
-      final fp = part.trim();
-      if (fp.isNotEmpty) _unread.add(fp);
-    }
-  }
-
-  void _persist() {
-    final kv = _kv;
-    if (kv == null) return;
-    unawaited(kv.setString(_prefsKey, _unread.join(',')));
+  void _emit(String fp, String op) {
+    if (_applyingRemote) return;
+    onUnreadDelta?.call(fp, op);
   }
 }

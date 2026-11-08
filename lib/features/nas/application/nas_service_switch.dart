@@ -9,12 +9,16 @@ class NasServiceSwitch {
   NasServiceSwitch({
     required KeyValueStore store,
     this.onChanged,
+    this.onPersisted,
   }) : _store = store;
 
   static const enabledKey = 'nas.service_enabled';
 
   final KeyValueStore _store;
   final void Function(bool enabled)? onChanged;
+
+  /// 开关已落盘后回调（冷总线 commit）。
+  Future<void> Function()? onPersisted;
 
   final _controller = StreamController<bool>.broadcast();
 
@@ -29,6 +33,7 @@ class NasServiceSwitch {
       _controller.add(enabled);
     }
     onChanged?.call(enabled);
+    await onPersisted?.call();
   }
 
   /// FGS 等外进程已改 prefs 后：reload + 广播，供 UI 开关对齐。

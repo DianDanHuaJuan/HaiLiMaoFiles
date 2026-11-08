@@ -18,10 +18,15 @@ import 'storage_root.dart';
 /// - 默认写根有且仅有公共 `Download/diubangfiles`；禁止应用私有目录落盘。
 /// - 用户手动改过的根以用户为准，不再静默跳回默认（除非当前根是私有目录）。
 class StorageRootStore {
-  StorageRootStore({required KeyValueStore keyValueStore})
-      : _kv = keyValueStore;
+  StorageRootStore({
+    required KeyValueStore keyValueStore,
+    this.onPersisted,
+  }) : _kv = keyValueStore;
 
   final KeyValueStore _kv;
+
+  /// 写根已落盘后回调（冷总线 commit）。
+  Future<void> Function(String reason)? onPersisted;
 
   List<StorageRoot>? _cache;
   String? _currentId;
@@ -33,18 +38,10 @@ class StorageRootStore {
   ///
   /// 若尚无当前根，或当前根落在应用私有目录，则创建/切到公共默认根。
   Future<StorageRoot> ensureCurrent() async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     final ready = _usableCurrent();
-    if (ready != null) {
-      AppLogger.log(
-        'ensureCurrent hit cache',
-        scope: 'storage',
-        details: {'id': ready.id, 'path': ready.uriOrPath},
-      );
-      return ready;
-    }
+    if (ready != null) return ready;
 
-    AppLogger.log('ensureCurrent miss → create default', scope: 'storage');
     // 单飞：并发调用共用一次创建，避免双开探测文件互踩。
     return _ensureCurrentInFlight ??= _ensureCurrentLocked().whenComplete(() {
       _ensureCurrentInFlight = null;
@@ -52,7 +49,7 @@ class StorageRootStore {
   }
 
   Future<StorageRoot> _ensureCurrentLocked() async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     final ready = _usableCurrent();
     if (ready != null) return ready;
 
@@ -82,6 +79,7 @@ class StorageRootStore {
         scope: 'storage',
         details: {'id': created.id, 'path': created.uriOrPath},
       );
+      await onPersisted?.call('storage_root_default');
       return created;
     } catch (e, st) {
       await StorageAccessDiagnostics.logSnapshot('ensureCurrent_create_failed');
@@ -106,18 +104,18 @@ class StorageRootStore {
   }
 
   Future<StorageRoot?> get current async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     return _findCurrent();
   }
 
   Future<List<StorageRoot>> listRoots() async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     return List.unmodifiable(_cache ?? const []);
   }
 
   /// 历史根（不含当前；含已撤销，浏览层自行过滤）。
   Future<List<StorageRoot>> historyRoots() async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     final id = _currentId;
     return (_cache ?? const [])
         .where((r) => r.id != id)
@@ -134,7 +132,7 @@ class StorageRootStore {
         message: '禁止使用应用私有目录作为落盘位置，请改用公共 Download 或其他外置目录',
       );
     }
-    await _load();
+    await _syncFromDiskIfNeeded();
     final list = [...?_cache];
     final index = list.indexWhere((r) => r.id == root.id);
     if (index >= 0) {
@@ -145,15 +143,11 @@ class StorageRootStore {
     _cache = list;
     _currentId = root.id;
     await _persist();
-    AppLogger.log(
-      'Storage current root → ${root.displayName}',
-      scope: 'storage',
-      details: {'id': root.id, 'kind': root.kind.name},
-    );
+    await onPersisted?.call('storage_root');
   }
 
   Future<void> markRevoked(String rootId) async {
-    await _load();
+    await _syncFromDiskIfNeeded();
     final list = [...?_cache];
     final index = list.indexWhere((r) => r.id == rootId);
     if (index < 0) return;
@@ -163,6 +157,7 @@ class StorageRootStore {
       _currentId = null;
     }
     await _persist();
+    await onPersisted?.call('storage_root_revoked');
   }
 
   StorageRoot? _findCurrent() {
@@ -172,6 +167,19 @@ class StorageRootStore {
       if (r.id == id) return r;
     }
     return null;
+  }
+
+  /// UI isolate 写 prefs 后，FGS isolate 的 SharedPreferences 内存与 [_cache]
+  /// 都不会自动更新；每次读根前 reload，id 变化则丢弃内存重载。
+  Future<void> _syncFromDiskIfNeeded() async {
+    await _kv.reload();
+    final diskId = _kv.getString(StorageConstants.kvCurrentRootId);
+    if (_cache != null && diskId == _currentId) {
+      return;
+    }
+    _cache = null;
+    _currentId = null;
+    await _load();
   }
 
   Future<void> _load() async {

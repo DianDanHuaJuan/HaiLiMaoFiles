@@ -2,6 +2,7 @@
 
 > 定稿背景：NAS 开启后 HTTP/发现迁入 `flutter_foreground_task` 第二 FlutterEngine，导致 UI 出码与 FGS 验票撕裂（扫码 403「密码错误或票据失效」）、设备列表空（UI PeerRegistry 收不到 announce）。  
 > 产品约束见 [后台保活策略.md](./后台保活策略.md)。  
+> 配置 / 未读跨引擎同步见 [FGS与UI双引擎数据同步策略.md](./FGS与UI双引擎数据同步策略.md)。  
 > **本策略只描述双 Engine 如何分工与通信，不引入自启动哲学。**
 
 ---
