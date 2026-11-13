@@ -815,7 +815,10 @@ class ServiceLocator {
       );
       router.get(
         PingEndpoint.path,
-        PingEndpoint(identityService: deviceIdentityService).handler,
+        PingEndpoint(
+          identityService: deviceIdentityService,
+          onAuthenticatedInboundPing: _noteInboundAuthenticatedPing,
+        ).handler,
       );
       router.get(
         DeviceInfoEndpoint.path,
@@ -1307,6 +1310,7 @@ class ServiceLocator {
         model: peer.model,
         emoji: peer.emoji,
         address: dial,
+        reason: 'outbound_probe',
       );
       return true;
     } catch (e) {
@@ -1317,6 +1321,69 @@ class ServiceLocator {
         details: {'fp': short, 'dial': peer.lastSeenAddress},
       );
       return false;
+    }
+  }
+
+  /// 入站已认证 /ping → 本机标绿对方（方案 A）；不影响 pong 响应。
+  void _noteInboundAuthenticatedPing(Peer peer, String? remoteIp) {
+    final dial = PeerAddress.dialFromInboundPing(
+      remoteIp: remoteIp,
+      lastSeenAddress: peer.lastSeenAddress,
+      defaultPort: defaultHostPort,
+    );
+    if (dial == null) {
+      AppLogger.logVerbose(
+        'inbound ping presence skip: no dial',
+        scope: 'presence',
+        details: {
+          'fp': peer.fingerprint.length > 12
+              ? '${peer.fingerprint.substring(0, 12)}…'
+              : peer.fingerprint,
+          'remote': remoteIp,
+        },
+      );
+      return;
+    }
+    peerRegistry().markReachable(
+      fingerprint: peer.fingerprint,
+      name: peer.name,
+      brand: peer.brand,
+      model: peer.model,
+      emoji: peer.emoji,
+      address: dial,
+      reason: 'inbound_ping',
+    );
+    if (peer.lastSeenAddress != dial) {
+      unawaited(_persistInboundPingDial(peer.fingerprint, dial));
+    }
+  }
+
+  Future<void> _persistInboundPingDial(String fingerprint, String dial) async {
+    try {
+      final repo = await peerRepository();
+      final existing = await repo.findByFingerprint(fingerprint);
+      if (existing == null || existing.lastSeenAddress == dial) return;
+      await repo.updateLastSeenAddress(fingerprint, dial);
+      await refreshPairedPeers();
+      peerApiClient().invalidate(fingerprint);
+      AppLogger.log(
+        'inbound ping sync dial address',
+        scope: 'presence',
+        details: {
+          'fp': fingerprint.length > 12
+              ? '${fingerprint.substring(0, 12)}…'
+              : fingerprint,
+          'from': existing.lastSeenAddress,
+          'to': dial,
+        },
+      );
+    } catch (e, st) {
+      AppLogger.log(
+        'inbound ping sync dial failed',
+        scope: 'presence',
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 

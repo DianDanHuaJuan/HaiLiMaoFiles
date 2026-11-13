@@ -44,11 +44,46 @@ class ExternalVolumeBrowser {
     return external;
   }
 
-  String rootIdFor(String volumePath) => '$rootIdPrefix${_norm(volumePath)}';
+  String rootIdFor(String volumePath) =>
+      '$rootIdPrefix${normalizeVolumePath(volumePath)}';
 
   String? volumePathFromRootId(String rootId) {
     if (!rootId.startsWith(rootIdPrefix)) return null;
-    return rootId.substring(rootIdPrefix.length);
+    final raw = rootId.substring(rootIdPrefix.length);
+    if (raw.isEmpty) return null;
+    return normalizeVolumePath(raw);
+  }
+
+  /// 是否指向同一卷（跨端：Windows 盘符 / Android `/storage/...`）。
+  bool isSameVolumePath(String a, String b) =>
+      normalizeVolumePath(a).toLowerCase() ==
+      normalizeVolumePath(b).toLowerCase();
+
+  /// 卷路径协议归一。共用入口，仅在盘符形态走 Windows 规则。
+  ///
+  /// - **Windows 盘符**（`C:` / `C:/` / `C:\`）：盘根统一为 `C:/`
+  /// - **Android / POSIX**（`/storage/...`）：去尾 `/`，不改写盘符语义
+  static String normalizeVolumePath(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return trimmed;
+    if (_looksLikeWindowsDrive(trimmed)) {
+      return _normalizeWindowsDrivePath(trimmed);
+    }
+    return _normalizePosixVolumePath(trimmed);
+  }
+
+  /// 有效浏览 rootId：优先服务端下发，否则本地按路径规则拼接。
+  String effectiveRootId(StorageVolumeInfo volume) {
+    if (volume.rootId.isNotEmpty) return volume.rootId;
+    return rootIdFor(volume.path);
+  }
+
+  /// 仅匹配 Windows 盘符形态；`/storage/...` 不会命中。
+  static bool _looksLikeWindowsDrive(String path) {
+    var n = path.trim().replaceAll('\\', '/');
+    n = n.replaceFirst(RegExp(r'^/+'), '');
+    return RegExp(r'^[A-Za-z]$').hasMatch(n) ||
+        RegExp(r'^[A-Za-z]:').hasMatch(n);
   }
 
   /// [relativePath] 相对卷根；空=卷根。
@@ -57,7 +92,8 @@ class ExternalVolumeBrowser {
     required String volumeLabel,
     String relativePath = '',
   }) async {
-    final root = _norm(volumePath);
+    // 本机列举仅走 POSIX 规则（安卓挂载点）；勿用盘符规则改写本地 path。
+    final root = _normalizePosixVolumePath(volumePath);
     if (root.isEmpty) return const [];
     final dirPath = relativePath.isEmpty
         ? root
@@ -166,7 +202,7 @@ class ExternalVolumeBrowser {
     required Stream<List<int>> stream,
     int? expectedLength,
   }) async {
-    final root = _norm(volumePath);
+    final root = _normalizePosixVolumePath(volumePath);
     if (root.isEmpty || !await isVolumeMounted(root)) return null;
     final dirRel = relativeDir.replaceAll('\\', '/').trim();
     final baseName = p.basename(fileName.replaceAll('\\', '/')).trim();
@@ -183,7 +219,9 @@ class ExternalVolumeBrowser {
     }
     final dirAbs = dirRel.isEmpty
         ? root
-        : _norm(p.join(root, dirRel.replaceAll('/', p.separator)));
+        : _normalizePosixVolumePath(
+            p.join(root, dirRel.replaceAll('/', p.separator)),
+          );
     if (dirAbs != root && !dirAbs.startsWith('$root/')) return null;
     final dir = Directory(dirAbs.replaceAll('/', p.separator));
     if (!await dir.exists()) return null;
@@ -225,8 +263,7 @@ class ExternalVolumeBrowser {
   /// 卷是否仍挂载（拔盘检测）。
   Future<bool> isVolumeMounted(String volumePath) async {
     final list = await listExternalVolumes();
-    final target = _norm(volumePath);
-    return list.any((v) => _norm(v.path) == target);
+    return list.any((v) => isSameVolumePath(v.path, volumePath));
   }
 
   /// 解析外置卷上的文件；路径必须落在已挂载的非主卷内。
@@ -234,7 +271,7 @@ class ExternalVolumeBrowser {
     required String volumePath,
     required String relativePath,
   }) async {
-    final root = _norm(volumePath);
+    final root = _normalizePosixVolumePath(volumePath);
     if (root.isEmpty) return null;
     if (!await isVolumeMounted(root)) return null;
     final rel = relativePath.replaceAll('\\', '/').trim();
@@ -244,13 +281,43 @@ class ExternalVolumeBrowser {
         rel.contains('\x00')) {
       return null;
     }
-    final abs = _norm(p.join(root, rel.replaceAll('/', p.separator)));
+    final abs =
+        _normalizePosixVolumePath(p.join(root, rel.replaceAll('/', p.separator)));
     if (abs != root && !abs.startsWith('$root/')) return null;
     final file = File(abs.replaceAll('/', p.separator));
     if (!await file.exists()) return null;
     return file;
   }
 
-  String _norm(String path) =>
+  /// Android / POSIX 卷：统一 `/`，去掉尾部 `/`（不影响 `/storage/...` 身份）。
+  static String _normalizePosixVolumePath(String path) =>
       path.trim().replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+
+  /// Windows 盘符：与对端 AppPaths.portable 对齐，盘根为 `C:/`。
+  static String _normalizeWindowsDrivePath(String path) {
+    var n = path.trim().replaceAll('\\', '/');
+    final leadingDrive = RegExp(r'^/+([A-Za-z])(:.*)?$').firstMatch(n);
+    if (leadingDrive != null) {
+      n = '${leadingDrive.group(1)!.toUpperCase()}${leadingDrive.group(2) ?? ':'}';
+    }
+    if (RegExp(r'^[A-Za-z]$').hasMatch(n)) {
+      n = '${n.toUpperCase()}:';
+    }
+    final drive = RegExp(r'^([A-Za-z]):(.*)$').firstMatch(n);
+    if (drive == null) return _normalizePosixVolumePath(path);
+    final letter = drive.group(1)!.toUpperCase();
+    var rest = drive.group(2) ?? '';
+    if (rest.isEmpty || rest == '/') {
+      return '$letter:/';
+    }
+    if (!rest.startsWith('/')) {
+      rest = '/$rest';
+    }
+    // 去掉多余尾 `/`，保留盘根形式。
+    rest = rest.replaceAll(RegExp(r'/+$'), '');
+    if (rest.isEmpty || rest == '/') {
+      return '$letter:/';
+    }
+    return '$letter:$rest';
+  }
 }

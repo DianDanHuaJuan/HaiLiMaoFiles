@@ -164,24 +164,22 @@ class _DeviceFilesView extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (state.isExternalSurface &&
-                          state.externalVolumes.length > 1 &&
-                          state.externalVolumePath != null)
-                        _ExternalVolumeChips(state: state),
                       // 对端外置用下方路径行；其余有子路径时才出面包屑。
+                      // 外置多卷不再展示底部「本地磁盘 C」等快捷 Chip 行。
                       if (state.breadcrumbSegments.isNotEmpty &&
                           (cubit.isSelf || !state.isExternalSurface))
                         _BreadcrumbBar(state: state),
                       if (state.isExternalSurface) ...[
                         if (!cubit.isSelf)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 0, 8, 4),
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                             child: Row(
                               children: [
                                 Expanded(
                                   child: _OtgPathLabel(text: _otgPathLabel(state)),
                                 ),
-                                TextButton.icon(
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
                                   onPressed: state.path.isNotEmpty ||
                                           (state.externalVolumePath != null &&
                                               state
@@ -190,6 +188,29 @@ class _DeviceFilesView extends StatelessWidget {
                                               state.externalVolumes.length > 1)
                                       ? cubit.goUp
                                       : null,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: const Color(0xFF3D8A5A),
+                                    disabledForegroundColor: scheme
+                                        .onSurfaceVariant
+                                        .withValues(alpha: 0.38),
+                                    side: BorderSide(
+                                      color: (state.path.isNotEmpty ||
+                                              (state.externalVolumePath !=
+                                                      null &&
+                                                  state.externalVolumePath!
+                                                      .isNotEmpty &&
+                                                  state.externalVolumes.length >
+                                                      1))
+                                          ? const Color(0xFF3D8A5A)
+                                          : scheme.outlineVariant,
+                                      width: 1.5,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
                                   icon: const Icon(
                                     Icons.arrow_upward,
                                     size: 18,
@@ -754,42 +775,18 @@ class _FilesScrollBody extends StatelessWidget {
       );
     }
     if (state.isExternalSurface) {
-      return _ExternalListBody(entries: state.visibleEntries);
+      final volumePicker = state.path.isEmpty &&
+          (state.externalVolumePath == null ||
+              state.externalVolumePath!.isEmpty);
+      return _ExternalListBody(
+        entries: state.visibleEntries,
+        volumePicker: volumePicker,
+      );
     }
     return _GridBody(
       entries: state.visibleEntries,
       hasMore: state.hasMore,
       loadingMore: state.loadingMore,
-    );
-  }
-}
-
-class _ExternalVolumeChips extends StatelessWidget {
-  const _ExternalVolumeChips({required this.state});
-
-  final DeviceFilesState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<DeviceFilesCubit>();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final v in state.externalVolumes)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text(v.description.isEmpty ? 'U盘' : v.description),
-                  selected: state.externalVolumePath == v.path,
-                  onSelected: (_) => cubit.selectExternalVolume(v),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -884,9 +881,15 @@ String _otgPathLabel(DeviceFilesState state) {
 
 /// 外置：列表式文件夹浏览（非媒体分类墙）。
 class _ExternalListBody extends StatefulWidget {
-  const _ExternalListBody({required this.entries});
+  const _ExternalListBody({
+    required this.entries,
+    this.volumePicker = false,
+  });
 
   final List<FileEntry> entries;
+
+  /// 多卷根列表（尚未进入具体盘）：目录项显示为磁盘。
+  final bool volumePicker;
 
   @override
   State<_ExternalListBody> createState() => _ExternalListBodyState();
@@ -902,7 +905,9 @@ class _ExternalListBodyState extends State<_ExternalListBody> {
   }
 
   IconData _icon(FileEntry e) {
-    if (e.isDirectory) return Icons.folder;
+    if (e.isDirectory) {
+      return widget.volumePicker ? Icons.storage : Icons.folder;
+    }
     if (e.isImage) return Icons.image_outlined;
     if (e.isVideo) return Icons.videocam_outlined;
     if (e.isAudio) return Icons.audiotrack;
@@ -924,6 +929,7 @@ class _ExternalListBodyState extends State<_ExternalListBody> {
       itemBuilder: (context, index) {
         final entry = entries[index];
         final selected = cubit.isSelected(entry);
+        final asDisk = widget.volumePicker && entry.isDirectory;
         return _PeerFileTouch(
           entry: entry,
           child: Column(
@@ -943,7 +949,7 @@ class _ExternalListBodyState extends State<_ExternalListBody> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: entry.isDirectory
-                        ? const Text('文件夹')
+                        ? Text(asDisk ? '磁盘' : '文件夹')
                         : Text(entry.sizeLabel),
                     trailing: cubit.state.selectionMode && !entry.isDirectory
                         ? Icon(

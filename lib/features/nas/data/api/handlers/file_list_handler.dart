@@ -6,6 +6,7 @@ import 'package:shelf/shelf.dart';
 
 import '../../../../../core/auth/peer_fingerprint_middleware.dart';
 import '../../../../../core/common/app_logger.dart';
+import '../../../../../core/http/content_disposition.dart';
 import '../../../../../core/identity/peer.dart';
 import '../../../../../core/protocol/nas_api_paths.dart';
 import '../../../../../core/storage/external_volume_browser.dart';
@@ -54,12 +55,16 @@ class StorageVolumesHandler {
               'items': [
                 for (final v in vols)
                   {
+                    // 给客户端现成 rootId，避免对端自行拼接踩坑。
+                    'rootId': _browser.rootIdFor(v.path),
                     'path': v.path,
                     'description': v.description,
                     'isPrimary': v.isPrimary,
                     'isRemovable': v.isRemovable,
                     'writable': v.writable,
                     'state': v.state,
+                    'kind': 'volume',
+                    'entryKind': 'disk',
                   },
               ],
             }),
@@ -234,7 +239,8 @@ class FileListHandler {
     final vols = await externalBrowser.listExternalVolumes();
     var label = '外置存储';
     for (final v in vols) {
-      if (v.path == volPath && v.description.isNotEmpty) {
+      if (externalBrowser.isSameVolumePath(v.path, volPath) &&
+          v.description.isNotEmpty) {
         label = v.description;
         break;
       }
@@ -446,7 +452,25 @@ class FileContentHandler {
                 request.url.queryParameters['name'] ??
                 '')
             .replaceAll('\\', '/');
+        final range = request.headers['range'] ?? '';
+        AppLogger.log(
+          'GET /files/content',
+          scope: 'video_diag',
+          details: {
+            'rootId': rootId,
+            'path': rel,
+            'range': range,
+            'peer': peer.fingerprint.length > 12
+                ? '${peer.fingerprint.substring(0, 12)}…'
+                : peer.fingerprint,
+          },
+        );
         if (rootId.isEmpty || rel.isEmpty) {
+          AppLogger.log(
+            'content bad request (empty rootId/path)',
+            scope: 'video_diag',
+            details: {'rootId': rootId, 'path': rel},
+          );
           return Response.badRequest(body: 'rootId and path required');
         }
         if (rootId == MediaLibraryService.rootId) {
@@ -455,6 +479,11 @@ class FileContentHandler {
         if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
           final volPath = externalBrowser.volumePathFromRootId(rootId);
           if (volPath == null) {
+            AppLogger.log(
+              'content bad extvol rootId',
+              scope: 'video_diag',
+              details: {'rootId': rootId},
+            );
             return Response.badRequest(body: 'invalid external rootId');
           }
           try {
@@ -465,27 +494,44 @@ class FileContentHandler {
             if (file == null) {
               AppLogger.log(
                 'extvol content not found',
-                scope: 'nas_files',
-                details: {'volPath': volPath, 'path': rel},
+                scope: 'video_diag',
+                details: {'volPath': volPath, 'path': rel, 'rootId': rootId},
               );
               return Response.notFound('file not found');
             }
             if (shareScope?.isCustom == true && !shareScope!.allows(file.path)) {
+              AppLogger.log(
+                'extvol content denied by shareScope',
+                scope: 'video_diag',
+                details: {'file': file.path},
+              );
               return Response.notFound('file not found');
             }
             final length = await file.length();
             final name = p.basename(file.path);
+            final mime = MimeTypes.fromFileNameOrOctet(name);
+            AppLogger.log(
+              'extvol content resolve ok',
+              scope: 'video_diag',
+              details: {
+                'volPath': volPath,
+                'file': file.path,
+                'length': length,
+                'mime': mime,
+                'range': range,
+              },
+            );
             return fileRangeResponse(
               request: request,
               file: file,
               length: length,
               fileName: name,
-              mimeType: MimeTypes.fromFileNameOrOctet(name),
+              mimeType: mime,
             );
           } catch (e, st) {
             AppLogger.log(
               'extvol content failed',
-              scope: 'nas_files',
+              scope: 'video_diag',
               error: e,
               stackTrace: st,
               details: {'volPath': volPath, 'path': rel},
@@ -572,7 +618,8 @@ class FileContentHandler {
             asset.mimeType.isEmpty ? 'application/octet-stream' : asset.mimeType,
         'content-length': '${bytes.length}',
         'accept-ranges': 'bytes',
-        'content-disposition': 'attachment; filename="${asset.displayName}"',
+        'content-disposition':
+            ContentDisposition.attachment(asset.displayName),
       },
     );
   }
@@ -585,7 +632,8 @@ Response fileRangeResponse({
   required String fileName,
   required String mimeType,
 }) {
-  final disposition = 'inline; filename="$fileName"';
+  // 播流用 inline、不带 filename，避免非 ASCII 文件名炸 dart:io 头校验。
+  const disposition = ContentDisposition.inline;
   final rangeHeader = request.headers['range'];
   if (rangeHeader == null || !rangeHeader.startsWith('bytes=')) {
     return Response.ok(
