@@ -16,11 +16,15 @@ import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_volumes.dart';
+import '../../../../core/storage/windows_sensitive_paths.dart';
 import '../../../preview/gallery_launcher.dart';
 import '../../application/file_browse_facade.dart';
 
-/// 本机文件页视角：系统媒体库（+共享区文档） / 外置文件夹。
-enum LocalBrowseSurface { local, external }
+/// 文件页访问方式：媒体墙 / 目录树（定案：取代系统/外置）。
+enum BrowseAccessMode { mediaWall, directoryTree }
+
+/// 目录树锚点：共享根 / 卷内 / 卷选择层。
+enum DirectoryTreeAnchor { shareRoot, volume, volumePicker }
 
 class DeviceFilesState {
   const DeviceFilesState({
@@ -32,7 +36,9 @@ class DeviceFilesState {
     this.path = '',
     this.category = FileCategoryFilter.photo,
     this.source = ShareSourceFilter.current,
-    this.surface = LocalBrowseSurface.local,
+    this.accessMode = BrowseAccessMode.mediaWall,
+    this.treeAnchor = DirectoryTreeAnchor.shareRoot,
+    this.treePickerOtgOnly = false,
     this.externalVolumes = const [],
     this.externalVolumePath,
     this.gridMode = true,
@@ -42,6 +48,8 @@ class DeviceFilesState {
     this.total = 0,
     this.error,
     this.busy = false,
+    this.blockedDirectoryMessage,
+    this.shareAbsolutePath,
   });
 
   final bool loading;
@@ -52,7 +60,9 @@ class DeviceFilesState {
   final String path;
   final FileCategoryFilter category;
   final ShareSourceFilter source;
-  final LocalBrowseSurface surface;
+  final BrowseAccessMode accessMode;
+  final DirectoryTreeAnchor treeAnchor;
+  final bool treePickerOtgOnly;
   final List<StorageVolumeInfo> externalVolumes;
   final String? externalVolumePath;
   final bool gridMode;
@@ -62,8 +72,15 @@ class DeviceFilesState {
   final int total;
   final String? error;
   final bool busy;
+  /// 点入 Windows 敏感目录时置位，由页面弹窗后 clear。
+  final String? blockedDirectoryMessage;
+  /// 当前共享根绝对路径（用于从共享根顶上退到所在盘父目录）。
+  final String? shareAbsolutePath;
 
-  bool get isExternalSurface => surface == LocalBrowseSurface.external;
+  bool get isDirectoryTree => accessMode == BrowseAccessMode.directoryTree;
+
+  /// 迁移期兼容：目录树 ≈ 旧外置面。
+  bool get isExternalSurface => isDirectoryTree;
 
   List<FileEntry> get mediaEntries => entries
       .where((e) => !e.isDirectory && (e.isImage || e.isVideo))
@@ -72,10 +89,53 @@ class DeviceFilesState {
   List<String> get breadcrumbSegments =>
       path.isEmpty ? const [] : path.split('/').where((s) => s.isNotEmpty).toList();
 
-  /// 外置模式不过滤分类；本机仍按分类。
-  List<FileEntry> get visibleEntries => isExternalSurface
-      ? entries
-      : entries.where(category.matches).toList();
+  /// 目录树不过滤分类；媒体墙仍按分类。
+  List<FileEntry> get visibleEntries =>
+      isDirectoryTree ? entries : entries.where(category.matches).toList();
+
+  bool get volumesLookWindowsLike =>
+      externalVolumes.any((v) => RegExp(r'^[A-Za-z]:').hasMatch(v.path));
+
+  StorageVolumeInfo? get primaryVolume {
+    for (final v in externalVolumes) {
+      if (v.isPrimary) return v;
+    }
+    return null;
+  }
+
+  List<StorageVolumeInfo> get otgVolumes =>
+      externalVolumes.where((v) => !v.isPrimary).toList(growable: false);
+
+  /// 目录树始终展示「根目录|OTG」拨码。
+  bool get showOtgToggle => isDirectoryTree;
+
+  /// OTG 段仅在存在外置/可移动卷且非 Windows 盘符列表时可用。
+  bool get otgAvailable =>
+      isDirectoryTree && !volumesLookWindowsLike && otgVolumes.isNotEmpty;
+
+  /// 系统返回是否应消费「上一级」。磁盘列表为最终闸口。
+  bool get canGoUp {
+    if (!isDirectoryTree) return path.isNotEmpty;
+    if (path.isNotEmpty) return true;
+    if (treeAnchor == DirectoryTreeAnchor.volumePicker) return false;
+    if (treeAnchor == DirectoryTreeAnchor.volume) return true;
+    // 共享根顶：有绝对路径即可上退到盘内父目录。
+    return shareAbsolutePath != null && shareAbsolutePath!.isNotEmpty;
+  }
+
+  /// 路径行展示用（纯文案，不是可点切换段）。
+  String get treePathLabel {
+    if (treeAnchor == DirectoryTreeAnchor.volumePicker) {
+      return treePickerOtgOnly
+          ? '选择 OTG'
+          : (volumesLookWindowsLike ? '选择磁盘' : '选择存储');
+    }
+    final root = rootDisplayName.isEmpty
+        ? (treeAnchor == DirectoryTreeAnchor.shareRoot ? '共享根' : '存储')
+        : rootDisplayName;
+    if (path.isEmpty) return root;
+    return '$root / ${breadcrumbSegments.join(' / ')}';
+  }
 
   DeviceFilesState copyWith({
     bool? loading,
@@ -86,7 +146,9 @@ class DeviceFilesState {
     String? path,
     FileCategoryFilter? category,
     ShareSourceFilter? source,
-    LocalBrowseSurface? surface,
+    BrowseAccessMode? accessMode,
+    DirectoryTreeAnchor? treeAnchor,
+    bool? treePickerOtgOnly,
     List<StorageVolumeInfo>? externalVolumes,
     Object? externalVolumePath = _sentinel,
     bool? gridMode,
@@ -97,6 +159,8 @@ class DeviceFilesState {
     String? error,
     bool clearError = false,
     bool? busy,
+    Object? blockedDirectoryMessage = _sentinel,
+    Object? shareAbsolutePath = _sentinel,
   }) =>
       DeviceFilesState(
         loading: loading ?? this.loading,
@@ -107,7 +171,9 @@ class DeviceFilesState {
         path: path ?? this.path,
         category: category ?? this.category,
         source: source ?? this.source,
-        surface: surface ?? this.surface,
+        accessMode: accessMode ?? this.accessMode,
+        treeAnchor: treeAnchor ?? this.treeAnchor,
+        treePickerOtgOnly: treePickerOtgOnly ?? this.treePickerOtgOnly,
         externalVolumes: externalVolumes ?? this.externalVolumes,
         externalVolumePath: identical(externalVolumePath, _sentinel)
             ? this.externalVolumePath
@@ -119,6 +185,12 @@ class DeviceFilesState {
         total: total ?? this.total,
         error: clearError ? null : (error ?? this.error),
         busy: busy ?? this.busy,
+        blockedDirectoryMessage: identical(blockedDirectoryMessage, _sentinel)
+            ? this.blockedDirectoryMessage
+            : blockedDirectoryMessage as String?,
+        shareAbsolutePath: identical(shareAbsolutePath, _sentinel)
+            ? this.shareAbsolutePath
+            : shareAbsolutePath as String?,
       );
 }
 
@@ -143,7 +215,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   final ExternalVolumeBrowser _externalBrowser = ExternalVolumeBrowser();
   String? _loadedPeerName;
 
-  /// AppBar 标题：本机固定；对端用设备名（存储面由拨码切换，不进标题）。
+  /// AppBar 标题：本机固定；对端用设备名（访问方式由拨码切换，不进标题）。
   String get appBarTitle {
     if (isSelf) {
       return '本机文件';
@@ -155,6 +227,14 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
             : null);
     return name ?? '设备';
   }
+
+  bool get showOtgToggle => state.showOtgToggle;
+
+  bool get otgAvailable => state.otgAvailable;
+
+  StorageVolumeInfo? get primaryVolume => state.primaryVolume;
+
+  List<StorageVolumeInfo> get otgVolumes => state.otgVolumes;
 
   @override
   Listenable get thumbCacheListenable => FileThumbnailLoader.instance.cache;
@@ -223,7 +303,8 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
           'rootId': entry.rootId,
           'path': entry.relativePath,
           'absolutePath': entry.absolutePath ?? '',
-          'surface': state.surface.name,
+          'accessMode': state.accessMode.name,
+          'treeAnchor': state.treeAnchor.name,
           'externalVolumePath': state.externalVolumePath ?? '',
         },
       );
@@ -297,15 +378,20 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       ),
     );
     try {
-      if (state.isExternalSurface) {
-        await _probeExternalVolumes();
-        await _refreshExternal();
+      if (state.isDirectoryTree) {
+        try {
+          await _probeExternalVolumes();
+        } catch (_) {
+          // 探测失败不阻断目录树；共享根仍可列。
+        }
+        await _refreshDirectoryTree();
       } else if (isSelf) {
-        await _probeExternalVolumes();
+        try {
+          await _probeExternalVolumes();
+        } catch (_) {}
         await _refreshLocal(reset: true);
       } else {
         await _refreshRemote(reset: true);
-        // 探测外置卷供拨码置灰（失败则视为无外置）。
         try {
           await _probeExternalVolumes();
         } catch (_) {
@@ -330,8 +416,8 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       },
     );
     final vols = isSelf
-        ? await _externalBrowser.listExternalVolumes()
-        : await _listRemoteExternalVolumes();
+        ? await _externalBrowser.listBrowsableVolumes()
+        : await _listRemoteBrowsableVolumes();
     AppLogger.log(
       'probeExternalVolumes done',
       scope: 'extvol_diag',
@@ -351,41 +437,36 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     );
     emit(state.copyWith(externalVolumes: vols));
     final selected = state.externalVolumePath;
-    if (selected != null &&
+    if (state.isDirectoryTree &&
+        state.treeAnchor == DirectoryTreeAnchor.volume &&
+        selected != null &&
         selected.isNotEmpty &&
         !vols.any((v) => _externalBrowser.isSameVolumePath(v.path, selected))) {
       AppLogger.log(
-        'probeExternalVolumes selected missing → fallback local',
+        'probeExternalVolumes selected missing → fallback shareRoot',
         scope: 'extvol_diag',
         details: {
           'selected': selected,
           'available': [for (final v in vols) v.path],
         },
       );
-      // 拔盘：退回系统存储。
-      emit(
-        state.copyWith(
-          surface: LocalBrowseSurface.local,
-          externalVolumePath: null,
-          path: '',
-          rootId: '',
-          error: vols.isEmpty ? '外置存储已移除' : null,
-        ),
+      await _applyShareRootAnchor(
+        error: vols.isEmpty ? '外置存储已移除' : '存储卷已移除，已回到共享根',
       );
     }
   }
 
-  Future<List<StorageVolumeInfo>> _listRemoteExternalVolumes() async {
+  Future<List<StorageVolumeInfo>> _listRemoteBrowsableVolumes() async {
     final id = peerId;
     if (id == null || id.isEmpty) {
       AppLogger.log(
-        'listRemoteExternalVolumes skip empty peerId',
+        'listRemoteBrowsableVolumes skip empty peerId',
         scope: 'extvol_diag',
       );
       return const [];
     }
     AppLogger.log(
-      'listRemoteExternalVolumes GET /storage/volumes',
+      'listRemoteBrowsableVolumes GET /storage/volumes',
       scope: 'extvol_diag',
       details: {'peerId': id},
     );
@@ -396,7 +477,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         );
     if (response == null || response.statusCode != 200) {
       AppLogger.log(
-        'listRemoteExternalVolumes HTTP fail',
+        'listRemoteBrowsableVolumes HTTP fail',
         scope: 'extvol_diag',
         details: {
           'status': response?.statusCode,
@@ -406,7 +487,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       throw Exception(
         response?.statusCode == 503
             ? '对端未开启 NAS'
-            : '无法获取对端外置存储（请确认对端已更新）',
+            : '无法获取对端存储卷（请确认对端已更新）',
       );
     }
     final data = response.data;
@@ -415,12 +496,13 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         : <String, dynamic>{};
     final items = map['items'] as List<dynamic>? ?? const [];
     final raw = items.whereType<Map>().toList(growable: false);
-    final filtered = raw
+    // 含主卷：目录树「根目录」需进入内部存储；不再过滤 !isPrimary。
+    final parsed = raw
         .map((e) => StorageVolumeInfo.fromMap(e))
-        .where((v) => v.path.isNotEmpty && !v.isPrimary)
+        .where((v) => v.path.isNotEmpty)
         .toList(growable: false);
     AppLogger.log(
-      'listRemoteExternalVolumes parsed',
+      'listRemoteBrowsableVolumes parsed',
       scope: 'extvol_diag',
       details: {
         'httpCount': map['count'],
@@ -434,31 +516,31 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
               'kind': e['kind'],
             },
         ],
-        'filteredCount': filtered.length,
-        'filtered': [
-          for (final v in filtered)
+        'parsedCount': parsed.length,
+        'parsed': [
+          for (final v in parsed)
             {
               'path': v.path,
               'rootId': v.rootId,
               'clientRootId': _externalBrowser.rootIdFor(v.path),
               'effectiveRootId': _externalBrowser.effectiveRootId(v),
               'desc': v.description,
+              'primary': v.isPrimary,
             },
         ],
       },
     );
-    return filtered;
+    return parsed;
   }
 
-  Future<void> setSurface(LocalBrowseSurface surface) async {
-    if (surface == LocalBrowseSurface.external) {
+  Future<void> setAccessMode(BrowseAccessMode mode) async {
+    if (mode == BrowseAccessMode.directoryTree) {
       AppLogger.log(
-        'setSurface → external',
+        'setAccessMode → directoryTree',
         scope: 'extvol_diag',
         details: {'isSelf': isSelf, 'peerId': peerId ?? ''},
       );
       if (isSelf) {
-        // 列外置卷通常需要全部文件访问。
         try {
           await serviceLocator.permissionService().requestAllStorageForNas();
         } catch (_) {}
@@ -467,100 +549,134 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         await _probeExternalVolumes();
       } catch (e) {
         AppLogger.log(
-          'setSurface probe failed',
+          'setAccessMode probe failed (continue shareRoot)',
           scope: 'extvol_diag',
           error: e,
         );
-        emit(state.copyWith(error: '$e'));
-        return;
+        // 卷探测失败仍进入共享根目录树。
       }
-      if (state.externalVolumes.isEmpty) {
-        AppLogger.log(
-          'setSurface external empty volumes',
-          scope: 'extvol_diag',
-          details: {'isSelf': isSelf},
-        );
-        emit(
-          state.copyWith(
-            error: isSelf
-                ? '未检测到外置存储。请插入 OTG U 盘，并确认已授予「所有文件访问」后点刷新。'
-                : '对端未检测到外置存储。请确认对端已插入 OTG 并授予文件访问权限。',
-          ),
-        );
-        return;
-      }
-      final vols = state.externalVolumes;
-      if (vols.length == 1) {
-        final only = vols.first;
-        final rootId = _externalBrowser.effectiveRootId(only);
-        AppLogger.log(
-          'setSurface single volume → enter',
-          scope: 'extvol_diag',
-          details: {
-            'path': only.path,
-            'rootId': rootId,
-            'desc': only.description,
-          },
-        );
-        emit(
-          state.copyWith(
-            surface: LocalBrowseSurface.external,
-            externalVolumePath: only.path,
-            path: '',
-            rootId: rootId,
-            rootDisplayName:
-                only.description.isEmpty ? '外置存储' : only.description,
-            selectionMode: false,
-            selected: {},
-            hasMore: false,
-            clearError: true,
-          ),
-        );
-      } else {
-        // 多卷：先列卷，再点入。
-        AppLogger.log(
-          'setSurface multi volume → volume list',
-          scope: 'extvol_diag',
-          details: {
-            'count': vols.length,
-            'paths': [for (final v in vols) v.path],
-            'rootIds': [
-              for (final v in vols) _externalBrowser.effectiveRootId(v),
-            ],
-          },
-        );
-        emit(
-          state.copyWith(
-            surface: LocalBrowseSurface.external,
-            externalVolumePath: null,
-            path: '',
-            rootId: '',
-            rootDisplayName: '外置存储',
-            selectionMode: false,
-            selected: {},
-            hasMore: false,
-            clearError: true,
-          ),
-        );
-      }
-    } else {
+      await _applyShareRootAnchor();
+      await refresh();
+      return;
+    }
+
+    emit(
+      state.copyWith(
+        accessMode: BrowseAccessMode.mediaWall,
+        treeAnchor: DirectoryTreeAnchor.shareRoot,
+        treePickerOtgOnly: false,
+        externalVolumePath: null,
+        path: '',
+        rootId: '',
+        rootDisplayName: '',
+        selectionMode: false,
+        selected: {},
+        hasMore: false,
+        clearError: true,
+      ),
+    );
+    await refresh();
+  }
+
+  /// 兼容旧调用名。
+  Future<void> setSurface(BrowseAccessMode mode) => setAccessMode(mode);
+
+  Future<({String rootId, String displayName})> _shareRootIdentity() async {
+    if (isSelf) {
+      final local = _provider as LocalFileProvider;
+      final current = await local.ensureCurrent();
+      return (
+        rootId: current.id,
+        displayName:
+            current.displayName.isEmpty ? '共享根' : current.displayName,
+      );
+    }
+    return (rootId: 'fs', displayName: '共享根');
+  }
+
+  Future<void> _applyShareRootAnchor({String? error}) async {
+    final id = await _shareRootIdentity();
+    emit(
+      state.copyWith(
+        accessMode: BrowseAccessMode.directoryTree,
+        treeAnchor: DirectoryTreeAnchor.shareRoot,
+        treePickerOtgOnly: false,
+        externalVolumePath: null,
+        path: '',
+        rootId: id.rootId,
+        rootDisplayName: id.displayName,
+        selectionMode: false,
+        selected: {},
+        hasMore: false,
+        error: error,
+        clearError: error == null,
+      ),
+    );
+  }
+
+  /// 「根目录」：安卓→主卷根；Windows→盘符列表。
+  Future<void> goToVolumeRoot() async {
+    if (!state.isDirectoryTree) return;
+    final vols = state.externalVolumes;
+    if (state.volumesLookWindowsLike ||
+        vols.any((v) => RegExp(r'^[A-Za-z]:').hasMatch(v.path))) {
       emit(
         state.copyWith(
-          surface: LocalBrowseSurface.local,
+          treeAnchor: DirectoryTreeAnchor.volumePicker,
+          treePickerOtgOnly: false,
           externalVolumePath: null,
           path: '',
           rootId: '',
+          rootDisplayName: '磁盘',
           selectionMode: false,
           selected: {},
           hasMore: false,
           clearError: true,
         ),
       );
+      await refresh();
+      return;
     }
+    final primary = state.primaryVolume;
+    if (primary == null) {
+      emit(state.copyWith(error: '未找到内部存储卷'));
+      return;
+    }
+    await selectExternalVolume(primary, fromOtgPicker: false);
+  }
+
+  Future<void> goToOtg() async {
+    if (!state.isDirectoryTree) return;
+    final otg = state.otgVolumes;
+    if (otg.isEmpty) {
+      emit(state.copyWith(error: '未检测到 OTG / 可移动存储'));
+      return;
+    }
+    if (otg.length == 1) {
+      await selectExternalVolume(otg.first, fromOtgPicker: false);
+      return;
+    }
+    emit(
+      state.copyWith(
+        treeAnchor: DirectoryTreeAnchor.volumePicker,
+        treePickerOtgOnly: true,
+        externalVolumePath: null,
+        path: '',
+        rootId: '',
+        rootDisplayName: 'OTG',
+        selectionMode: false,
+        selected: {},
+        hasMore: false,
+        clearError: true,
+      ),
+    );
     await refresh();
   }
 
-  Future<void> selectExternalVolume(StorageVolumeInfo volume) async {
+  Future<void> selectExternalVolume(
+    StorageVolumeInfo volume, {
+    bool? fromOtgPicker,
+  }) async {
     final volPath =
         ExternalVolumeBrowser.normalizeVolumePath(volume.path);
     final rootId = volume.rootId.isNotEmpty
@@ -579,12 +695,14 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     );
     emit(
       state.copyWith(
-        surface: LocalBrowseSurface.external,
+        accessMode: BrowseAccessMode.directoryTree,
+        treeAnchor: DirectoryTreeAnchor.volume,
+        treePickerOtgOnly: fromOtgPicker ?? state.treePickerOtgOnly,
         externalVolumePath: volPath,
         path: '',
         rootId: rootId,
         rootDisplayName:
-            volume.description.isEmpty ? '外置存储' : volume.description,
+            volume.description.isEmpty ? '存储' : volume.description,
         selectionMode: false,
         selected: {},
         hasMore: false,
@@ -594,35 +712,96 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     await refresh();
   }
 
-  Future<void> _refreshExternal() async {
-    final vols = state.externalVolumes;
-    if (vols.isEmpty) {
-      AppLogger.log(
-        '_refreshExternal empty volumes',
-        scope: 'extvol_diag',
-      );
+  Future<void> _refreshDirectoryTree() async {
+    switch (state.treeAnchor) {
+      case DirectoryTreeAnchor.volumePicker:
+        await _refreshVolumePicker();
+      case DirectoryTreeAnchor.volume:
+        await _refreshVolumeListing();
+      case DirectoryTreeAnchor.shareRoot:
+        await _refreshShareRootListing();
+    }
+  }
+
+  Future<void> _refreshVolumePicker() async {
+    final source = state.treePickerOtgOnly
+        ? state.otgVolumes
+        : state.externalVolumes;
+    if (source.isEmpty) {
       emit(
         state.copyWith(
           loading: false,
           entries: const [],
-          surface: LocalBrowseSurface.local,
-          externalVolumePath: null,
-          error: '外置存储已移除',
+          hasMore: false,
+          total: 0,
+          error: state.treePickerOtgOnly
+              ? '未检测到 OTG / 可移动存储'
+              : '未检测到可浏览存储卷',
         ),
       );
       return;
     }
+    final volumeEntries = [
+      for (final v in source)
+        FileEntry(
+          name: v.description.isEmpty ? v.path : v.description,
+          relativePath: '',
+          rootId: _externalBrowser.effectiveRootId(v),
+          rootDisplayName: state.treePickerOtgOnly ? 'OTG' : '存储',
+          isDirectory: true,
+          sizeBytes: 0,
+          modifiedAtMs: 0,
+          absolutePath: v.path,
+        ),
+    ];
+    AppLogger.log(
+      '_refreshVolumePicker',
+      scope: 'extvol_diag',
+      details: {
+        'otgOnly': state.treePickerOtgOnly,
+        'count': volumeEntries.length,
+        'entries': [
+          for (final e in volumeEntries)
+            {
+              'name': e.name,
+              'rootId': e.rootId,
+              'absolutePath': e.absolutePath,
+            },
+        ],
+      },
+    );
+    emit(
+      state.copyWith(
+        loading: false,
+        loadingMore: false,
+        entries: volumeEntries,
+        rootId: '',
+        rootDisplayName: state.treePickerOtgOnly ? 'OTG' : '存储',
+        externalVolumePath: null,
+        hasMore: false,
+        total: volumeEntries.length,
+        clearError: true,
+      ),
+    );
+  }
 
+  Future<void> _refreshVolumeListing() async {
+    final vols = state.externalVolumes;
     var volPath = state.externalVolumePath;
     if (volPath == null || volPath.isEmpty) {
-      volPath = vols.first.path;
+      AppLogger.log(
+        '_refreshVolumeListing missing volPath → shareRoot',
+        scope: 'extvol_diag',
+      );
+      await _applyShareRootAnchor(error: '存储卷不可用，已回到共享根');
+      await _refreshShareRootListing();
+      return;
     }
     AppLogger.log(
-      '_refreshExternal enter',
+      '_refreshVolumeListing enter',
       scope: 'extvol_diag',
       details: {
         'volPath': volPath,
-        'stateExternalVolumePath': state.externalVolumePath ?? '',
         'statePath': state.path,
         'stateRootId': state.rootId,
         'volsCount': vols.length,
@@ -631,77 +810,28 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     );
     if (isSelf && !await _externalBrowser.isVolumeMounted(volPath)) {
       AppLogger.log(
-        '_refreshExternal not mounted',
+        '_refreshVolumeListing not mounted → shareRoot',
         scope: 'extvol_diag',
         details: {'volPath': volPath},
       );
-      emit(
-        state.copyWith(
-          loading: false,
-          entries: const [],
-          surface: LocalBrowseSurface.local,
-          externalVolumePath: null,
-          error: '外置存储已移除',
-        ),
-      );
+      await _applyShareRootAnchor(error: '存储卷已移除，已回到共享根');
+      await _refreshShareRootListing();
       return;
     }
 
     final label = vols
         .firstWhere(
-          (v) => _externalBrowser.isSameVolumePath(v.path, volPath!),
-          orElse: () => vols.first,
+          (v) => _externalBrowser.isSameVolumePath(v.path, volPath),
+          orElse: () => StorageVolumeInfo(
+            path: volPath,
+            description: state.rootDisplayName,
+            isPrimary: false,
+            isRemovable: true,
+            writable: true,
+            rootId: state.rootId,
+          ),
         )
         .description;
-
-    // 多卷且尚未进入具体路径：根层列出各卷，便于选择。
-    if (vols.length > 1 &&
-        state.path.isEmpty &&
-        (state.externalVolumePath == null ||
-            state.externalVolumePath!.isEmpty)) {
-      final volumeEntries = [
-        for (final v in vols)
-          FileEntry(
-            name: v.description.isEmpty ? v.path : v.description,
-            relativePath: '',
-            rootId: _externalBrowser.effectiveRootId(v),
-            rootDisplayName: '外置存储',
-            isDirectory: true,
-            sizeBytes: 0,
-            modifiedAtMs: 0,
-            absolutePath: v.path,
-          ),
-      ];
-      AppLogger.log(
-        '_refreshExternal show volume picker',
-        scope: 'extvol_diag',
-        details: {
-          'entries': [
-            for (final e in volumeEntries)
-              {
-                'name': e.name,
-                'rootId': e.rootId,
-                'absolutePath': e.absolutePath,
-                'rel': e.relativePath,
-              },
-          ],
-        },
-      );
-      emit(
-        state.copyWith(
-          loading: false,
-          loadingMore: false,
-          entries: volumeEntries,
-          rootId: '',
-          rootDisplayName: '外置存储',
-          externalVolumePath: null,
-          hasMore: false,
-          total: volumeEntries.length,
-          clearError: true,
-        ),
-      );
-      return;
-    }
 
     final List<FileEntry> entries;
     StorageVolumeInfo? matched;
@@ -718,7 +848,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
             : _externalBrowser.rootIdFor(volPath));
     if (isSelf) {
       AppLogger.log(
-        '_refreshExternal local listDirectory',
+        '_refreshVolumeListing local listDirectory',
         scope: 'extvol_diag',
         details: {
           'volPath': volPath,
@@ -728,13 +858,13 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       );
       entries = await _externalBrowser.listDirectory(
         volumePath: volPath,
-        volumeLabel: label.isEmpty ? '外置存储' : label,
+        volumeLabel: label.isEmpty ? '存储' : label,
         relativePath: state.path,
       );
     } else {
       final remote = _provider as RemotePeerFileProvider;
       AppLogger.log(
-        '_refreshExternal remote GET /files',
+        '_refreshVolumeListing remote GET /files',
         scope: 'extvol_diag',
         details: {
           'rootId': requestRootId,
@@ -750,7 +880,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       );
       entries = page.items;
       AppLogger.log(
-        '_refreshExternal remote /files ok',
+        '_refreshVolumeListing remote /files ok',
         scope: 'extvol_diag',
         details: {
           'rootId': page.rootId,
@@ -773,8 +903,47 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         loadingMore: false,
         entries: entries,
         rootId: requestRootId,
-        rootDisplayName: label.isEmpty ? '外置存储' : label,
+        rootDisplayName: label.isEmpty ? '存储' : label,
         externalVolumePath: volPath,
+        hasMore: false,
+        total: entries.length,
+        clearError: true,
+      ),
+    );
+  }
+
+  Future<void> _refreshShareRootListing() async {
+    final id = await _shareRootIdentity();
+    final List<FileEntry> entries;
+    String? shareAbs = state.shareAbsolutePath;
+    if (isSelf) {
+      final local = _provider as LocalFileProvider;
+      final current = await local.ensureCurrent();
+      shareAbs = current.uriOrPath.replaceAll('\\', '/');
+      entries = await local.list(rootId: id.rootId, path: state.path);
+    } else {
+      final remote = _provider as RemotePeerFileProvider;
+      final page = await remote.listPage(
+        rootId: 'fs',
+        path: state.path,
+        limit: 0,
+      );
+      entries = page.items;
+      if (page.rootAbsolutePath != null &&
+          page.rootAbsolutePath!.trim().isNotEmpty) {
+        shareAbs = page.rootAbsolutePath!.trim().replaceAll('\\', '/');
+      }
+    }
+    emit(
+      state.copyWith(
+        loading: false,
+        loadingMore: false,
+        entries: entries,
+        rootId: id.rootId,
+        rootDisplayName: id.displayName,
+        treeAnchor: DirectoryTreeAnchor.shareRoot,
+        externalVolumePath: null,
+        shareAbsolutePath: shareAbs,
         hasMore: false,
         total: entries.length,
         clearError: true,
@@ -1011,37 +1180,11 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
 
   Future<void> openEntry(FileEntry entry) async {
     if (!entry.isDirectory) return;
-    if (state.isExternalSurface) {
-      final volPath = _externalBrowser.volumePathFromRootId(entry.rootId);
-      final matchRows = [
-        for (final v in state.externalVolumes)
-          {
-            'v.path': v.path,
-            'eq_strict': v.path == volPath,
-            'eq_same': volPath != null &&
-                _externalBrowser.isSameVolumePath(v.path, volPath),
-          },
-      ];
-      AppLogger.log(
-        'openEntry external',
-        scope: 'extvol_diag',
-        details: {
-          'entry.name': entry.name,
-          'entry.rootId': entry.rootId,
-          'entry.relativePath': entry.relativePath,
-          'entry.absolutePath': entry.absolutePath ?? '',
-          'decodedVolPath': volPath ?? '',
-          'state.externalVolumePath': state.externalVolumePath ?? '',
-          'willTryVolumePick': volPath != null &&
-              entry.relativePath.isEmpty &&
-              state.externalVolumePath == null,
-          'volumeMatch': matchRows,
-        },
-      );
-      // 多卷列表点入某一卷（同卷比较兼容 C: / C:/；安卓 /storage 不变）。
-      if (volPath != null &&
-          entry.relativePath.isEmpty &&
-          state.externalVolumePath == null) {
+    if (state.isDirectoryTree &&
+        state.treeAnchor == DirectoryTreeAnchor.volumePicker) {
+      final volPath = _externalBrowser.volumePathFromRootId(entry.rootId) ??
+          entry.absolutePath;
+      if (volPath != null && volPath.isNotEmpty) {
         StorageVolumeInfo? vol;
         for (final v in state.externalVolumes) {
           if (_externalBrowser.isSameVolumePath(v.path, volPath) ||
@@ -1052,12 +1195,11 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
             break;
           }
         }
-        // 路径形态不一致时仍进入：用服务端/条目 rootId 兜底，避免卡在卷列表。
         vol ??= StorageVolumeInfo(
           path: volPath,
           description: entry.name,
           isPrimary: false,
-          isRemovable: false,
+          isRemovable: true,
           writable: true,
           rootId: entry.rootId,
         );
@@ -1065,93 +1207,256 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
           'openEntry volume pick → selectExternalVolume',
           scope: 'extvol_diag',
           details: {
-            'matchedFromList': matchRows.any((m) => m['eq_same'] == true),
             'selectedPath': vol.path,
             'rootId': vol.rootId.isNotEmpty ? vol.rootId : entry.rootId,
+            'otgOnly': state.treePickerOtgOnly,
           },
         );
-        await selectExternalVolume(vol);
+        await selectExternalVolume(
+          vol,
+          fromOtgPicker: state.treePickerOtgOnly,
+        );
         return;
       }
     }
+    if (state.isDirectoryTree &&
+        state.treeAnchor == DirectoryTreeAnchor.volume) {
+      final volPath = _externalBrowser.volumePathFromRootId(entry.rootId);
+      AppLogger.log(
+        'openEntry volume dir',
+        scope: 'extvol_diag',
+        details: {
+          'entry.name': entry.name,
+          'entry.rootId': entry.rootId,
+          'entry.relativePath': entry.relativePath,
+          'decodedVolPath': volPath ?? '',
+          'state.externalVolumePath': state.externalVolumePath ?? '',
+        },
+      );
+    }
+    // Windows 盘敏感目录：本机 Windows 或对端 Windows 卷均可拦。
+    if (state.isDirectoryTree &&
+        state.volumesLookWindowsLike &&
+        isWindowsSensitiveDirectory(
+          name: entry.name,
+          absolutePath: entry.absolutePath,
+        )) {
+      final msg = '系统保护目录，无法进入：${entry.name}';
+      emit(
+        state.copyWith(
+          blockedDirectoryMessage: msg,
+          error: msg,
+        ),
+      );
+      return;
+    }
     AppLogger.log(
-      'openEntry fallback → refresh with entry path',
+      'openEntry → refresh with entry path',
       scope: 'extvol_diag',
       details: {
         'rootId': entry.rootId,
         'path': entry.relativePath,
-        'isExternal': state.isExternalSurface,
+        'accessMode': state.accessMode.name,
+        'treeAnchor': state.treeAnchor.name,
       },
     );
     emit(
       state.copyWith(
         rootId: entry.rootId,
-        rootDisplayName: entry.rootDisplayName,
+        rootDisplayName: entry.rootDisplayName.isNotEmpty
+            ? entry.rootDisplayName
+            : state.rootDisplayName,
         path: entry.relativePath,
         selectionMode: false,
         selected: {},
         hasMore: false,
+        blockedDirectoryMessage: null,
       ),
     );
     await refresh();
   }
 
-  Future<void> goUp() async {
-    if (state.path.isEmpty) {
-      // 外置多卷：在卷根再返回 → 卷列表。
-      if (state.isExternalSurface &&
-          state.externalVolumePath != null &&
-          state.externalVolumes.length > 1) {
-        emit(
-          state.copyWith(
-            externalVolumePath: null,
-            path: '',
-            rootId: '',
-            rootDisplayName: '外置存储',
-            selectionMode: false,
-            selected: {},
-            hasMore: false,
-          ),
-        );
-        await refresh();
-      }
-      return;
+  void clearBlockedDirectoryMessage() {
+    if (state.blockedDirectoryMessage == null) return;
+    emit(state.copyWith(blockedDirectoryMessage: null));
+  }
+
+  /// 上一级：只退 path；共享根顶→所在盘父目录；盘根→磁盘列表；仅磁盘列表为闸。
+  Future<bool> goUp() async {
+    if (state.path.isNotEmpty) {
+      final parts = state.breadcrumbSegments;
+      final parent = parts.length <= 1
+          ? ''
+          : parts.sublist(0, parts.length - 1).join('/');
+      emit(
+        state.copyWith(
+          path: parent,
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+        ),
+      );
+      await refresh();
+      return true;
     }
-    final parts = state.breadcrumbSegments;
-    final parent = parts.length <= 1
-        ? ''
-        : parts.sublist(0, parts.length - 1).join('/');
-    emit(state.copyWith(path: parent, selectionMode: false, selected: {}, hasMore: false));
+
+    if (!state.isDirectoryTree) return false;
+
+    // 最终闸口：Windows「我的电脑」多盘列表 / 多卷选择层。
+    if (state.treeAnchor == DirectoryTreeAnchor.volumePicker) {
+      return false;
+    }
+
+    // 某盘根 → 磁盘列表。
+    if (state.treeAnchor == DirectoryTreeAnchor.volume) {
+      emit(
+        state.copyWith(
+          treeAnchor: DirectoryTreeAnchor.volumePicker,
+          treePickerOtgOnly: false,
+          externalVolumePath: null,
+          path: '',
+          rootId: '',
+          rootDisplayName: state.volumesLookWindowsLike ? '磁盘' : '存储',
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+          clearError: true,
+        ),
+      );
+      await refresh();
+      return true;
+    }
+
+    // 共享根顶（某个磁盘下的文件夹）→ 进入该盘并停在共享根的父目录。
+    if (state.treeAnchor == DirectoryTreeAnchor.shareRoot) {
+      return _goUpFromShareRootTop();
+    }
+    return false;
+  }
+
+  Future<bool> _goUpFromShareRootTop() async {
+    var abs = state.shareAbsolutePath?.trim();
+    if (abs == null || abs.isEmpty) {
+      if (isSelf) {
+        try {
+          final local = _provider as LocalFileProvider;
+          abs = (await local.ensureCurrent()).uriOrPath.replaceAll('\\', '/');
+        } catch (_) {}
+      }
+    }
+    if (abs == null || abs.isEmpty) return false;
+
+    if (state.externalVolumes.isEmpty) {
+      try {
+        await _probeExternalVolumes();
+      } catch (_) {}
+    }
+
+    final sharePortable = ExternalVolumeBrowser.normalizeVolumePath(abs);
+    StorageVolumeInfo? best;
+    var bestLen = -1;
+    for (final v in state.externalVolumes) {
+      final vp = ExternalVolumeBrowser.normalizeVolumePath(v.path);
+      if (vp.isEmpty) continue;
+      final shareLower = sharePortable.toLowerCase();
+      final volLower = vp.toLowerCase();
+      final under = shareLower == volLower ||
+          shareLower.startsWith(volLower.endsWith('/') ? volLower : '$volLower/');
+      if (!under) continue;
+      if (vp.length > bestLen) {
+        best = v;
+        bestLen = vp.length;
+      }
+    }
+    if (best == null) {
+      // 对端 Windows 但卷列表暂不可用：至少升到磁盘列表。
+      if (state.volumesLookWindowsLike ||
+          RegExp(r'^[A-Za-z]:').hasMatch(sharePortable)) {
+        await goToVolumeRoot();
+        return true;
+      }
+      return false;
+    }
+
+    final volPath = ExternalVolumeBrowser.normalizeVolumePath(best.path);
+    var rel = sharePortable;
+    final volLower = volPath.toLowerCase();
+    final shareLower = sharePortable.toLowerCase();
+    if (shareLower == volLower) {
+      // 共享根就是盘根 → 直接磁盘列表。
+      await goToVolumeRoot();
+      return true;
+    }
+    if (shareLower.startsWith(volLower.endsWith('/') ? volLower : '$volLower/')) {
+      rel = sharePortable.substring(volPath.endsWith('/') ? volPath.length : volPath.length + 1);
+    }
+    rel = rel.replaceAll('\\', '/');
+    while (rel.startsWith('/')) {
+      rel = rel.substring(1);
+    }
+    final segs = rel.split('/').where((s) => s.isNotEmpty).toList();
+    final parentRel =
+        segs.length <= 1 ? '' : segs.sublist(0, segs.length - 1).join('/');
+
+    final rootId = best.rootId.isNotEmpty
+        ? best.rootId
+        : _externalBrowser.rootIdFor(volPath);
+    emit(
+      state.copyWith(
+        accessMode: BrowseAccessMode.directoryTree,
+        treeAnchor: DirectoryTreeAnchor.volume,
+        treePickerOtgOnly: false,
+        externalVolumePath: volPath,
+        path: parentRel,
+        rootId: rootId,
+        rootDisplayName:
+            best.description.isEmpty ? '存储' : best.description,
+        selectionMode: false,
+        selected: {},
+        hasMore: false,
+        clearError: true,
+      ),
+    );
     await refresh();
+    return true;
   }
 
   Future<void> goBreadcrumb(int index) async {
-    if (index < 0) {
-      if (state.isExternalSurface && state.externalVolumes.length > 1) {
-        emit(
-          state.copyWith(
-            externalVolumePath: null,
-            path: '',
-            rootId: '',
-            rootDisplayName: '外置存储',
-            selectionMode: false,
-            selected: {},
-            hasMore: false,
-          ),
-        );
-      } else {
-        emit(
-          state.copyWith(
-            path: '',
-            selectionMode: false,
-            selected: {},
-            hasMore: false,
-          ),
-        );
-      }
+    if (state.isDirectoryTree &&
+        index < 0 &&
+        state.treeAnchor == DirectoryTreeAnchor.volume &&
+        (state.treePickerOtgOnly || state.volumesLookWindowsLike)) {
+      emit(
+        state.copyWith(
+          treeAnchor: DirectoryTreeAnchor.volumePicker,
+          externalVolumePath: null,
+          path: '',
+          rootId: '',
+          rootDisplayName: state.treePickerOtgOnly ? 'OTG' : '磁盘',
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+        ),
+      );
+    } else if (index < 0) {
+      emit(
+        state.copyWith(
+          path: '',
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+        ),
+      );
     } else {
       final parts = state.breadcrumbSegments.take(index + 1).join('/');
-      emit(state.copyWith(path: parts, selectionMode: false, selected: {}, hasMore: false));
+      emit(
+        state.copyWith(
+          path: parts,
+          selectionMode: false,
+          selected: {},
+          hasMore: false,
+        ),
+      );
     }
     await refresh();
   }
@@ -1198,7 +1503,8 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       return serviceLocator.mediaLibraryService().deleteByRelativePath(rel);
     }
     if (isSelf &&
-        state.isExternalSurface &&
+        state.isDirectoryTree &&
+        state.treeAnchor == DirectoryTreeAnchor.volume &&
         rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
       final vol = _externalBrowser.volumePathFromRootId(rootId) ??
           state.externalVolumePath;
@@ -1269,22 +1575,44 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     var n = 0;
     try {
       final nas = serviceLocator.nasTransferService();
-      final onExternal = state.isExternalSurface &&
+      final onVolume = state.isDirectoryTree &&
+          state.treeAnchor == DirectoryTreeAnchor.volume &&
           state.externalVolumePath != null &&
           state.externalVolumePath!.isNotEmpty;
+      final onShareTree = state.isDirectoryTree &&
+          state.treeAnchor == DirectoryTreeAnchor.shareRoot;
       for (final f in files) {
-        await nas.enqueueUpload(
-          peerFingerprint: peerId!,
-          localPath: f.path,
-          fileName: f.name,
-          sizeBytes: f.size,
-          rootId: onExternal
-              ? (state.rootId.isNotEmpty
-                  ? state.rootId
-                  : _externalBrowser.rootIdFor(state.externalVolumePath!))
-              : null,
-          directory: onExternal ? state.path : '',
-        );
+        if (onVolume) {
+          await nas.enqueueUpload(
+            peerFingerprint: peerId!,
+            localPath: f.path,
+            fileName: f.name,
+            sizeBytes: f.size,
+            rootId: state.rootId.isNotEmpty
+                ? state.rootId
+                : _externalBrowser.rootIdFor(state.externalVolumePath!),
+            directory: state.path,
+          );
+        } else if (onShareTree) {
+          await nas.enqueueUpload(
+            peerFingerprint: peerId!,
+            localPath: f.path,
+            fileName: f.name,
+            sizeBytes: f.size,
+            rootId: state.rootId.isNotEmpty ? state.rootId : 'fs',
+            directory: state.path,
+          );
+        } else {
+          // 媒体墙：一律落共享根。
+          await nas.enqueueUpload(
+            peerFingerprint: peerId!,
+            localPath: f.path,
+            fileName: f.name,
+            sizeBytes: f.size,
+            rootId: null,
+            directory: '',
+          );
+        }
         n++;
       }
       emit(state.copyWith(busy: false));
