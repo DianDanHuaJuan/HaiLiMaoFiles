@@ -145,11 +145,13 @@ class BatchDeleteHandler {
   BatchDeleteHandler({
     required this.shareReader,
     required this.mediaLibrary,
+    required this.resolver,
     this.shareScope,
   });
 
   final ShareReader shareReader;
   final MediaLibraryService mediaLibrary;
+  final SharePathResolver resolver;
   final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
@@ -211,9 +213,7 @@ class BatchDeleteHandler {
                 );
               }
             } else {
-              if (rootId == 'fs') {
-                // shareReader 需要真实 root id；fs 别名在此不解析，交给调用方。
-              }
+              rootId = await resolver.resolveRootId(rootId);
               ok = await shareReader.deleteEntry(
                 rootId: rootId,
                 relativePath: rel,
@@ -233,6 +233,138 @@ class BatchDeleteHandler {
           headers: {'content-type': 'application/json; charset=utf-8'},
         );
       };
+}
+
+/// POST /api/v1/files/mkdir —— 目录树新建文件夹。
+class MkdirHandler {
+  static const path = NasApiPaths.filesMkdir;
+
+  MkdirHandler({
+    required this.shareReader,
+    required this.resolver,
+    this.shareScope,
+  });
+
+  final ShareReader shareReader;
+  final SharePathResolver resolver;
+  final NasShareScope? shareScope;
+
+  Handler get handler => (Request request) async {
+        final peer = request.context[peerKey] as Peer?;
+        if (peer == null) return Response.unauthorized('peer required');
+        Map<String, dynamic> body;
+        try {
+          body =
+              jsonDecode(await request.readAsString()) as Map<String, dynamic>;
+        } catch (_) {
+          return Response.badRequest(body: 'invalid json');
+        }
+        var rootId = (body['rootId'] as String? ?? '').trim();
+        final path = ((body['path'] as String?) ?? '')
+            .replaceAll('\\', '/')
+            .trim();
+        final name = ((body['name'] as String?) ?? '').trim();
+        if (rootId.isEmpty || name.isEmpty) {
+          return Response.badRequest(body: 'rootId and name required');
+        }
+        if (SharePathResolver.isUnsafeName(name) ||
+            name.contains('/') ||
+            name == '.' ||
+            name == '..') {
+          return Response.badRequest(body: 'invalid name');
+        }
+        if (path.isNotEmpty && SharePathResolver.isUnsafeName(path)) {
+          return Response.forbidden('invalid path');
+        }
+
+        try {
+          if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
+            final browser = ExternalVolumeBrowser();
+            final vol = browser.volumePathFromRootId(rootId);
+            if (vol == null || vol.isEmpty) {
+              return Response.badRequest(body: 'invalid external root');
+            }
+            if (shareScope?.isCustom == true) {
+              final parentPath = path.isEmpty
+                  ? vol
+                  : p.join(vol, path.replaceAll('/', p.separator));
+              if (!shareScope!.allows(parentPath)) {
+                return Response.forbidden('denied');
+              }
+            }
+            final result = await browser.createDirectory(
+              volumePath: vol,
+              parentRelativePath: path,
+              name: name,
+            );
+            return _mkdirResult(result, rootId: rootId);
+          }
+
+          if (shareScope?.isCustom == true) {
+            final result = await shareScope!.createDirectory(
+              parentRelativePath: path,
+              name: name,
+            );
+            return _mkdirResult(result, rootId: rootId);
+          }
+
+          rootId = await resolver.resolveRootId(rootId);
+          final result = await shareReader.createDirectory(
+            rootId: rootId,
+            parentRelativePath: path,
+            name: name,
+          );
+          return _mkdirResult(result, rootId: rootId);
+        } catch (e) {
+          return Response.internalServerError(
+            body: '$e',
+            headers: {'content-type': 'text/plain; charset=utf-8'},
+          );
+        }
+      };
+
+  Response _mkdirResult(
+    ({bool ok, String? relativePath, String? error}) result, {
+    required String rootId,
+  }) {
+    if (result.ok) {
+      return Response.ok(
+        jsonEncode({
+          'ok': true,
+          'rootId': rootId,
+          'relativePath': result.relativePath,
+        }),
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }
+    switch (result.error) {
+      case 'exists':
+        return Response(
+          409,
+          body: jsonEncode({
+            'ok': false,
+            'error': 'exists',
+            'relativePath': result.relativePath,
+          }),
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      case 'parent missing':
+        return Response.notFound('parent missing');
+      case 'denied':
+      case 'out of scope':
+        return Response.forbidden(result.error);
+      case 'invalid name':
+      case 'invalid path':
+      case 'parent required':
+        return Response.badRequest(body: result.error);
+      default:
+        return Response(
+          400,
+          body: result.error ?? 'mkdir failed',
+          headers: {'content-type': 'text/plain; charset=utf-8'},
+        );
+    }
+  }
 }
 
 /// PUT /api/v1/files/upload?name= —— 流式写入共享根四分类（按文件名归类）。

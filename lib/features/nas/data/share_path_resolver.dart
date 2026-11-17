@@ -30,6 +30,17 @@ class SharePathResolver {
 
   Future<StorageRoot> currentRoot() => _roots.ensureCurrent();
 
+  /// 将 `fs` 别名解析为当前共享根真实 id；其它 id 原样返回。
+  ///
+  /// list / mkdir / batch-delete / upload 写路径共用，避免「list 认 fs、delete 不认」。
+  Future<String> resolveRootId(String rootId) async {
+    final id = rootId.trim();
+    if (id == 'fs' || id.isEmpty) {
+      return (await currentRoot()).id;
+    }
+    return id;
+  }
+
   Future<File?> resolveFile({
     required String rootId,
     required String relativePath,

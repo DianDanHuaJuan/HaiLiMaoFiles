@@ -186,9 +186,10 @@ class ExternalVolumeBrowser {
     required String volumePath,
     required String relativePath,
   }) async {
-    final abs = relativePath.isEmpty
-        ? volumePath
-        : p.join(volumePath, relativePath.replaceAll('/', p.separator));
+    final rel = relativePath.replaceAll('\\', '/').trim();
+    // 禁止删卷根本身。
+    if (rel.isEmpty || rel == '.' || rel.contains('..')) return false;
+    final abs = p.join(volumePath, rel.replaceAll('/', p.separator));
     final file = File(abs);
     final dir = Directory(abs);
     try {
@@ -202,6 +203,59 @@ class ExternalVolumeBrowser {
       }
     } catch (_) {}
     return false;
+  }
+
+  /// 在卷内创建子目录。父目录须存在；同名已存在返回 `exists`。
+  Future<({bool ok, String? relativePath, String? error})> createDirectory({
+    required String volumePath,
+    required String parentRelativePath,
+    required String name,
+  }) async {
+    final root = _normalizePosixVolumePath(volumePath);
+    if (root.isEmpty || !await isVolumeMounted(root)) {
+      return (ok: false, relativePath: null, error: 'volume unavailable');
+    }
+    final parent = parentRelativePath.replaceAll('\\', '/').trim();
+    if (parent.contains('..') ||
+        parent.startsWith('/') ||
+        parent.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid path');
+    }
+    final folderName = p.basename(name.replaceAll('\\', '/')).trim();
+    if (folderName.isEmpty ||
+        folderName == '.' ||
+        folderName == '..' ||
+        folderName.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid name');
+    }
+    final parentAbs = parent.isEmpty
+        ? root
+        : _normalizePosixVolumePath(
+            p.join(root, parent.replaceAll('/', p.separator)),
+          );
+    if (parentAbs != root && !parentAbs.startsWith('$root/')) {
+      return (ok: false, relativePath: null, error: 'out of scope');
+    }
+    final parentDir = Directory(parentAbs.replaceAll('/', p.separator));
+    if (!await parentDir.exists()) {
+      return (ok: false, relativePath: null, error: 'parent missing');
+    }
+    final joined = p.normalize(p.join(parentDir.path, folderName));
+    final joinedPosix = _normalizePosixVolumePath(joined);
+    if (joinedPosix != root && !joinedPosix.startsWith('$root/')) {
+      return (ok: false, relativePath: null, error: 'out of scope');
+    }
+    final rel = parent.isEmpty ? folderName : '$parent/$folderName';
+    final existing = await FileSystemEntity.type(joined, followLinks: false);
+    if (existing != FileSystemEntityType.notFound) {
+      return (ok: false, relativePath: rel, error: 'exists');
+    }
+    try {
+      await Directory(joined).create(recursive: false);
+      return (ok: true, relativePath: rel, error: null);
+    } catch (_) {
+      return (ok: false, relativePath: null, error: 'create failed');
+    }
   }
 
   /// 把文件写入卷内某个目录。重名时在主文件名后加序号。不扫进系统相册。

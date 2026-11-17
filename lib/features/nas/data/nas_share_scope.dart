@@ -194,6 +194,53 @@ class NasShareScope {
     return false;
   }
 
+  /// 在自定义共享槽位下创建子目录。
+  Future<({bool ok, String? relativePath, String? error})> createDirectory({
+    required String parentRelativePath,
+    required String name,
+  }) async {
+    if (!isCustom) {
+      return (ok: false, relativePath: null, error: 'not custom scope');
+    }
+    final folderName = name.trim();
+    if (folderName.isEmpty ||
+        folderName == '.' ||
+        folderName == '..' ||
+        folderName.contains('/') ||
+        folderName.contains('\\') ||
+        folderName.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid name');
+    }
+    final parent = parentRelativePath.replaceAll('\\', '/').trim();
+    // 空 path 时应用方应传具体槽位相对路径（如 s0）；此处拒绝空槽。
+    if (parent.isEmpty) {
+      return (ok: false, relativePath: null, error: 'parent required');
+    }
+    final parsed = _parseSlot(parent);
+    if (parsed == null) {
+      return (ok: false, relativePath: null, error: 'invalid path');
+    }
+    final absParent = absoluteFor(parent);
+    if (absParent == null || !allows(absParent)) {
+      return (ok: false, relativePath: null, error: 'denied');
+    }
+    final parentDir = Directory(absParent);
+    if (!await parentDir.exists()) {
+      return (ok: false, relativePath: null, error: 'parent missing');
+    }
+    final joined = p.normalize(p.join(absParent, folderName));
+    if (!allows(joined)) {
+      return (ok: false, relativePath: null, error: 'denied');
+    }
+    final rel = '$parent/$folderName'.replaceAll('\\', '/');
+    final existing = await FileSystemEntity.type(joined, followLinks: false);
+    if (existing != FileSystemEntityType.notFound) {
+      return (ok: false, relativePath: rel, error: 'exists');
+    }
+    await Directory(joined).create(recursive: false);
+    return (ok: true, relativePath: rel, error: null);
+  }
+
   Future<void> _save(List<String> paths) async {
     await _store.setString(modeKey, _custom);
     await _store.setString(foldersKey, jsonEncode(paths));

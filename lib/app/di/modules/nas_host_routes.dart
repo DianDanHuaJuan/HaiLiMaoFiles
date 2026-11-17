@@ -108,6 +108,15 @@ void mountNasHostRoutes({
     BatchDeleteHandler(
       shareReader: shareReader,
       mediaLibrary: mediaLibrary,
+      resolver: sharePathResolver,
+      shareScope: shareScope,
+    ).handler,
+  );
+  router.post(
+    MkdirHandler.path,
+    MkdirHandler(
+      shareReader: shareReader,
+      resolver: sharePathResolver,
       shareScope: shareScope,
     ).handler,
   );
