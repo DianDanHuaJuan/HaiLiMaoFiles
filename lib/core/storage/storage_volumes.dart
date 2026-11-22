@@ -43,49 +43,97 @@ class StorageVolumeInfo {
 }
 
 /// Android [StorageManager] 卷列表；非 Android 返回空。
+///
+/// **进程级**短 TTL 缓存 + 单飞，避免目录浏览每次 `/files` / `/storage/volumes`
+/// 都打 MethodChannel；通道失败时优先返回上一份成功缓存。
 class StorageVolumes {
-  StorageVolumes({MethodChannel? channel})
-      : _channel =
+  StorageVolumes({
+    MethodChannel? channel,
+    this.cacheTtl = defaultCacheTtl,
+  }) : _channel =
             channel ?? const MethodChannel('com.diubangwenjian/storage_volumes');
 
-  final MethodChannel _channel;
+  static const defaultCacheTtl = Duration(seconds: 8);
 
-  Future<List<StorageVolumeInfo>> list() async {
+  final MethodChannel _channel;
+  final Duration cacheTtl;
+
+  static List<StorageVolumeInfo>? _sharedCached;
+  static DateTime? _sharedCachedAt;
+  static Future<List<StorageVolumeInfo>>? _sharedInflight;
+
+  Future<List<StorageVolumeInfo>> list({bool force = false}) async {
     if (kIsWeb || !Platform.isAndroid) return const [];
-    try {
-      final raw = await _channel.invokeMethod<List<dynamic>>('listVolumes');
-      if (raw == null) return const [];
-      final list = raw
-          .whereType<Map>()
-          .map((e) => StorageVolumeInfo.fromMap(e))
-          .where((v) => v.path.isNotEmpty)
-          .toList(growable: false);
-      AppLogger.log(
-        'StorageVolumes.list',
-        scope: 'extvol',
-        details: {
-          'count': list.length,
-          'items': [
-            for (final v in list)
-              {
-                'path': v.path,
-                'primary': v.isPrimary,
-                'removable': v.isRemovable,
-                'writable': v.writable,
-                'state': v.state,
-              },
-          ],
-        },
-      );
-      return list;
-    } catch (e, st) {
-      AppLogger.log(
-        'StorageVolumes.list failed',
-        scope: 'extvol',
-        error: e,
-        stackTrace: st,
-      );
-      return const [];
+
+    if (!force &&
+        _sharedCached != null &&
+        _sharedCachedAt != null &&
+        DateTime.now().difference(_sharedCachedAt!) < cacheTtl) {
+      return _sharedCached!;
     }
+
+    final existing = _sharedInflight;
+    if (existing != null) return existing;
+
+    final future = () async {
+      try {
+        final list = await _fetchFromChannel();
+        _sharedCached = List<StorageVolumeInfo>.unmodifiable(list);
+        _sharedCachedAt = DateTime.now();
+        return _sharedCached!;
+      } catch (e, st) {
+        AppLogger.log(
+          'StorageVolumes.list failed',
+          scope: 'extvol',
+          error: e,
+          stackTrace: st,
+        );
+        // 通道抖动：沿用缓存，避免把「枚举失败」当成「没有卷」。
+        if (_sharedCached != null) return _sharedCached!;
+        return const <StorageVolumeInfo>[];
+      } finally {
+        _sharedInflight = null;
+      }
+    }();
+    _sharedInflight = future;
+    return future;
   }
+
+  Future<List<StorageVolumeInfo>> _fetchFromChannel() async {
+    final raw = await _channel.invokeMethod<List<dynamic>>('listVolumes');
+    if (raw == null) {
+      throw StateError('listVolumes returned null');
+    }
+    final list = raw
+        .whereType<Map>()
+        .map((e) => StorageVolumeInfo.fromMap(e))
+        .where((v) => v.path.isNotEmpty)
+        .toList(growable: false);
+    AppLogger.log(
+      'StorageVolumes.list',
+      scope: 'extvol',
+      details: {
+        'count': list.length,
+        'items': [
+          for (final v in list)
+            {
+              'path': v.path,
+              'primary': v.isPrimary,
+              'removable': v.isRemovable,
+              'writable': v.writable,
+              'state': v.state,
+            },
+        ],
+      },
+    );
+    return list;
+  }
+
+  /// 插拔存储或用户主动刷新时调用。
+  static void invalidateShared() {
+    _sharedCached = null;
+    _sharedCachedAt = null;
+  }
+
+  void invalidate() => invalidateShared();
 }

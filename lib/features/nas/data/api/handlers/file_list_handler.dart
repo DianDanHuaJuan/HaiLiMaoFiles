@@ -238,30 +238,34 @@ class FileListHandler {
     final mounted = await externalBrowser.isVolumeMounted(volPath);
     if (!mounted) {
       AppLogger.log(
-        'extvol not mounted',
+        'extvol volume unavailable',
         scope: 'nas_files',
         details: {'volPath': volPath},
       );
-      await StorageAccessDiagnostics.logSnapshot('extvol_not_mounted');
-      return Response.notFound('external volume not mounted');
+      await StorageAccessDiagnostics.logSnapshot('extvol_volume_unavailable');
+      // 真不可达；勿再写 “not mounted”（易与卷表枚举失败混淆）。
+      return Response.notFound('volume unavailable');
     }
     if (relPath.isNotEmpty &&
         (relPath.contains('..') || relPath.startsWith('/'))) {
       return Response.forbidden('invalid path');
     }
-    final vols = await externalBrowser.listExternalVolumes();
-    var label = '外置存储';
-    for (final v in vols) {
-      if (externalBrowser.isSameVolumePath(v.path, volPath) &&
-          v.description.isNotEmpty) {
-        label = v.description;
-        break;
+    // 卷名：缓存命中即可；失败不影响 list（挂载已由 exists 确认）。
+    var label = '存储';
+    try {
+      final vols = await externalBrowser.listBrowsableVolumes();
+      for (final v in vols) {
+        if (externalBrowser.isSameVolumePath(v.path, volPath) &&
+            v.description.isNotEmpty) {
+          label = v.description;
+          break;
+        }
       }
-    }
+    } catch (_) {}
     try {
       var entries = await externalBrowser.listDirectory(
         volumePath: volPath,
-        volumeLabel: label.isEmpty ? '外置存储' : label,
+        volumeLabel: label.isEmpty ? '存储' : label,
         relativePath: relPath,
       );
       if (shareScope?.isCustom == true) {

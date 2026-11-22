@@ -106,7 +106,7 @@ class DeviceFilesState {
   List<StorageVolumeInfo> get otgVolumes =>
       externalVolumes.where((v) => !v.isPrimary).toList(growable: false);
 
-  /// 目录树始终展示「根目录|OTG」拨码。
+  /// 目录树展示「系统存储 / OTG」下拉（无 OTG 时仅展示系统存储）。
   bool get showOtgToggle => isDirectoryTree;
 
   /// OTG 段仅在存在外置/可移动卷且非 Windows 盘符列表时可用。
@@ -367,7 +367,15 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     await refresh();
   }
 
-  Future<void> refresh() async {
+  Future<void>? _refreshInflight;
+
+  Future<void> refresh() {
+    return _refreshInflight ??= _refreshBody().whenComplete(() {
+      _refreshInflight = null;
+    });
+  }
+
+  Future<void> _refreshBody() async {
     emit(
       state.copyWith(
         loading: true,
@@ -405,6 +413,12 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     }
   }
 
+  Future<List<StorageVolumeInfo>> _loadBrowsableVolumesOnce() async {
+    return isSelf
+        ? await _externalBrowser.listBrowsableVolumes()
+        : await _listRemoteBrowsableVolumes();
+  }
+
   Future<void> _probeExternalVolumes() async {
     AppLogger.log(
       'probeExternalVolumes start',
@@ -415,9 +429,12 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         'prevSelected': state.externalVolumePath ?? '',
       },
     );
-    final vols = isSelf
-        ? await _externalBrowser.listBrowsableVolumes()
-        : await _listRemoteBrowsableVolumes();
+    var vols = await _loadBrowsableVolumesOnce();
+    // 空列表常见于对端/本机枚举抖动：短延迟再探一次。
+    if (vols.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      vols = await _loadBrowsableVolumesOnce();
+    }
     AppLogger.log(
       'probeExternalVolumes done',
       scope: 'extvol_diag',
@@ -442,6 +459,24 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         selected != null &&
         selected.isNotEmpty &&
         !vols.any((v) => _externalBrowser.isSameVolumePath(v.path, selected))) {
+      // 本机：卷表抖了但路径仍可达 → 不踢回共享根。
+      if (isSelf && await _externalBrowser.isVolumeMounted(selected)) {
+        AppLogger.log(
+          'probeExternalVolumes selected missing but still reachable',
+          scope: 'extvol_diag',
+          details: {'selected': selected},
+        );
+        return;
+      }
+      // 对端/本机：仍空则视为暂时失败，勿误报「已移除」。
+      if (vols.isEmpty) {
+        AppLogger.log(
+          'probeExternalVolumes empty after retry — keep volume anchor',
+          scope: 'extvol_diag',
+          details: {'selected': selected},
+        );
+        return;
+      }
       AppLogger.log(
         'probeExternalVolumes selected missing → fallback shareRoot',
         scope: 'extvol_diag',
@@ -451,7 +486,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         },
       );
       await _applyShareRootAnchor(
-        error: vols.isEmpty ? '外置存储已移除' : '存储卷已移除，已回到共享根',
+        error: '存储卷已移除，已回到共享根',
       );
     }
   }

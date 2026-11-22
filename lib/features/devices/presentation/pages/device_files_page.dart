@@ -146,10 +146,9 @@ class _DeviceFilesView extends StatelessWidget {
                 if (state.isDirectoryTree &&
                     state.treeAnchor != DirectoryTreeAnchor.volumePicker &&
                     !state.selectionMode)
-                  IconButton(
-                    tooltip: '新建文件夹',
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                    onPressed: () => unawaited(_createFolder(context)),
+                  _DirectoryMoreMenu(
+                    peerId: cubit.isSelf ? null : cubit.peerId,
+                    onCreateFolder: () => unawaited(_createFolder(context)),
                   ),
               ],
             ),
@@ -163,7 +162,7 @@ class _DeviceFilesView extends StatelessWidget {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 媒体墙 | 目录树；对端右侧聊天入口。
+                      // 媒体墙 | 目录树（聊天气泡入口改到目录模式「更多」）。
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
                         child: Row(
@@ -179,8 +178,6 @@ class _DeviceFilesView extends StatelessWidget {
                               ),
                             ),
                             const Spacer(),
-                            if (!cubit.isSelf && cubit.peerId != null)
-                              _PeerChatAction(peerId: cubit.peerId!),
                           ],
                         ),
                       ),
@@ -628,25 +625,15 @@ class _SlidingSurfaceToggle extends StatelessWidget {
   }
 }
 
-/// 目录树工具行：左【根目录|OTG】右【返回上一级】，等高对称。
+/// 目录树工具行：左【系统存储/OTG】右【返回上级】，等宽等高对称。
 class _DirectoryTreeToolRow extends StatelessWidget {
   const _DirectoryTreeToolRow({required this.state});
 
   final DeviceFilesState state;
 
   static const _toolH = 36.0;
+  static const _gap = 10.0;
   static const _accent = Color(0xFF3D8A5A);
-
-  bool get _otgSideActive {
-    if (state.treePickerOtgOnly) return true;
-    final vol = state.externalVolumePath;
-    if (vol == null || vol.isEmpty) return false;
-    return state.otgVolumes.any(
-      (v) =>
-          v.path == vol ||
-          v.path.replaceAll(r'\', '/') == vol.replaceAll(r'\', '/'),
-    );
-  }
 
   Future<void> _onGoUp(BuildContext context, DeviceFilesCubit cubit) async {
     final moved = await cubit.goUp();
@@ -667,30 +654,23 @@ class _DirectoryTreeToolRow extends StatelessWidget {
     return SizedBox(
       height: _toolH,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _RootOtgToggle(
-            height: _toolH,
-            rootSelected: !_otgSideActive,
-            otgEnabled: state.otgAvailable,
-            onRoot: cubit.goToVolumeRoot,
-            onOtg: state.otgAvailable ? cubit.goToOtg : null,
+          Expanded(
+            child: _StorageSourceDropdown(height: _toolH, state: state),
           ),
-          const Spacer(),
-          SizedBox(
-            height: _toolH,
-            child: OutlinedButton.icon(
-              onPressed: () => _onGoUp(context, cubit),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _accent,
-                side: const BorderSide(color: _accent, width: 1.5),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                minimumSize: const Size(0, _toolH),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
+          const SizedBox(width: _gap),
+          Expanded(
+            child: _DirectoryToolChip(
+              height: _toolH,
+              label: '返回上级',
+              trailing: const Icon(
+                // 直角回车形箭头（↵），置于文案右侧。
+                Icons.keyboard_return,
+                size: 18,
+                color: _accent,
               ),
-              icon: const Icon(Icons.arrow_upward, size: 18),
-              label: const Text('返回上一级', style: TextStyle(fontSize: 13)),
+              onTap: () => unawaited(_onGoUp(context, cubit)),
             ),
           ),
         ],
@@ -699,118 +679,245 @@ class _DirectoryTreeToolRow extends StatelessWidget {
   }
 }
 
-/// 「根目录 | OTG」；高度与右侧「返回上一级」一致；无 OTG 时右段置灰。
-class _RootOtgToggle extends StatelessWidget {
-  const _RootOtgToggle({
-    required this.rootSelected,
-    required this.otgEnabled,
-    required this.onRoot,
-    required this.onOtg,
-    this.height = 36,
+/// 目录工具行共用芯片：浅绿底 + 绿描边，文案左、图标右。
+class _DirectoryToolChip extends StatelessWidget {
+  const _DirectoryToolChip({
+    required this.height,
+    required this.label,
+    required this.trailing,
+    this.onTap,
+    this.enabled = true,
   });
 
-  final bool rootSelected;
-  final bool otgEnabled;
-  final VoidCallback onRoot;
-  final VoidCallback? onOtg;
   final double height;
+  final String label;
+  final Widget trailing;
+  final VoidCallback? onTap;
+  final bool enabled;
 
-  static const _pad = 2.0;
-  static const _segW = 56.0;
   static const _accent = Color(0xFF3D8A5A);
+  static const _fill = Color(0xFFEAF3EC);
 
   @override
   Widget build(BuildContext context) {
-    final onRootSide = rootSelected || !otgEnabled;
-    final thumbLeft = onRootSide ? _pad : _pad + _segW;
-    return SizedBox(
-      width: _segW * 2 + _pad * 2,
+    final content = SizedBox(
       height: height,
+      width: double.infinity,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFFEAF3EC),
+          color: _fill,
           borderRadius: BorderRadius.circular(height / 2),
           border: Border.all(color: _accent, width: 1.5),
         ),
-        child: Stack(
-          children: [
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              left: thumbLeft,
-              top: _pad,
-              width: _segW,
-              height: height - _pad * 2,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular((height - _pad * 2) / 2),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? _accent : const Color(0xFFC5C2BA),
+                  ),
                 ),
               ),
-            ),
-            Row(
-              children: [
-                SizedBox(
-                  width: _segW + _pad,
-                  child: _MiniSegHit(
-                    label: '根目录',
-                    selected: onRootSide,
-                    enabled: true,
-                    onTap: onRoot,
-                  ),
-                ),
-                SizedBox(
-                  width: _segW + _pad,
-                  child: _MiniSegHit(
-                    label: 'OTG',
-                    selected: !onRootSide,
-                    enabled: otgEnabled,
-                    onTap: onOtg ?? () {},
-                  ),
-                ),
-              ],
-            ),
-          ],
+              trailing,
+            ],
+          ),
         ),
+      ),
+    );
+
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(height / 2),
+        child: content,
       ),
     );
   }
 }
 
-class _MiniSegHit extends StatelessWidget {
-  const _MiniSegHit({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.enabled = true,
+/// 系统存储 / OTG 下拉：无 OTG 时灰角标不可展开；有 OTG 时绿角标可选。
+class _StorageSourceDropdown extends StatelessWidget {
+  const _StorageSourceDropdown({
+    required this.state,
+    this.height = 36,
   });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool enabled;
+  final DeviceFilesState state;
+  final double height;
+
+  static const _accent = Color(0xFF3D8A5A);
+  static const _muted = Color(0xFFC5C2BA);
+
+  bool get _otgSideActive {
+    if (state.treePickerOtgOnly) return true;
+    final vol = state.externalVolumePath;
+    if (vol == null || vol.isEmpty) return false;
+    return state.otgVolumes.any(
+      (v) =>
+          v.path == vol ||
+          v.path.replaceAll(r'\', '/') == vol.replaceAll(r'\', '/'),
+    );
+  }
+
+  String get _label {
+    if (!_otgSideActive) return '系统存储';
+    final name = state.rootDisplayName.trim();
+    if (name.isNotEmpty && name != '磁盘' && name != 'OTG' && name != '存储') {
+      return name;
+    }
+    return 'OTG';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final color = !enabled
-        ? const Color(0xFFC5C2BA)
-        : (selected ? const Color(0xFF3D8A5A) : const Color(0xFF8B867C));
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(16),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected && enabled ? FontWeight.w600 : FontWeight.w500,
-              color: color,
+    final cubit = context.read<DeviceFilesCubit>();
+    final canOpen = state.otgAvailable;
+    final chevron = canOpen ? _accent : _muted;
+
+    // 无 OTG 时仅角标变灰；文案仍保持绿色，与右侧「返回上级」对称。
+    final chip = _DirectoryToolChip(
+      height: height,
+      label: _label,
+      trailing: Icon(Icons.arrow_drop_down, size: 22, color: chevron),
+    );
+
+    if (!canOpen) {
+      return chip;
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: '切换存储',
+      padding: EdgeInsets.zero,
+      offset: Offset(0, height + 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: (value) {
+        if (value == 'system') {
+          unawaited(cubit.goToVolumeRoot());
+          return;
+        }
+        for (final v in state.otgVolumes) {
+          if (value == 'otg:${v.path}') {
+            unawaited(cubit.selectExternalVolume(v, fromOtgPicker: false));
+            return;
+          }
+        }
+      },
+      itemBuilder: (context) {
+        TextStyle styleFor(bool selected) => TextStyle(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? _accent : const Color(0xFF1A1918),
+            );
+        bool otgSelected(String path) {
+          final cur = state.externalVolumePath;
+          if (cur == null || cur.isEmpty) return false;
+          return cur == path ||
+              cur.replaceAll(r'\', '/') == path.replaceAll(r'\', '/');
+        }
+
+        return [
+          PopupMenuItem<String>(
+            value: 'system',
+            child: Text('系统存储', style: styleFor(!_otgSideActive)),
+          ),
+          for (final v in state.otgVolumes)
+            PopupMenuItem<String>(
+              value: 'otg:${v.path}',
+              child: Text(
+                v.description.trim().isEmpty ? 'OTG' : v.description.trim(),
+                style: styleFor(otgSelected(v.path)),
+              ),
             ),
+        ];
+      },
+      child: chip,
+    );
+  }
+}
+
+/// 目录模式 AppBar「更多」：新建文件夹 / 文件传输页（原气泡聊天入口）。
+class _DirectoryMoreMenu extends StatelessWidget {
+  const _DirectoryMoreMenu({
+    required this.onCreateFolder,
+    this.peerId,
+  });
+
+  final VoidCallback onCreateFolder;
+  final String? peerId;
+
+  static const _accent = Color(0xFF3D8A5A);
+
+  void _openTransfers(BuildContext context) {
+    final id = peerId;
+    if (id != null && id.isNotEmpty) {
+      context.go(RoutePaths.deviceChatFor(id));
+      return;
+    }
+    context.push(RoutePaths.transfers);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = peerId;
+    final unread = id == null ? null : serviceLocator.chatUnreadStore();
+
+    Widget menu({required bool showStar}) {
+      return PopupMenuButton<String>(
+        tooltip: '更多',
+        offset: const Offset(0, 40),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        onSelected: (value) {
+          switch (value) {
+            case 'mkdir':
+              onCreateFolder();
+            case 'transfers':
+              _openTransfers(context);
+          }
+        },
+        itemBuilder: (context) => const [
+          PopupMenuItem<String>(
+            value: 'mkdir',
+            child: Text('新建文件夹'),
+          ),
+          PopupMenuItem<String>(
+            value: 'transfers',
+            child: Text('文件传输页'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Badge(
+            isLabelVisible: showStar,
+            label: const Text(
+              '*',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+            backgroundColor: const Color(0xFFE53935),
+            child: const Icon(Icons.more_vert, color: _accent),
           ),
         ),
-      ),
+      );
+    }
+
+    if (unread == null) {
+      return menu(showStar: false);
+    }
+    return ListenableBuilder(
+      listenable: unread,
+      builder: (context, _) => menu(showStar: unread.hasUnread(id!)),
     );
   }
 }
@@ -1950,37 +2057,3 @@ class _DirectoryTreeSelectionBar extends StatelessWidget {
   }
 }
 
-/// 对端文件页 → 聊天入口；有未读时角标星号。
-class _PeerChatAction extends StatelessWidget {
-  const _PeerChatAction({required this.peerId});
-
-  final String peerId;
-
-  @override
-  Widget build(BuildContext context) {
-    final unread = serviceLocator.chatUnreadStore();
-    return ListenableBuilder(
-      listenable: unread,
-      builder: (context, _) {
-        final showStar = unread.hasUnread(peerId);
-        return IconButton(
-          tooltip: '聊天',
-          onPressed: () => context.go(RoutePaths.deviceChatFor(peerId)),
-          icon: Badge(
-            isLabelVisible: showStar,
-            label: const Text(
-              '*',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                height: 1,
-              ),
-            ),
-            backgroundColor: const Color(0xFFE53935),
-            child: const Icon(Icons.chat_bubble_outline),
-          ),
-        );
-      },
-    );
-  }
-}

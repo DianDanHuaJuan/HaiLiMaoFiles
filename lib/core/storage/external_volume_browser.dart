@@ -340,13 +340,41 @@ class ExternalVolumeBrowser {
     return '$stem (${DateTime.now().millisecondsSinceEpoch})$ext';
   }
 
-  /// 卷是否仍挂载（拔盘检测）。
+  /// 卷是否仍可访问（拔盘检测）。
+  ///
+  /// **主判定**：卷根目录 `exists`（不依赖系统卷表枚举，避免安卓 Channel 抖动假 404）。
+  /// 枚举仅作发现；此处不再把「不在本次 list 结果里」当成未挂载。
   Future<bool> isVolumeMounted(String volumePath) async {
-    final list = await listExternalVolumes();
-    return list.any((v) => isSameVolumePath(v.path, volumePath));
+    final root = normalizeVolumePath(volumePath);
+    if (root.isEmpty) return false;
+    final native = _nativeVolumePath(root);
+    try {
+      if (await Directory(native).exists()) return true;
+    } catch (e, st) {
+      AppLogger.log(
+        'isVolumeMounted exists failed',
+        scope: 'extvol',
+        error: e,
+        stackTrace: st,
+        details: {'root': root, 'native': native},
+      );
+    }
+    return false;
   }
 
-  /// 解析外置卷上的文件；路径必须落在已挂载的非主卷内。
+  /// Portable / 归一化卷路径 → 本机 Directory 路径。
+  static String _nativeVolumePath(String normalized) {
+    if (_looksLikeWindowsDrive(normalized)) {
+      // `C:/` → `C:\`；`C:/Users` → `C:\Users`
+      if (RegExp(r'^[A-Za-z]:/$').hasMatch(normalized)) {
+        return '${normalized[0]}:\\';
+      }
+      return normalized.replaceAll('/', r'\');
+    }
+    return normalized;
+  }
+
+  /// 解析已挂载卷上的文件（主卷 / OTG）；相对路径须落在该卷内。
   Future<File?> resolveFile({
     required String volumePath,
     required String relativePath,
