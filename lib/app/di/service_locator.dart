@@ -343,7 +343,11 @@ class ServiceLocator {
   Future<List<LocalIpv4Candidate>> listLocalIpv4() =>
       listLocalIpv4Candidates();
 
-  /// 重新探测并选定本机 IP（保留用户偏好，若仍在列表中）。
+  /// 重新探测并选定本机 IP。
+  ///
+  /// 优先级：用户手选偏好（仍出现在网卡列表中）→ 列表首项。
+  /// 偏好对应的虚拟网卡暂时消失时回退其它地址，但 **不清除** 偏好，
+  /// 待 Overlay 网卡恢复后下次刷新仍优先该地址。
   Future<String> refreshLocalAddress() async {
     final candidates = await listLocalIpv4Candidates();
     final preferred = _keyValueStore?.getString(_kPreferredIpv4);
@@ -361,7 +365,7 @@ class ServiceLocator {
     return chosen;
   }
 
-  /// 用户选定用于二维码 / UDP 广播的本机 IP。
+  /// 用户选定用于二维码 / UDP 广播的本机 IP（写入偏好，下次刷新第一优先）。
   Future<void> selectLocalAddress(String address) async {
     await _keyValueStore?.setString(_kPreferredIpv4, address);
     _applyHostAddress(address);
@@ -1169,6 +1173,30 @@ class ServiceLocator {
     final notifyUi = onFgsPairingSettled;
     if (notifyUi != null) {
       unawaited(notifyUi(peer));
+    }
+  }
+
+  /// 用户手动更新已配对设备的拨号地址（异地组网换 IP 后维护；不改 secret）。
+  Future<bool> updatePeerDialAddress({
+    required String fingerprint,
+    required String host,
+    required int port,
+  }) async {
+    final address = PeerAddress.format(host, port);
+    if (address == null) return false;
+    try {
+      final repo = await peerRepository();
+      final existing = await repo.findByFingerprint(fingerprint);
+      if (existing == null) return false;
+      if (existing.lastSeenAddress != address) {
+        await repo.updateLastSeenAddress(fingerprint, address);
+        await refreshPairedPeers();
+        peerApiClient().invalidate(fingerprint);
+      }
+      unawaited(probeOfflinePairedPeers());
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
