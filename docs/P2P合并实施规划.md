@@ -1,4 +1,4 @@
-# 铥棒文件 P2P 合并实施规划
+# 海狸猫文件 P2P 合并实施规划
 
 > 依据文档：《P2P对等架构合并方案.md》《P2P网络模型方案.md》《Syncthing式信任机制方案.md》（同目录，均已同步修订）
 > 本文是**唯一实施基准**，后续变更只改本文档。
@@ -220,7 +220,7 @@ A 的 outbox 有待发给 B
 
 1. **死代码清除**：JWT/注册表/owner 凭据、relay 中转全套（[relay_temp_storage_manager.dart](../lib/features/relay/data/relay_temp_storage_manager.dart)、TTL/配额/清扫器、`/dav/relay` 中转路由）、客户端旧登录/服务器列表流程、旧 unified_node 双份实现合拢。
 2. **导航重组**：「设备」（peer 列表+聊天互传）·「我的文件」（聚合）·「传输」·「备份」·「设置」。
-3. **应用身份**：改名「铥棒文件S」→「铥棒文件」，图标/启动页；manifest 权限终检（MANAGE_EXTERNAL_STORAGE + 相机 + specialUse 前台服务 + 电池优化豁免声明）。
+3. **应用身份**：改名「海狸猫文件S」→「海狸猫文件」，图标/启动页；manifest 权限终检（MANAGE_EXTERNAL_STORAGE + 相机 + specialUse 前台服务 + 电池优化豁免声明）。
 4. **测试补齐**：peer 表 CRUD、配对双向写表、指纹认证拒绝路径、outbox 状态机全转移、UDP 发现（含伪造 announce 被拒）、备份离线补跑。
 
 **验证标准**：`flutter analyze` 零引用残留；全量测试通过；两台真机完成全流程冒烟（配对→互传→开关 NAS→聚合浏览→备份）。

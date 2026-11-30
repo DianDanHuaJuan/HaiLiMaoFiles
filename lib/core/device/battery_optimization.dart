@@ -8,7 +8,7 @@ class BatteryOptimization {
   BatteryOptimization._();
 
   static const _channel =
-      MethodChannel('com.diubangwenjian/battery_optimization');
+      MethodChannel('com.hailimaofiles/battery_optimization');
 
   /// 打开本应用系统详情页（优先 MIUI「应用管理」详情）。
   static Future<void> openAppDetails() async {

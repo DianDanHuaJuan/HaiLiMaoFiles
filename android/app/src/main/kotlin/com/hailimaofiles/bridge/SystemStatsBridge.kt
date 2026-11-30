@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.app.ActivityManager
 import android.content.Context
@@ -7,14 +7,14 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /// 本机内存 / 存储 / 电量采集（概览 + peer.status）。
 object SystemStatsBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/system_stats"
+    private const val CHANNEL = "com.hailimaofiles/system_stats"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -66,7 +66,7 @@ object SystemStatsBridge {
     }
 
     private fun readStats(): Map<String, Any> {
-        val ctx = WenJianApplication.appContext
+        val ctx = HailimaoApplication.appContext
             ?: return emptyMap()
 
         var memTotal = 0L

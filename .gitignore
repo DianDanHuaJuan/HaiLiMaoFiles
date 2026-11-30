@@ -46,3 +46,12 @@ app.*.map.json
 
 #others
 /doc/
+
+# ⚠️ 签名与密钥（见 docs/品牌与包名字典.md §二）
+android/key.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+!android/key.properties.example
+

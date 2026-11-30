@@ -70,7 +70,7 @@ abstract final class AppLogger {
     }
     developer.log(
       rendered,
-      name: 'diubangwenjian.$scope',
+      name: 'hailimaofiles.$scope',
       error: error,
       stackTrace: stackTrace,
     );

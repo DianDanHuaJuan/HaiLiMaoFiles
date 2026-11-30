@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.Manifest
 import android.app.Activity
@@ -13,7 +13,7 @@ import io.flutter.plugin.common.MethodChannel
 /// 安卓 13+ 用 Activity 直接申请 POST_NOTIFICATIONS（比 permission_handler 更稳）。
 object NotificationPermissionBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/notification_permission"
+    private const val CHANNEL = "com.hailimaofiles/notification_permission"
     private const val REQ_CODE = 0x4E01 // 'N' '01'
 
     private var activity: Activity? = null

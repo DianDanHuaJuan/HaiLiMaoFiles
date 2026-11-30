@@ -18,7 +18,7 @@ class StableKeyboardInsets extends StatefulWidget {
 }
 
 class _StableKeyboardInsetsState extends State<StableKeyboardInsets> {
-  static const _channel = MethodChannel('com.diubangwenjian/keyboard_inset');
+  static const _channel = MethodChannel('com.hailimaofiles/keyboard_inset');
   static const _settle = Duration(milliseconds: 80);
 
   /// 子树当前采用的键盘高度。

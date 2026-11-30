@@ -1,7 +1,7 @@
-package com.diubangwenjian
+package com.hailimaofiles
 
-import com.diubangwenjian.bridge.KeyboardInsetBridge
-import com.diubangwenjian.bridge.NotificationPermissionBridge
+import com.hailimaofiles.bridge.KeyboardInsetBridge
+import com.hailimaofiles.bridge.NotificationPermissionBridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -9,7 +9,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        (application as? WenJianApplication)?.registerBridges(flutterEngine)
+        (application as? HailimaoApplication)?.registerBridges(flutterEngine)
         KeyboardInsetBridge.install(this, flutterEngine)
         NotificationPermissionBridge.install(this, flutterEngine)
     }

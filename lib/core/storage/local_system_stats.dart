@@ -72,7 +72,7 @@ class LocalSystemStatsSource {
     MethodChannel? statsChannel,
     StorageVolumes? volumes,
   })  : _channel =
-            statsChannel ?? const MethodChannel('com.diubangwenjian/system_stats'),
+            statsChannel ?? const MethodChannel('com.hailimaofiles/system_stats'),
         _volumes = volumes ?? StorageVolumes();
 
   final MethodChannel _channel;

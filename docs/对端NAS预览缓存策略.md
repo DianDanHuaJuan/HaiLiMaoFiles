@@ -2,7 +2,7 @@
 
 > 状态：已定稿（2026-10-13 / 聊天段 2026-10-14）  
 > 本文含两段：**§A 对端 NAS**、**§B 聊天互传**（机制不同，勿混用）  
-> 公共库 `diubangfiles` 均为正式落点，不按预览缓存淘汰。
+> 公共库 `HaiLiMaoFiles` 均为正式落点，不按预览缓存淘汰。
 
 ---
 
@@ -44,8 +44,8 @@
 
 | 目录 | 说明 |
 |------|------|
-| `wenjian_original_previews` | 对端「看原图 / 原视频」拉到的临时文件 |
-| `wenjian_preview_cache` | 对端预览级缩略/预览图（`PreviewDiskCache`）中**本会话写入且已登记**的文件 |
+| `hailimao_original_previews` | 对端「看原图 / 原视频」拉到的临时文件 |
+| `hailimao_preview_cache` | 对端预览级缩略/预览图（`PreviewDiskCache`）中**本会话写入且已登记**的文件 |
 
 写入时登记绝对路径 + `peerFingerprint`。  
 未登记的文件仍可走既有容量淘汰；会话清理只删登记集。
@@ -78,14 +78,14 @@
 
 应用临时区文件，例如：
 
-`{tmp}/wenjian_nas_preview_session.json`
+`{tmp}/hailimao_nas_preview_session.json`
 
 ```json
 {
   "peers": {
     "<fingerprint>": {
       "status": "active",
-      "paths": ["/…/wenjian_original_previews/…", "…"],
+      "paths": ["/…/hailimao_original_previews/…", "…"],
       "updatedAtMs": 0
     }
   }
@@ -127,7 +127,7 @@
 2. 预览后点下载到公共库 → 公共文件仍在；同会话再预览仍可走缓存。  
 3. 回设备列表 → 对应预览缓存文件被删。  
 4. 预览后强杀进程 → 再启动 App → 残留预览缓存被清。  
-5. 公共库 `diubangfiles` 中文件不被该清理误删。  
+5. 公共库 `HaiLiMaoFiles` 中文件不被该清理误删。  
 6. 聊天互传缓存目录不受本段会话清理影响（见 §B）。
 
 ---

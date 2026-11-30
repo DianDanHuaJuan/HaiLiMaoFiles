@@ -8,7 +8,7 @@ import 'discovery_service.dart' show MulticastLock;
 /// Android MulticastLock 平台桥（Kotlin MulticastLockBridge 对侧）。
 /// 非 Android 平台退化 Noop（Windows 版无需锁）。
 class PlatformMulticastLock implements MulticastLock {
-  static const _channel = MethodChannel('com.diubangwenjian/multicast_lock');
+  static const _channel = MethodChannel('com.hailimaofiles/multicast_lock');
 
   @override
   Future<void> acquire() async {

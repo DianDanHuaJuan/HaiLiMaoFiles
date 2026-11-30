@@ -15,7 +15,7 @@ import '../storage/storage_access_diagnostics.dart';
 /// 会 PlatformException）。后台只允许 [StorageAccessDiagnostics] / `Permission.status`。
 class PermissionService {
   static const _notifChannel =
-      MethodChannel('com.diubangwenjian/notification_permission');
+      MethodChannel('com.hailimaofiles/notification_permission');
 
   int? _androidSdkCache;
 

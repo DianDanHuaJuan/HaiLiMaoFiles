@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -17,9 +17,9 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.diubangwenjian.MainActivity
-import com.diubangwenjian.R
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.MainActivity
+import com.hailimaofiles.R
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -31,12 +31,12 @@ import io.flutter.plugin.common.MethodChannel
 /// 用户点通知「停止保活」只挂起 standby；传输/NAS 仍受保护。
 object PresenceKeepAliveBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/presence_keepalive"
+    private const val CHANNEL = "com.hailimaofiles/presence_keepalive"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
-                val ctx = WenJianApplication.appContext
+                val ctx = HailimaoApplication.appContext
                 if (ctx == null) {
                     result.error("no_context", "app not ready", null)
                     return@setMethodCallHandler
@@ -207,7 +207,7 @@ class PresenceKeepAliveService : Service() {
             wifiLock = wifi
                 ?.createWifiLock(
                     WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                    "diubangwenjian_presence",
+                    "hailimaofiles_presence",
                 )?.apply {
                     setReferenceCounted(false)
                     acquire()
@@ -215,7 +215,7 @@ class PresenceKeepAliveService : Service() {
             val pm =
                 applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
             wakeLock = pm
-                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "diubangwenjian:presence")
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hailimaofiles:presence")
                 ?.apply {
                     setReferenceCounted(false)
                     acquire()
@@ -242,7 +242,7 @@ class PresenceKeepAliveService : Service() {
         private const val NOTIFICATION_ID = 52443
         private const val PREFS = "presence_keepalive"
         private const val KEY_USER_DISABLED = "user_disabled"
-        const val ACTION_STOP = "com.diubangwenjian.presence.STOP"
+        const val ACTION_STOP = "com.hailimaofiles.presence.STOP"
 
         /// 三态标记（进程级静态；进程死后由 START_STICKY 裸拉起恢复 standby）
         @Volatile
@@ -268,7 +268,7 @@ class PresenceKeepAliveService : Service() {
         }
 
         private fun prefs(): SharedPreferences? =
-            WenJianApplication.appContext
+            HailimaoApplication.appContext
                 ?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
         fun stateMap(): Map<String, Boolean> = mapOf(

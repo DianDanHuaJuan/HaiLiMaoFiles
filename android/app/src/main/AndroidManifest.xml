@@ -29,8 +29,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
-        android:label="铥棒文件Beta"
-        android:name=".WenJianApplication"
+        android:label="海狸猫文件"
+        android:name=".HailimaoApplication"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
         android:requestLegacyExternalStorage="true">

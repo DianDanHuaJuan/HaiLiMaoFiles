@@ -12,7 +12,7 @@ class PresenceKeepAlive {
   PresenceKeepAlive._();
 
   static const _channel =
-      MethodChannel('com.diubangwenjian/presence_keepalive');
+      MethodChannel('com.hailimaofiles/presence_keepalive');
 
   /// 待机在线保活：应用存续期间常驻（bootstrap 接入）。
   static Future<void> setStandby(bool enabled) =>

@@ -72,7 +72,7 @@ class VideoHlsSessionService {
     // 轻量：尝试一次性转码到工作目录 m3u8（失败则回退 direct）
     try {
       final base = _workDir ??
-          Directory(p.join(Directory.systemTemp.path, 'diubang_hls'));
+          Directory(p.join(Directory.systemTemp.path, 'hailimao_hls'));
       await base.create(recursive: true);
       final sessionId =
           '${rootId.hashCode}_${fileName.hashCode}_${await file.length()}';

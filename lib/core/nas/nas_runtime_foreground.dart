@@ -16,7 +16,7 @@ import 'nas_runtime_task_handler.dart';
 class NasRuntimeForeground {
   NasRuntimeForeground._();
 
-  static const _channelId = 'diubangwenjian_nas_runtime';
+  static const _channelId = 'hailimaofiles_nas_runtime';
   static const _channelName = 'NAS 服务';
   static const _channelDescription = '保持 NAS 在熄屏后仍可被局域网访问';
   static const _pollInterval = Duration(milliseconds: 200);

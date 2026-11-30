@@ -12,7 +12,7 @@ import 'storage_path_policy.dart';
 class MediaScanner {
   MediaScanner({MethodChannel? channel})
       : _channel =
-            channel ?? const MethodChannel('com.diubangwenjian/mediastore');
+            channel ?? const MethodChannel('com.hailimaofiles/mediastore');
 
   final MethodChannel _channel;
 

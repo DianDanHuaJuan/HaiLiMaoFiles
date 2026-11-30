@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.os.Build
 import io.flutter.embedding.engine.FlutterEngine
@@ -8,7 +8,7 @@ import io.flutter.plugin.common.MethodChannel
 /// 供 Dart 侧按 HONOR/华为/小米/OPPO/vivo/三星 分发省电设置引导。
 object VendorInfoBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/vendor_info"
+    private const val CHANNEL = "com.hailimaofiles/vendor_info"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)

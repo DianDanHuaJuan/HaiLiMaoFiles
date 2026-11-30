@@ -1,13 +1,13 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import com.pravera.flutter_foreground_task.FlutterForegroundTaskLifecycleListener
 import com.pravera.flutter_foreground_task.FlutterForegroundTaskStarter
 import io.flutter.embedding.engine.FlutterEngine
 
 /// NAS FGS 后台 Engine 创建时注册与主 Engine 相同的 MethodChannel 桥。
 class NasForegroundTaskLifecycleListener(
-    private val application: WenJianApplication,
+    private val application: HailimaoApplication,
 ) : FlutterForegroundTaskLifecycleListener {
     override fun onEngineCreate(flutterEngine: FlutterEngine?) {
         flutterEngine?.let(application::registerBridges)

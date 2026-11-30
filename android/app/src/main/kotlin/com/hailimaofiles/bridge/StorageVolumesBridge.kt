@@ -1,11 +1,11 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -13,7 +13,7 @@ import java.io.File
 /// 枚举本机挂载卷（内置 + OTG/SD），供共享根切换 UI 快速点选。
 object StorageVolumesBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/storage_volumes"
+    private const val CHANNEL = "com.hailimaofiles/storage_volumes"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -26,7 +26,7 @@ object StorageVolumesBridge {
     }
 
     private fun listVolumes(): List<Map<String, Any?>> {
-        val ctx = WenJianApplication.appContext ?: return emptyList()
+        val ctx = HailimaoApplication.appContext ?: return emptyList()
         val sm = ctx.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
             ?: return emptyList()
         val out = ArrayList<Map<String, Any?>>()

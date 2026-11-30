@@ -1,8 +1,8 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.content.Context
 import android.net.wifi.WifiManager
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 // 持锁期间组播包不被 ROM 电源管理丢弃（doc/03 阶段 2 风险预案）。
 object MulticastLockBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/multicast_lock"
+    private const val CHANNEL = "com.hailimaofiles/multicast_lock"
 
     private var lock: WifiManager.MulticastLock? = null
 
@@ -35,13 +35,13 @@ object MulticastLockBridge {
                 }
                 lock = null
             }
-            val appContext = WenJianApplication.appContext
+            val appContext = HailimaoApplication.appContext
                 ?: run {
                     result.error("no_context", "application context unavailable", null)
                     return
                 }
             val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            lock = wifi.createMulticastLock("diubangwenjian_discovery").apply {
+            lock = wifi.createMulticastLock("hailimaofiles_discovery").apply {
                 setReferenceCounted(false)
                 acquire()
             }

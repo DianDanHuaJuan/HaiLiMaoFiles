@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 /// 视频走同一 ThumbnailBridge。
 class ThumbnailService {
   ThumbnailService({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel('com.diubangwenjian/thumbnail');
+      : _channel = channel ?? const MethodChannel('com.hailimaofiles/thumbnail');
 
   final MethodChannel _channel;
 

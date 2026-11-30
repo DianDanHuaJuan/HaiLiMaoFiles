@@ -32,7 +32,7 @@ class ShareWriter {
   final StorageRootStore _roots;
   final Future<int?> Function(String dirPath) _freeBytesReader;
 
-  static const _statsChannel = MethodChannel('com.diubangwenjian/system_stats');
+  static const _statsChannel = MethodChannel('com.hailimaofiles/system_stats');
 
   /// 将 [bytes] 写入当前共享根；重名自动加后缀。
   ///

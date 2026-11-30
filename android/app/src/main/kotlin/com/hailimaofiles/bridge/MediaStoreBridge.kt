@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Size
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -17,7 +17,7 @@ import java.io.FileInputStream
 
 /// MediaStore 图库桥：扁平列举图/视/音 + 读字节/缩略图/扫描/删除。
 object MediaStoreBridge {
-    private const val CHANNEL = "com.diubangwenjian/mediastore"
+    private const val CHANNEL = "com.hailimaofiles/mediastore"
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -93,7 +93,7 @@ object MediaStoreBridge {
     }
 
     private fun appContext(): Context =
-        WenJianApplication.appContext
+        HailimaoApplication.appContext
             ?: throw IllegalStateException("app context missing")
 
     private fun queryMediaFiles(contentUri: Uri, type: String): List<Map<String, Any?>> {

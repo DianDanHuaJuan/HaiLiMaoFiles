@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.app.Activity
 import android.os.Build
@@ -12,7 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 // 不替换 FlutterView 上引擎自己的 inset 回调。
 object KeyboardInsetBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/keyboard_inset"
+    private const val CHANNEL = "com.hailimaofiles/keyboard_inset"
 
     fun install(activity: Activity, flutterEngine: FlutterEngine) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return

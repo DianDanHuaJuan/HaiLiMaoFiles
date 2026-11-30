@@ -51,7 +51,7 @@ class StorageVolumes {
     MethodChannel? channel,
     this.cacheTtl = defaultCacheTtl,
   }) : _channel =
-            channel ?? const MethodChannel('com.diubangwenjian/storage_volumes');
+            channel ?? const MethodChannel('com.hailimaofiles/storage_volumes');
 
   static const defaultCacheTtl = Duration(seconds: 8);
 

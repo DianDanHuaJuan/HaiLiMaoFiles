@@ -44,7 +44,7 @@ class VendorInfo {
   static Future<VendorInfo> load() async {
     if (kIsWeb || !Platform.isAndroid) return empty;
     try {
-      final raw = await const MethodChannel('com.diubangwenjian/vendor_info')
+      final raw = await const MethodChannel('com.hailimaofiles/vendor_info')
           .invokeMethod<Map<Object?, Object?>>('get');
       final manufacturer = '${raw?['manufacturer'] ?? ''}'.toLowerCase();
       final brand = '${raw?['brand'] ?? ''}'.toLowerCase();
@@ -108,42 +108,42 @@ List<VendorPowerGuide> vendorPowerGuides(AndroidVendor vendor) {
           'HarmonyOS 5 及以上：设置 > 电池，打开「允许休眠时通知」',
         ]),
         VendorPowerGuide('允许后台运行', [
-          '设置 > 应用 > 铥棒文件 > 启动管理，改为「手动管理」',
+          '设置 > 应用 > 海狸猫文件 > 启动管理，改为「手动管理」',
           '允许自启动、关联启动、后台活动三项全开',
         ]),
       ];
     case AndroidVendor.xiaomi:
       return const [
         VendorPowerGuide('省电策略（小米 / 红米）', [
-          '设置 > 应用设置 > 应用管理 > 铥棒文件 > 省电策略，选「无限制」',
+          '设置 > 应用设置 > 应用管理 > 海狸猫文件 > 省电策略，选「无限制」',
           '同页打开「自启动」开关',
         ]),
       ];
     case AndroidVendor.oppo:
       return const [
         VendorPowerGuide('后台运行（OPPO / 一加 / realme）', [
-          '设置 > 电池 > 应用耗电管理 > 铥棒文件，允许完全后台行为',
-          '最近任务中下拉锁定铥棒文件卡片',
+          '设置 > 电池 > 应用耗电管理 > 海狸猫文件，允许完全后台行为',
+          '最近任务中下拉锁定海狸猫文件卡片',
         ]),
       ];
     case AndroidVendor.vivo:
       return const [
         VendorPowerGuide('后台高耗电（vivo / iQOO）', [
-          '设置 > 电池 > 后台耗电 > 铥棒文件，允许后台高耗电',
-          '设置 > 电池，允许铥棒文件后台弹出界面',
+          '设置 > 电池 > 后台耗电 > 海狸猫文件，允许后台高耗电',
+          '设置 > 电池，允许海狸猫文件后台弹出界面',
         ]),
       ];
     case AndroidVendor.samsung:
       return const [
         VendorPowerGuide('后台限制（三星）', [
-          '设置 > 电池 > 后台使用限制，确认铥棒文件不在「深度休眠应用」列表',
+          '设置 > 电池 > 后台使用限制，确认海狸猫文件不在「深度休眠应用」列表',
           '应用电池设置选「不受限」',
         ]),
       ];
     case AndroidVendor.other:
       return const [
         VendorPowerGuide('通用设置', [
-          '系统设置中对铥棒文件选择「不限制后台 / 允许后台运行」',
+          '系统设置中对海狸猫文件选择「不限制后台 / 允许后台运行」',
           '部分机型建议在电池设置中将其加入省电白名单',
         ]),
       ];

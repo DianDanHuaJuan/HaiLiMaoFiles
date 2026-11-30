@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -6,7 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import com.diubangwenjian.WenJianApplication
+import com.hailimaofiles.HailimaoApplication
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -23,7 +23,7 @@ import io.flutter.plugin.common.MethodChannel
 /// 此时回退到设置首页，由文案引导「应用 → 自启动」。
 object BatteryOptimizationBridge {
 
-    private const val CHANNEL = "com.diubangwenjian/battery_optimization"
+    private const val CHANNEL = "com.hailimaofiles/battery_optimization"
     private const val MIUI_APP_DETAIL_ACTION =
         "miui.intent.action.APP_MANAGER_APPLICATION_DETAIL"
     private const val OPLUS_APP_LIST_ACTION = "com.android.settings.action.APP_LIST"
@@ -54,13 +54,13 @@ object BatteryOptimizationBridge {
     }
 
     private fun openAppDetailsSettings() {
-        val appContext = WenJianApplication.appContext
+        val appContext = HailimaoApplication.appContext
             ?: throw IllegalStateException("application context unavailable")
         launchFirst(appDetailsIntents(appContext.packageName), "无法打开系统应用详情页")
     }
 
     private fun openAutoStartSettings() {
-        val appContext = WenJianApplication.appContext
+        val appContext = HailimaoApplication.appContext
             ?: throw IllegalStateException("application context unavailable")
         val packageName = appContext.packageName
         val oplusFamily = isOplusFamily()
@@ -226,7 +226,7 @@ object BatteryOptimizationBridge {
     }
 
     private fun launchFirst(candidates: List<Intent>, errorMessage: String) {
-        val appContext = WenJianApplication.appContext
+        val appContext = HailimaoApplication.appContext
             ?: throw IllegalStateException("application context unavailable")
         val pm = appContext.packageManager
         var lastError: Exception? = null

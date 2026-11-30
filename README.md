@@ -1,24 +1,25 @@
-# diubangwenjian
+# 海狸猫文件
 
-局域网 P2P 互传 / NAS 浏览（Flutter）。
+局域网 P2P 对等文件互传与 NAS（Flutter / Android）。
 
-## 架构注意事项
+| 项 | 值 |
+|----|-----|
+| 产品名 | 海狸猫文件 |
+| applicationId | **`com.hailimaofiles`** |
+| 版本 | 见 `pubspec.yaml`（当前目标 2.0.0） |
+| 默认共享目录 | `Download/HaiLiMaoFiles` |
 
-开发涉及对端连接、设备列表导航、WS 状态时，请先读：
+品牌与包名、**签名密钥待办**见 [docs/品牌与包名字典.md](docs/品牌与包名字典.md)。
 
-- [docs/architecture_notes.md](docs/architecture_notes.md) — **对端 WS 显式 leave**、易遗漏断连的检查清单
-- [docs/聊天互传路线综合策略.md](docs/聊天互传路线综合策略.md) — 聊天/NAS 落地、收包对称、预览缓存
-- [docs/peer_device_model_and_status_plan.md](docs/peer_device_model_and_status_plan.md) — 伙伴模型与 `peer.status`
+## 快速开始
 
-## Getting Started
+```bash
+flutter pub get
+flutter run
+```
 
-This project is a starting point for a Flutter application.
+Release 签名：复制 `android/key.properties.example` → `android/key.properties`，配置本机 keystore（**勿提交**）。
 
-A few resources to get you started if this is your first Flutter project:
+## 开发文档
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+内部施工文档在 `docs/`（含架构说明）。对外开源时可能精简；包名以「品牌与包名字典」为准。

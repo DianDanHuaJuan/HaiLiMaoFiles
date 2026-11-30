@@ -86,7 +86,7 @@ class MediaLibraryPage {
 class MediaLibraryService {
   MediaLibraryService({MethodChannel? channel})
       : _channel =
-            channel ?? const MethodChannel('com.diubangwenjian/mediastore');
+            channel ?? const MethodChannel('com.hailimaofiles/mediastore');
 
   static const rootId = 'library';
   static const rootDisplayName = '系统存储';

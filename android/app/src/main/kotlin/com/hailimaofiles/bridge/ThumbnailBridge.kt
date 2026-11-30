@@ -1,4 +1,4 @@
-package com.diubangwenjian.bridge
+package com.hailimaofiles.bridge
 
 import android.graphics.Bitmap
 import android.media.ThumbnailUtils
@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
 /// 文件路径缩略图：图片 BitmapFactory 采样；视频 ThumbnailUtils。
 /// 解码在后台线程，避免旧机主线程整图压力。
 object ThumbnailBridge {
-    private const val CHANNEL = "com.diubangwenjian/thumbnail"
+    private const val CHANNEL = "com.hailimaofiles/thumbnail"
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newFixedThreadPool(2)
 

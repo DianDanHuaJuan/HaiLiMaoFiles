@@ -119,4 +119,4 @@ context.go(RoutePaths.devices);
 - **改路由表时**：优先显式业务 leave，不要恢复全局 `bindRouter` 式监听。
 - **聊天互传能力与 NAS 落地**：见 [`聊天互传路线综合策略.md`](./聊天互传路线综合策略.md)。
 - **文件浏览网格滑动流畅性**（缩略图按格刷新 / 滚动 settle / batch）：见 [`文件预览滑动流畅性优化方案.md`](./文件预览滑动流畅性优化方案.md)。
-- **正式接收/下载落点**：仅 `Download/diubangfiles/{图片|视频|文档|其他}/`（`ShareReceivePaths`）；查看原图与聊天气泡预览走缓存；废弃新写入 `inbox/<fp>/` 与「下载原图→Pictures」。
+- **正式接收/下载落点**：仅 `Download/HaiLiMaoFiles/{图片|视频|文档|其他}/`（`ShareReceivePaths`）；查看原图与聊天气泡预览走缓存；废弃新写入 `inbox/<fp>/` 与「下载原图→Pictures」。
