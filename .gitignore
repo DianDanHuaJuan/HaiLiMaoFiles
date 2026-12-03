@@ -47,7 +47,14 @@ app.*.map.json
 #others
 /doc/
 
-# ⚠️ 签名与密钥（见 docs/品牌与包名字典.md §二）
+# 内部设计/发布备忘：不进公开仓（请放私有仓）
+/docs/
+.cursor/
+
+# 第三方插件本地构建产物
+third_party/**/android/build/
+
+# ⚠️ 签名与密钥（勿提交真实密码与 jks）
 android/key.properties
 *.jks
 *.keystore
