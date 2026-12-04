@@ -174,6 +174,24 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _menuItem(
+                            icon: Icons.qr_code_2_outlined,
+                            label: '连接码',
+                            onTap: () {
+                              _dismiss();
+                              unawaited(
+                                showPairingSheet(
+                                  context,
+                                  preferredMode: PairingSheetMode.qrShow,
+                                ),
+                              );
+                            },
+                          ),
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: _dividerColor,
+                          ),
+                          _menuItem(
                             // 与项目根目录 扫码02.svg 同构：四角框 + 中间扫描线
                             icon: Icons.qr_code_scanner,
                             label: '扫码连接',
@@ -202,28 +220,10 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
                           ),
                           _menuItem(
                             icon: Icons.lan_outlined,
-                            label: '异地组网添加',
+                            label: '手动添加',
                             onTap: () {
                               _dismiss();
                               unawaited(pairByRemoteLan(context));
-                            },
-                          ),
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: _dividerColor,
-                          ),
-                          _menuItem(
-                            icon: Icons.qr_code_2_outlined,
-                            label: '连接码',
-                            onTap: () {
-                              _dismiss();
-                              unawaited(
-                                showPairingSheet(
-                                  context,
-                                  preferredMode: PairingSheetMode.qrShow,
-                                ),
-                              );
                             },
                           ),
                         ],
