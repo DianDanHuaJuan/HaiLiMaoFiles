@@ -1,0 +1,8 @@
+# 复制本文件为 android/key.properties 后填写（key.properties 已被 gitignore）。
+# 建议 jks 放在仓库外，例如：C:\\Users\\你的用户名\\keystores\\hailimaofiles-release.jks
+# 密码与本机路径只写在 key.properties，勿提交到 Git。
+
+storePassword=换成你的密码
+keyPassword=换成你的密码
+keyAlias=hailimaofiles
+storeFile=C:\\Users\\你的用户名\\keystores\\hailimaofiles-release.jks
