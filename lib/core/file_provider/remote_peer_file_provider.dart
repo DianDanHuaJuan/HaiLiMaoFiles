@@ -132,7 +132,7 @@ class RemotePeerFileProvider implements FileProvider {
           details: {'rootId': rootId, 'path': path},
         );
       }
-      throw Exception('对端不可达（拨号失败或超时）');
+      throw Exception('对端不可达或连接超时');
     }
     if (response.statusCode == 503) {
       _throwIfPeerLimit(response.statusCode, response.data);
@@ -246,7 +246,7 @@ class RemotePeerFileProvider implements FileProvider {
       },
     );
     if (response == null) {
-      throw Exception('对端不可达（拨号失败或超时）');
+      throw Exception('对端不可达或连接超时');
     }
     _throwIfPeerLimit(response.statusCode, response.data);
     if (response.statusCode == 409) {

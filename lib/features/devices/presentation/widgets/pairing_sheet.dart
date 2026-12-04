@@ -232,7 +232,7 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
           Text('输入密码接入', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 6),
           const Text(
-            '局域网可填家里 IP；异地请填对方虚拟局域网 IP（Tailscale / 蒲公英等）。',
+            '请填写对方设备的局域网 IP 与配对密码。',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Color(0xFF8B867C)),
           ),
@@ -259,7 +259,7 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
             controller: _hostController,
             decoration: const InputDecoration(
               labelText: '对方 IP 地址',
-              hintText: '如 192.168.1.20 或 100.x.x.x',
+              hintText: '如 192.168.1.20',
               border: OutlineInputBorder(),
             ),
           ),

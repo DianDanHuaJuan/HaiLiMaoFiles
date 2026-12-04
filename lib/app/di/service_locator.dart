@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:shelf/shelf.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth/peer_fingerprint_middleware.dart';
@@ -303,14 +304,7 @@ class ServiceLocator {
         securityContext: deviceIdentityService.serverSecurityContext(),
         publicRoutes: router,
         middlewares: [
-          peerFingerprintMiddleware(
-            peerLookup: (fingerprint) async =>
-                (await peerRepository()).findByFingerprint(fingerprint),
-            exemptPaths: {
-              PairingEndpoint.path,
-              PairPasswordEndpoint.path,
-            },
-          ),
+          _peerAuthMiddleware(),
           nasRouteGuard(isEnabled: () => isNasServiceEnabled),
           nasPeerSlotMiddleware(slots: nasPeerSlotRegistry()),
         ],
@@ -829,10 +823,7 @@ class ServiceLocator {
       );
       router.get(
         PingEndpoint.path,
-        PingEndpoint(
-          identityService: deviceIdentityService,
-          onAuthenticatedInboundPing: _noteInboundAuthenticatedPing,
-        ).handler,
+        PingEndpoint(identityService: deviceIdentityService).handler,
       );
       router.get(
         DeviceInfoEndpoint.path,
@@ -849,14 +840,7 @@ class ServiceLocator {
         securityContext: deviceIdentityService.serverSecurityContext(),
         publicRoutes: router,
         middlewares: [
-          peerFingerprintMiddleware(
-            peerLookup: (fingerprint) async =>
-                (await peerRepository()).findByFingerprint(fingerprint),
-            exemptPaths: {
-              PairingEndpoint.path,
-              PairPasswordEndpoint.path,
-            },
-          ),
+          _peerAuthMiddleware(),
           nasRouteGuard(isEnabled: () => isNasServiceEnabled),
           nasPeerSlotMiddleware(slots: nasPeerSlotRegistry()),
         ],
@@ -864,6 +848,19 @@ class ServiceLocator {
       _hostService = host;
       return host;
     }();
+  }
+
+  /// 指纹 + Bearer 认证；任意已认证入站均续 presence（不限 /ping）。
+  Middleware _peerAuthMiddleware() {
+    return peerFingerprintMiddleware(
+      peerLookup: (fingerprint) async =>
+          (await peerRepository()).findByFingerprint(fingerprint),
+      exemptPaths: {
+        PairingEndpoint.path,
+        PairPasswordEndpoint.path,
+      },
+      onAuthenticated: _noteInboundAuthenticatedPeer,
+    );
   }
 
   NasPeerSlotRegistry nasPeerSlotRegistry() {
@@ -1176,30 +1173,6 @@ class ServiceLocator {
     }
   }
 
-  /// 用户手动更新已配对设备的拨号地址（异地组网换 IP 后维护；不改 secret）。
-  Future<bool> updatePeerDialAddress({
-    required String fingerprint,
-    required String host,
-    required int port,
-  }) async {
-    final address = PeerAddress.format(host, port);
-    if (address == null) return false;
-    try {
-      final repo = await peerRepository();
-      final existing = await repo.findByFingerprint(fingerprint);
-      if (existing == null) return false;
-      if (existing.lastSeenAddress != address) {
-        await repo.updateLastSeenAddress(fingerprint, address);
-        await refreshPairedPeers();
-        peerApiClient().invalidate(fingerprint);
-      }
-      unawaited(probeOfflinePairedPeers());
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
   /// 网卡/地址变化：持有发现则 **强制冷启**（T2）；UI+FGS 时转发。
   Future<DiscoveryEnsureResult> healDiscoveryAfterNetworkChange() =>
       forceDiscoveryColdStart(reason: 'network_or_address');
@@ -1370,8 +1343,8 @@ class ServiceLocator {
     }
   }
 
-  /// 入站已认证 /ping → 本机标绿对方（方案 A）；不影响 pong 响应。
-  void _noteInboundAuthenticatedPing(Peer peer, String? remoteIp) {
+  /// 入站已认证请求 → 本机标绿对方（/ping、NAS、互传等）；不影响业务响应。
+  void _noteInboundAuthenticatedPeer(Peer peer, String? remoteIp) {
     final dial = PeerAddress.dialFromInboundPing(
       remoteIp: remoteIp,
       lastSeenAddress: peer.lastSeenAddress,
@@ -1379,7 +1352,7 @@ class ServiceLocator {
     );
     if (dial == null) {
       AppLogger.logVerbose(
-        'inbound ping presence skip: no dial',
+        'inbound auth presence skip: no dial',
         scope: 'presence',
         details: {
           'fp': peer.fingerprint.length > 12
@@ -1397,14 +1370,14 @@ class ServiceLocator {
       model: peer.model,
       emoji: peer.emoji,
       address: dial,
-      reason: 'inbound_ping',
+      reason: 'inbound_auth',
     );
     if (peer.lastSeenAddress != dial) {
-      unawaited(_persistInboundPingDial(peer.fingerprint, dial));
+      unawaited(_persistInboundAuthDial(peer.fingerprint, dial));
     }
   }
 
-  Future<void> _persistInboundPingDial(String fingerprint, String dial) async {
+  Future<void> _persistInboundAuthDial(String fingerprint, String dial) async {
     try {
       final repo = await peerRepository();
       final existing = await repo.findByFingerprint(fingerprint);
@@ -1413,7 +1386,7 @@ class ServiceLocator {
       await refreshPairedPeers();
       peerApiClient().invalidate(fingerprint);
       AppLogger.log(
-        'inbound ping sync dial address',
+        'inbound auth sync dial address',
         scope: 'presence',
         details: {
           'fp': fingerprint.length > 12
@@ -1425,7 +1398,7 @@ class ServiceLocator {
       );
     } catch (e, st) {
       AppLogger.log(
-        'inbound ping sync dial failed',
+        'inbound auth sync dial failed',
         scope: 'presence',
         error: e,
         stackTrace: st,

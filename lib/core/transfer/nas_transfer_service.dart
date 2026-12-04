@@ -276,7 +276,7 @@ class NasTransferService {
       await store.updateState(
         task.id,
         TransferTaskState.failed,
-        errorMessage: '无效远程路径',
+        errorMessage: '无效对端路径',
       );
       _noteDlFail();
       _notify();

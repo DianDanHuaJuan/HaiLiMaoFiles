@@ -6,12 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../../app/di/service_locator.dart';
 import '../../../app/router/route_paths.dart';
 import '../../../app/ui/app_dialog.dart';
+import '../../../core/discovery/discovery_service.dart';
 import '../../../core/discovery/peer_registry.dart';
 import '../../../core/network/peer_api_client.dart';
 import '../data/host_endpoints/ping_endpoint.dart';
 
-/// 点进已配对设备前的 HTTPS 探活超时。
-const enterPeerPingTimeout = Duration(seconds: 3);
+/// 点进已配对设备前的 HTTPS 探活超时（与 presence 门闸同档）。
+const enterPeerPingTimeout = presencePingGateTimeout;
 
 bool _openingPeer = false;
 

@@ -428,7 +428,7 @@ class _RemoteLanPairDialogState extends State<_RemoteLanPairDialog> {
     await Clipboard.setData(ClipboardData(text: _localDial));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制本机对外地址')),
+      const SnackBar(content: Text('已复制本机IP地址')),
     );
   }
 
@@ -501,7 +501,7 @@ class _RemoteLanPairDialogState extends State<_RemoteLanPairDialog> {
                 decoration: const InputDecoration(
                   isDense: true,
                   labelText: '对端IP地址',
-                  hintText: '如 100.x.x.x 或 172.16.x.x',
+                  hintText: '如 192.168.1.20',
                   border: OutlineInputBorder(),
                 ),
               ),

@@ -15,8 +15,10 @@ const offlineTimeout = Duration(seconds: 10);
 /// 在线扫地周期：短于心跳，使 10s 超时不必再等一轮 5s。
 const presenceSweepInterval = Duration(seconds: 1);
 
-/// 方案 A：UDP 超时后对已配对短 ping；成功则续 lastSeen，失败再标灰。
-const presencePingGateTimeout = Duration(milliseconds: 1200);
+/// 方案 A：UDP 超时后对已配对 HTTPS ping；成功则续 lastSeen，失败再标灰。
+///
+/// 高时延链路上 TLS 抖动较大，与进设备探活同为 3s，避免过短超时误摘。
+const presencePingGateTimeout = Duration(seconds: 3);
 
 /// ping 失败后的冷静期：期内再超时直接标灰，避免每秒重 ping。
 const presencePingFailCooldown = Duration(seconds: 40);
