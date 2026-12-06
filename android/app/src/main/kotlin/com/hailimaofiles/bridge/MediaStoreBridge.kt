@@ -1,11 +1,13 @@
 package com.hailimaofiles.bridge
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Size
@@ -14,6 +16,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 
 /// MediaStore 图库桥：扁平列举图/视/音 + 读字节/缩略图/扫描/删除。
 object MediaStoreBridge {
@@ -76,6 +79,24 @@ object MediaStoreBridge {
                             result.success(false)
                         } else {
                             scanPath(path, mime) { ok -> result.success(ok) }
+                        }
+                    }
+                    "saveImageToPublic" -> {
+                        val fileName = call.argument<String>("fileName") ?: ""
+                        val mime = call.argument<String>("mimeType") ?: "image/jpeg"
+                        // 空 subdir = 直接落在 Pictures/，不套应用子目录。
+                        val subdir = call.argument<String>("subdir") ?: ""
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (fileName.isBlank() || bytes == null || bytes.isEmpty()) {
+                            result.success(false)
+                        } else {
+                            try {
+                                result.success(
+                                    saveImageToPublic(fileName, mime, subdir, bytes),
+                                )
+                            } catch (e: Exception) {
+                                result.error("save_failed", e.message, null)
+                            }
                         }
                     }
                     "deleteMedia" -> {
@@ -152,6 +173,71 @@ object MediaStoreBridge {
             cursor?.close()
         }
         return results
+    }
+
+    /**
+     * 写入系统公共 Pictures（或 Download）子目录，便于图库收录；
+     * 不依赖 App 当前共享根（用户可能改到外置盘）。
+     */
+    private fun saveImageToPublic(
+        fileName: String,
+        mimeType: String,
+        subdir: String,
+        bytes: ByteArray,
+    ): Boolean {
+        val safeName = fileName.substringAfterLast('/').ifBlank { "image.jpg" }
+        val folder = subdir.trim().trim('/')
+        val resolver = appContext().contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relative = if (folder.isEmpty()) {
+                Environment.DIRECTORY_PICTURES
+            } else {
+                "${Environment.DIRECTORY_PICTURES}/$folder"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: return false
+            return try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: return false
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                true
+            } catch (_: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                }
+                false
+            }
+        }
+        @Suppress("DEPRECATION")
+        val pictures = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_PICTURES,
+        )
+        val dir = if (folder.isEmpty()) pictures else File(pictures, folder)
+        if (!dir.exists() && !dir.mkdirs()) return false
+        val outFile = File(dir, safeName)
+        return try {
+            FileOutputStream(outFile).use { it.write(bytes) }
+            MediaScannerConnection.scanFile(
+                appContext(),
+                arrayOf(outFile.absolutePath),
+                arrayOf(mimeType),
+                null,
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun scanPath(path: String, mimeType: String?, callback: (Boolean) -> Unit) {

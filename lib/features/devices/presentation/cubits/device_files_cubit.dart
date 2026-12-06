@@ -96,15 +96,11 @@ class DeviceFilesState {
   bool get volumesLookWindowsLike =>
       externalVolumes.any((v) => RegExp(r'^[A-Za-z]:').hasMatch(v.path));
 
-  StorageVolumeInfo? get primaryVolume {
-    for (final v in externalVolumes) {
-      if (v.isPrimary) return v;
-    }
-    return null;
-  }
+  StorageVolumeInfo? get primaryVolume =>
+      StorageVolumeClassifier.canonicalPrimary(externalVolumes);
 
   List<StorageVolumeInfo> get otgVolumes =>
-      externalVolumes.where((v) => !v.isPrimary).toList(growable: false);
+      StorageVolumeClassifier.secondaryExternals(externalVolumes);
 
   /// 目录树展示「系统存储 / OTG」下拉（无 OTG 时仅展示系统存储）。
   bool get showOtgToggle => isDirectoryTree;

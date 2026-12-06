@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
@@ -15,6 +16,7 @@ import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_root_store.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
+import '../widgets/settings_extra_entry.dart';
 
 /// 设置页（Tab2）：仅设备身份 / 存储位置 / 文件备份 / 关于。
 class SettingsPage extends StatefulWidget {
@@ -28,11 +30,8 @@ class _SettingsPageState extends State<SettingsPage> {
   late Future<DeviceIdentity> _identity =
       serviceLocator.deviceIdentityService.identity;
 
-  void _comingSoon(BuildContext context, [String? label]) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(label ?? '建设中')));
-  }
+  static const _openSourceUrl =
+      'https://github.com/DianDanHuaJuan/HaiLiMaoFiles';
 
   Future<void> _openIdentity(DeviceIdentity? seed) async {
     await context.push(
@@ -88,8 +87,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     SettingsEntryTile(
                       icon: Icons.info_outline,
                       title: '关于',
-                      onTap: () => _comingSoon(context, '关于页建设中'),
+                      onTap: () => unawaited(_showAboutDialog(context)),
                     ),
+                    const SettingsExtraEntry(),
                   ],
                 );
               },
@@ -97,6 +97,57 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _showAboutDialog(BuildContext context) {
+    final messenger = ScaffoldMessenger.of(context);
+    return showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+          content: const SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '本软件(海狸猫文件)为免费，开源作品，开源地址如下：',
+                  style: TextStyle(fontSize: 15, height: 1.4),
+                ),
+                SizedBox(height: 10),
+                SelectableText(
+                  _openSourceUrl,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.35,
+                    color: Color(0xFF1A5FAD),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(
+                  const ClipboardData(text: _openSourceUrl),
+                );
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('已复制开源地址')),
+                );
+              },
+              child: const Text('复制链接'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
     );
   }
 

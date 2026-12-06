@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart'
     as permission_handler;
 
 import '../common/app_logger.dart';
+import '../common/key_value_store.dart';
 import '../storage/storage_access_diagnostics.dart';
 
 /// 本机权限申请/检查。
@@ -17,7 +18,11 @@ class PermissionService {
   static const _notifChannel =
       MethodChannel('com.hailimaofiles/notification_permission');
 
+  /// 首次冷启动是否已自动弹过存储权限（含 MES）；避免每次打开都跳系统设置页。
+  static const storageFirstLaunchPromptedKey = 'storage_first_launch_prompted';
+
   int? _androidSdkCache;
+  bool _firstLaunchPromptStarted = false;
 
   Future<bool> requestStoragePermission() async {
     final status = await permission_handler.Permission.storage.request();
@@ -70,6 +75,61 @@ class PermissionService {
     } on PlatformException {
       return false;
     }
+  }
+
+  /// 首次打开 APP 时申请存储（媒体 + storage + MES）。
+  ///
+  /// **必须在有 Activity 的 UI 线程**调用；仅 Android；每个安装生命周期自动弹一次。
+  /// 设置页 / NAS 开启 / 目录树仍可再次 [requestAllStorageForNas]。
+  Future<void> ensurePromptedOnFirstLaunch(KeyValueStore kv) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    if (_firstLaunchPromptStarted) return;
+    if (kv.getBool(storageFirstLaunchPromptedKey) == true) return;
+    _firstLaunchPromptStarted = true;
+
+    AppLogger.log('first-launch storage prompt begin', scope: 'storage_perm');
+    try {
+      if (await _hasFilesAccessAlready()) {
+        await kv.setBool(storageFirstLaunchPromptedKey, true);
+        AppLogger.log(
+          'first-launch storage already granted, skip request',
+          scope: 'storage_perm',
+        );
+        return;
+      }
+      // 先落标记，避免并发/杀进程重入导致反复跳「所有文件访问」设置页。
+      await kv.setBool(storageFirstLaunchPromptedKey, true);
+      final result = await requestAllStorageForNas();
+      await StorageAccessDiagnostics.logSnapshot('after_first_launch_storage');
+      AppLogger.log(
+        'first-launch storage prompt done',
+        scope: 'storage_perm',
+        details: {
+          'filesAccessOk': result.filesAccessOk,
+          'mediaOk': result.mediaOk,
+          'manageExternalOk': result.manageExternalOk,
+          'sdkInt': result.sdkInt,
+        },
+      );
+    } catch (e, st) {
+      AppLogger.log(
+        'first-launch storage prompt failed',
+        scope: 'storage_perm',
+        error: e,
+        stackTrace: st,
+      );
+    }
+  }
+
+  Future<bool> _hasFilesAccessAlready() async {
+    final sdk = await androidSdkInt();
+    if (sdk >= 30) {
+      final status =
+          await permission_handler.Permission.manageExternalStorage.status;
+      return status.isGranted;
+    }
+    final status = await permission_handler.Permission.storage.status;
+    return status.isGranted;
   }
 
   /// NAS 开启门禁：通知 + 文件访问。**必须在有 Activity 的 UI 调用**。

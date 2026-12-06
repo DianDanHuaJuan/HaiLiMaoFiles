@@ -62,6 +62,7 @@ class StorageVolumesHandler {
                     'description': v.description,
                     'isPrimary': v.isPrimary,
                     'isRemovable': v.isRemovable,
+                    'isEmulated': v.isEmulated,
                     'writable': v.writable,
                     'state': v.state,
                     'kind': 'volume',

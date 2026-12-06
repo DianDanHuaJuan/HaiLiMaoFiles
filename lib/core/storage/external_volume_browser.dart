@@ -45,11 +45,10 @@ class ExternalVolumeBrowser {
     return list;
   }
 
-  /// 非主卷（OTG/SD）；部分机型 isRemovable 不可靠，以 !isPrimary 为准。
+  /// 非权威主卷（OTG/SD/USB）；兼容 OEM 误标 primary。
   Future<List<StorageVolumeInfo>> listExternalVolumes() async {
     final all = await listBrowsableVolumes();
-    final external =
-        all.where((v) => !v.isPrimary).toList(growable: false);
+    final external = StorageVolumeClassifier.secondaryExternals(all);
     AppLogger.log(
       'listExternalVolumes',
       scope: 'extvol',
@@ -61,6 +60,8 @@ class ExternalVolumeBrowser {
             {
               'path': v.path,
               'removable': v.isRemovable,
+              'emulated': v.isEmulated,
+              'primary': v.isPrimary,
               'writable': v.writable,
               'state': v.state,
             },

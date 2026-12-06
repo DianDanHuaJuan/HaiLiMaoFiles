@@ -32,4 +32,26 @@ class MediaScanner {
       // 扫描失败不阻断写入成功。
     }
   }
+
+  /// 写入系统公共 Pictures（[subdir] 为空则直接 Pictures/，不套子目录）。
+  Future<bool> saveImageToPublicPictures({
+    required String fileName,
+    required Uint8List bytes,
+    String mimeType = 'image/jpeg',
+    String subdir = '',
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    if (fileName.isEmpty || bytes.isEmpty) return false;
+    try {
+      final ok = await _channel.invokeMethod<bool>('saveImageToPublic', {
+        'fileName': fileName,
+        'bytes': bytes,
+        'mimeType': mimeType,
+        'subdir': subdir,
+      });
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
