@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/route_paths.dart';
@@ -108,26 +109,38 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (dialogContext) {
         return AlertDialog(
           contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
-          content: const SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '本软件(海狸猫文件)为免费，开源作品，开源地址如下：',
-                  style: TextStyle(fontSize: 15, height: 1.4),
+          content: FutureBuilder<PackageInfo>(
+            future: PackageInfo.fromPlatform(),
+            builder: (context, snapshot) {
+              final info = snapshot.data;
+              final versionLabel = info?.version ?? '读取中…';
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      '本软件(海狸猫文件)为免费，开源作品，开源地址如下：',
+                      style: TextStyle(fontSize: 15, height: 1.4),
+                    ),
+                    const SizedBox(height: 10),
+                    const SelectableText(
+                      _openSourceUrl,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.35,
+                        color: Color(0xFF1A5FAD),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      '当前版本：$versionLabel',
+                      style: const TextStyle(fontSize: 14, height: 1.35),
+                    ),
+                  ],
                 ),
-                SizedBox(height: 10),
-                SelectableText(
-                  _openSourceUrl,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.35,
-                    color: Color(0xFF1A5FAD),
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
           actions: [
             TextButton(

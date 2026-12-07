@@ -70,6 +70,7 @@ dependencies:
 
   # Device info
   device_info_plus: ^12.0.0
+  package_info_plus: ^9.0.0
   stream_channel: ^2.1.4
   flutter_foreground_task: 9.2.2
 
