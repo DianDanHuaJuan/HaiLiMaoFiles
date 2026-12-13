@@ -165,25 +165,22 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _showShareLocationSheet(BuildContext context) async {
-    final changed = await AppSheet.show<bool>(
+    final action = await AppSheet.show<_ShareLocationAction>(
       context: context,
-      heightFactor: 0.48,
-      builder: (sheetContext) => _ShareLocationSheet(
-        onChanged: () => Navigator.of(sheetContext).pop(true),
-      ),
+      heightFactor: 0.52,
+      builder: (_) => const _ShareLocationSheet(),
     );
-    if (changed == true && context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('存储位置已更新')));
+    if (action == _ShareLocationAction.openFolder && context.mounted) {
+      // 应用内直达：本机文件 → 目录访问 → 当前共享根。
+      context.go(RoutePaths.devicesSelfFilesDirectoryTree);
     }
   }
 }
 
-class _ShareLocationSheet extends StatefulWidget {
-  const _ShareLocationSheet({required this.onChanged});
+enum _ShareLocationAction { openFolder }
 
-  final VoidCallback onChanged;
+class _ShareLocationSheet extends StatefulWidget {
+  const _ShareLocationSheet();
 
   @override
   State<_ShareLocationSheet> createState() => _ShareLocationSheetState();
@@ -280,7 +277,9 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
 
   String _absoluteFromField(String field) {
     final text = _normPath(field);
-    if (text.isEmpty || text.startsWith('/')) return text;
+    if (text.isEmpty || _isAbsolutePath(text)) return text;
+    // Android：输入框常省略 `/storage/.../`，用 Download 前缀补全。
+    if (Platform.isWindows || _downloadPrefix.isEmpty) return text;
     final prefix = _downloadPrefix.endsWith('/')
         ? _downloadPrefix
         : '$_downloadPrefix/';
@@ -288,6 +287,7 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
   }
 
   Future<bool> _ensureManageStorage() async {
+    if (Platform.isWindows) return true;
     final result = await serviceLocator
         .permissionService()
         .requestAllStorageForNas();
@@ -316,12 +316,24 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
       _error = null;
     });
     try {
-      await action();
+      final root = await action();
       if (!mounted) return;
-      widget.onChanged();
+      // 切换成功后立刻刷新「当前位置」，不再关掉面板（避免必须切页才看到新路径）。
+      _rememberDownloadPrefix(root.uriOrPath);
+      _setPath(root.uriOrPath, committed: true);
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('存储位置已更新')),
+      );
     } on AppException catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.message);
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
       if (e.code == 'storage_volume_root') {
         await AppDialog.alert(
           context,
@@ -331,10 +343,27 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _error = '$e';
+      });
     }
+  }
+
+  Future<void> _openCurrentFolder() async {
+    if (_busy) return;
+    final path = _committedPath.trim();
+    if (path.isEmpty) {
+      setState(() => _error = '当前没有可用的存储位置');
+      return;
+    }
+    final type = await FileSystemEntity.type(path);
+    if (!mounted) return;
+    if (type != FileSystemEntityType.directory) {
+      setState(() => _error = '目录不存在或不可用');
+      return;
+    }
+    Navigator.of(context).pop(_ShareLocationAction.openFolder);
   }
 
   void _restoreDefault() {
@@ -370,7 +399,7 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
   /// 应用前只接受已存在、可识别的绝对目录，不替用户新建路径。
   Future<String?> _pathProblem(String path) async {
     if (path.isEmpty) return '请输入目录路径';
-    if (!path.startsWith('/')) return '路径无法对应到真实目录';
+    if (!_isAbsolutePath(path)) return '路径无法对应到真实目录';
     if (isAppPrivateStoragePath(path)) return '禁止使用应用私有目录';
     if (await isStorageVolumeRoot(path)) {
       return '不能将存储介质的根目录设为存储位置，请选择根目录下的子文件夹。';
@@ -480,6 +509,17 @@ class _ShareLocationSheetState extends State<_ShareLocationSheet> {
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
+                                )
+                              else
+                                IconButton(
+                                  tooltip: '打开当前文件夹',
+                                  onPressed: _busy || _committedPath.isEmpty
+                                      ? null
+                                      : () => unawaited(_openCurrentFolder()),
+                                  icon: const Icon(
+                                    Icons.folder_open_rounded,
+                                    color: _primary,
+                                  ),
                                 ),
                             ],
                           ),
@@ -558,15 +598,25 @@ class _FloatPathButton extends StatelessWidget {
 
 String _normPath(String path) {
   var value = path.trim().replaceAll('\\', '/');
-  while (value.length > 1 && value.endsWith('/')) {
+  // Windows 盘符根如 `D:/` 需保留末尾形态由上层处理；普通路径去尾斜杠。
+  while (value.length > 1 &&
+      value.endsWith('/') &&
+      !(value.length == 3 && value[1] == ':')) {
     value = value.substring(0, value.length - 1);
   }
   return value;
 }
 
-/// 从 `Download` 起显示，去掉它前面的存储根。
+bool _isAbsolutePath(String path) {
+  final full = _normPath(path);
+  if (full.startsWith('/')) return true;
+  return RegExp(r'^[a-zA-Z]:/').hasMatch(full);
+}
+
+/// 从 `Download` 起显示，去掉它前面的存储根（Android）；Windows 显示完整路径。
 String _shortStoragePath(String path) {
   final full = _normPath(path);
+  if (Platform.isWindows) return full;
   final at = full.indexOf('/Download');
   if (at < 0) return full;
   return full.substring(at + 1);
@@ -574,6 +624,7 @@ String _shortStoragePath(String path) {
 
 String _prefixBeforeDownload(String path) {
   final full = _normPath(path);
+  if (Platform.isWindows) return '';
   final at = full.indexOf('/Download');
   if (at < 0) return '';
   return full.substring(0, at + 1);

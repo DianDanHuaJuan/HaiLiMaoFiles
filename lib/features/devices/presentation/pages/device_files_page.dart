@@ -25,18 +25,25 @@ class DeviceFilesPage extends StatelessWidget {
     required this.isSelf,
     this.peerId,
     this.peerTitle,
+    this.initialDirectoryTree = false,
   });
 
   final bool isSelf;
   final String? peerId;
   final String? peerTitle;
 
+  /// 为 true 时进入后直接打开「目录访问 → 当前共享根」（设置页打开存储位置）。
+  final bool initialDirectoryTree;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) =>
-          DeviceFilesCubit(isSelf: isSelf, peerId: peerId, peerTitle: peerTitle)
-            ..start(),
+      create: (_) => DeviceFilesCubit(
+            isSelf: isSelf,
+            peerId: peerId,
+            peerTitle: peerTitle,
+            initialDirectoryTree: initialDirectoryTree,
+          )..start(),
       child: const _DeviceFilesView(),
     );
   }
@@ -1671,7 +1678,7 @@ class _ExitGridSelectionOffFilesState extends State<_ExitGridSelectionOffFiles> 
     gridSelectionChrome.publish(
       count: state.selected.length,
       canDownload: cubit.canDownload,
-      onDownload: () => unawaited(cubit.downloadSelected()),
+      onDownload: () => unawaited(_downloadSelected(context, cubit)),
       onDelete: () async {
         await cubit.deleteSelected();
       },
@@ -1884,7 +1891,7 @@ Future<void> _showPeerFileActions(
                   child: FilledButton.icon(
                     onPressed: () {
                       Navigator.of(dialogContext).pop();
-                      unawaited(cubit.downloadEntry(entry));
+                      unawaited(_downloadPeerEntry(context, cubit, entry));
                     },
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF3D8A5A),
@@ -1895,7 +1902,7 @@ Future<void> _showPeerFileActions(
                       ),
                     ),
                     icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('下载'),
+                    label: Text(entry.isDirectory ? '下载文件夹' : '下载'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -2016,6 +2023,45 @@ class _SelectionCountStrip extends StatelessWidget {
   }
 }
 
+Future<void> _downloadPeerEntry(
+  BuildContext context,
+  DeviceFilesCubit cubit,
+  FileEntry entry,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (entry.isDirectory) {
+    final n = await cubit.enqueueFolderDownload(entry);
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          n > 0 ? '已加入 $n 个文件到下载队列（保留文件夹结构）' : '文件夹为空或无法列举',
+        ),
+      ),
+    );
+    return;
+  }
+  final ok = await cubit.downloadEntry(entry);
+  if (!context.mounted) return;
+  messenger.showSnackBar(
+    SnackBar(content: Text(ok ? '已加入下载队列' : '下载失败')),
+  );
+}
+
+Future<void> _downloadSelected(
+  BuildContext context,
+  DeviceFilesCubit cubit,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final n = await cubit.downloadSelected();
+  if (!context.mounted) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(n > 0 ? '已加入 $n 个文件到下载队列' : '没有可下载的文件'),
+    ),
+  );
+}
+
 Future<void> _promptRenameEntry(BuildContext context, FileEntry entry) async {
   final cubit = context.read<DeviceFilesCubit>();
   final name = await AppDialog.prompt(
@@ -2075,7 +2121,7 @@ class _DirectoryTreeSelectionBar extends StatelessWidget {
                 TextButton(
                   onPressed: count == 0
                       ? null
-                      : () => cubit.downloadSelected(),
+                      : () => unawaited(_downloadSelected(context, cubit)),
                   child: const Text('下载'),
                 ),
               if (count == 1)

@@ -14,6 +14,7 @@ import '../../../../core/file_provider/share_category_files.dart';
 import '../../../../core/protocol/nas_api_paths.dart';
 import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
+import '../../../../core/storage/share_receive_paths.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_volumes.dart';
 import '../../../../core/storage/windows_sensitive_paths.dart';
@@ -198,6 +199,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     required this.isSelf,
     this.peerId,
     this.peerTitle,
+    this.initialDirectoryTree = false,
   }) : super(const DeviceFilesState());
 
   static const pageSize = 120;
@@ -205,6 +207,9 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   final bool isSelf;
   final String? peerId;
   final String? peerTitle;
+
+  /// 启动时切入目录树并停在当前共享根（设置页「打开当前存储位置」）。
+  final bool initialDirectoryTree;
 
   late final FileProvider _provider;
   List<StorageRoot> _localRoots = const [];
@@ -359,6 +364,10 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         await serviceLocator.offerAcceptService();
         await serviceLocator.peerWsSession().enter(id);
       } catch (_) {}
+    }
+    if (initialDirectoryTree && isSelf) {
+      await setAccessMode(BrowseAccessMode.directoryTree);
+      return;
     }
     await refresh();
   }
@@ -1715,6 +1724,17 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
   bool get canDelete => true;
 
   Future<bool> downloadEntry(FileEntry entry) async {
+    if (!canDownload) return false;
+    if (entry.isDirectory) {
+      return (await enqueueFolderDownload(entry)) > 0;
+    }
+    return _enqueueFileDownload(entry);
+  }
+
+  Future<bool> _enqueueFileDownload(
+    FileEntry entry, {
+    String? localRelativeDir,
+  }) async {
     if (!canDownload || entry.isDirectory) return false;
     try {
       await serviceLocator.nasTransferService().enqueueDownload(
@@ -1723,6 +1743,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         relativePath: entry.relativePath,
         fileName: entry.name,
         sizeBytes: entry.sizeBytes,
+        localRelativeDir: localRelativeDir,
       );
       return true;
     } catch (e) {
@@ -1731,9 +1752,54 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
     }
   }
 
+  /// 递归列举文件夹并入队下载，本机落在 `下载/<夹名>/…` 保留相对结构。
+  Future<int> enqueueFolderDownload(FileEntry folder) async {
+    if (!canDownload || !folder.isDirectory) return 0;
+    try {
+      final files = await collectShareCategoryFiles(
+        listDirectory: (path) => _provider.list(
+          rootId: folder.rootId,
+          path: path,
+        ),
+        include: (_) => true,
+        startPath: folder.relativePath,
+        maxDirs: 500,
+        maxDepth: 16,
+      );
+      if (files.isEmpty) return 0;
+      await ensureShareStorageReady();
+      final prefix = folder.relativePath
+          .replaceAll('\\', '/')
+          .replaceAll(RegExp(r'/+$'), '');
+      var n = 0;
+      for (final file in files) {
+        var rel = file.relativePath.replaceAll('\\', '/');
+        if (prefix.isNotEmpty) {
+          if (rel == prefix) continue;
+          if (rel.startsWith('$prefix/')) {
+            rel = rel.substring(prefix.length + 1);
+          }
+        }
+        final slash = rel.lastIndexOf('/');
+        final parent = slash < 0 ? '' : rel.substring(0, slash);
+        final localDir = ShareReceivePaths.folderDownloadRelativeDir(
+          folderName: folder.name,
+          relativeParentUnderFolder: parent,
+        );
+        if (await _enqueueFileDownload(file, localRelativeDir: localDir)) {
+          n++;
+        }
+      }
+      return n;
+    } catch (e) {
+      emit(state.copyWith(error: '$e'));
+      return 0;
+    }
+  }
+
   Future<int> downloadSelected() async {
     if (!canDownload) return 0;
-    final entries = selectedEntries().where((e) => !e.isDirectory).toList();
+    final entries = selectedEntries().toList();
     if (entries.isEmpty) return 0;
     emit(state.copyWith(busy: true, clearError: true));
     var n = 0;
@@ -1741,7 +1807,11 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
       // 开下前只申请一次公共目录权限，避免并发任务各自 request 撞车。
       await ensureShareStorageReady();
       for (final entry in entries) {
-        if (await downloadEntry(entry)) n++;
+        if (entry.isDirectory) {
+          n += await enqueueFolderDownload(entry);
+        } else if (await _enqueueFileDownload(entry)) {
+          n++;
+        }
       }
       emit(state.copyWith(busy: false, selectionMode: false, selected: {}));
       return n;
@@ -1787,7 +1857,7 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
             directory: state.path,
           );
         } else {
-          // 媒体墙：一律落共享根。
+          // 媒体墙：一律落共享根四分类。
           await nas.enqueueUpload(
             peerFingerprint: peerId!,
             localPath: f.path,
@@ -1800,6 +1870,9 @@ class DeviceFilesCubit extends Cubit<DeviceFilesState>
         n++;
       }
       emit(state.copyWith(busy: false));
+      if (n > 0 && state.isDirectoryTree) {
+        await refresh();
+      }
       return n;
     } catch (e) {
       emit(state.copyWith(busy: false, error: '$e'));

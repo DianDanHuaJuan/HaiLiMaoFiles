@@ -509,22 +509,30 @@ class RenameHandler {
   }
 }
 
-/// PUT /api/v1/files/upload?name= —— 流式写入共享根四分类（按文件名归类）。
+/// PUT /api/v1/files/upload?name=&rootId=&dir=
+///
+/// - 带 [rootId]+[dir]：写入浏览中的目标目录（目录树）
+/// - 不带目标目录：共享根四分类（媒体墙）
 class FileUploadHandler {
   static const path = NasApiPaths.filesUpload;
 
   FileUploadHandler({
     required this.openReceiveSink,
     required this.notifyWritten,
+    this.shareScope,
   });
 
   /// 打开共享根落盘 sink（本机作为接收方边收边写）。
+  ///
+  /// [relativeDir] 为 null 走四分类；非 null 写入该相对目录。
   final Future<({IOSink sink, ShareWriteResult result})> Function({
     required String preferredFileName,
     int? expectedLength,
+    String? relativeDir,
   }) openReceiveSink;
 
   final Future<void> Function(String absolutePath) notifyWritten;
+  final NasShareScope? shareScope;
 
   Handler get handler => (Request request) async {
         final peer = request.context[peerKey] as Peer?;
@@ -537,10 +545,18 @@ class FileUploadHandler {
         }
         final fileName = p.basename(name);
         final rootId = request.url.queryParameters['rootId'] ?? '';
+        final dir = (request.url.queryParameters['dir'] ?? '')
+            .replaceAll('\\', '/')
+            .trim();
+        final placed = rootId.isNotEmpty;
         final expectedLength =
             request.contentLength != null && request.contentLength! > 0
                 ? request.contentLength
                 : null;
+
+        if (dir.isNotEmpty && SharePathResolver.isUnsafeName(dir)) {
+          return Response.forbidden('invalid dir');
+        }
 
         if (rootId.startsWith(ExternalVolumeBrowser.rootIdPrefix)) {
           final browser = ExternalVolumeBrowser();
@@ -548,10 +564,18 @@ class FileUploadHandler {
           if (vol == null || vol.isEmpty) {
             return Response.badRequest(body: 'invalid external root');
           }
+          if (shareScope?.isCustom == true) {
+            final parentPath = dir.isEmpty
+                ? vol
+                : p.join(vol, dir.replaceAll('/', p.separator));
+            if (!shareScope!.allows(parentPath)) {
+              return Response.forbidden('denied');
+            }
+          }
           try {
             final stored = await browser.writeFileFromStream(
               volumePath: vol,
-              relativeDir: request.url.queryParameters['dir'] ?? '',
+              relativeDir: dir,
               fileName: fileName,
               stream: request.read(),
               expectedLength: expectedLength,
@@ -575,12 +599,44 @@ class FileUploadHandler {
           }
         }
 
+        if (shareScope?.isCustom == true && placed) {
+          if (dir.isEmpty) {
+            return Response.badRequest(body: 'dir required for custom scope');
+          }
+          try {
+            final stored = await shareScope!.writeFileFromStream(
+              relativeDir: dir,
+              fileName: fileName,
+              stream: request.read(),
+              expectedLength: expectedLength,
+            );
+            if (stored == null) {
+              return Response.notFound('directory not found or denied');
+            }
+            return Response.ok(
+              jsonEncode({
+                'ok': true,
+                'name': stored,
+                'rootId': rootId,
+              }),
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          } catch (e) {
+            return Response.internalServerError(
+              body: '$e',
+              headers: {'content-type': 'text/plain; charset=utf-8'},
+            );
+          }
+        }
+
         IOSink? sink;
         ShareWriteResult? written;
         try {
           final opened = await openReceiveSink(
             preferredFileName: fileName,
             expectedLength: expectedLength,
+            // 目录树带 rootId：写入 dir（可为空=共享根顶）；媒体墙不带 rootId：四分类。
+            relativeDir: placed ? dir : null,
           );
           sink = opened.sink;
           written = opened.result;

@@ -140,29 +140,50 @@ class NasTransferService {
   static String encodeRemotePath({
     required String rootId,
     required String relativePath,
-  }) =>
-      jsonEncode({'rootId': rootId, 'path': relativePath});
+    String? localRelativeDir,
+  }) {
+    final map = <String, dynamic>{
+      'rootId': rootId,
+      'path': relativePath,
+    };
+    final localDir = localRelativeDir?.replaceAll('\\', '/').trim();
+    if (localDir != null && localDir.isNotEmpty) {
+      map['localDir'] = localDir;
+    }
+    return jsonEncode(map);
+  }
 
-  static ({String rootId, String path})? decodeRemotePath(String? raw) {
+  static ({String rootId, String path, String? localDir})? decodeRemotePath(
+    String? raw,
+  ) {
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
       final rootId = m['rootId'] as String? ?? '';
       final path = m['path'] as String? ?? '';
       if (rootId.isEmpty || path.isEmpty) return null;
-      return (rootId: rootId, path: path);
+      final localDir = (m['localDir'] as String?)?.replaceAll('\\', '/').trim();
+      return (
+        rootId: rootId,
+        path: path,
+        localDir: (localDir == null || localDir.isEmpty) ? null : localDir,
+      );
     } catch (_) {
       return null;
     }
   }
 
   /// 从对端下载到本机共享根。
+  ///
+  /// [localRelativeDir] 非空时写入该相对目录（整夹下载保结构）；
+  /// 否则按文件名归入四分类。
   Future<String> enqueueDownload({
     required String peerFingerprint,
     required String rootId,
     required String relativePath,
     required String fileName,
     int sizeBytes = 0,
+    String? localRelativeDir,
   }) async {
     await ensureColdStartCleanup();
     final id = _newId('nasdl');
@@ -176,7 +197,11 @@ class NasTransferService {
       sizeBytes: sizeBytes,
       createdAtMs: now,
       updatedAtMs: now,
-      remotePath: encodeRemotePath(rootId: rootId, relativePath: relativePath),
+      remotePath: encodeRemotePath(
+        rootId: rootId,
+        relativePath: relativePath,
+        localRelativeDir: localRelativeDir,
+      ),
     );
     await (await _tasks).upsert(task);
     _schedule(id, download: true);
@@ -290,10 +315,13 @@ class NasTransferService {
 
     String? destPath;
     try {
+      final localDir = remote.localDir;
       final opened = await _writer.openWriteSink(
         preferredFileName: task.fileName,
         expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-        relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
+        relativeDir: (localDir != null && localDir.isNotEmpty)
+            ? localDir
+            : ShareReceivePaths.relativeDirFor(fileName: task.fileName),
       );
       await opened.sink.close();
       destPath = opened.result.absolutePath;

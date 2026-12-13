@@ -6,6 +6,7 @@ import com.hailimaofiles.bridge.BatteryOptimizationBridge
 import com.hailimaofiles.bridge.MediaStoreBridge
 import com.hailimaofiles.bridge.MulticastLockBridge
 import com.hailimaofiles.bridge.NasForegroundTaskLifecycleListener
+import com.hailimaofiles.bridge.OpenFolderBridge
 import com.hailimaofiles.bridge.PresenceKeepAliveBridge
 import com.hailimaofiles.bridge.StorageVolumesBridge
 import com.hailimaofiles.bridge.SystemStatsBridge
@@ -33,6 +34,7 @@ class HailimaoApplication : Application() {
         MulticastLockBridge.register(flutterEngine)
         SystemStatsBridge.register(flutterEngine)
         StorageVolumesBridge.register(flutterEngine)
+        OpenFolderBridge.register(flutterEngine)
         PresenceKeepAliveBridge.register(flutterEngine)
         VendorInfoBridge.register(flutterEngine)
         ThumbnailBridge.register(flutterEngine)

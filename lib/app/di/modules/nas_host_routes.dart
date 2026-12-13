@@ -83,13 +83,16 @@ void mountNasHostRoutes({
   router.put(
     FileUploadHandler.path,
     FileUploadHandler(
+      shareScope: shareScope,
       openReceiveSink: ({
         required String preferredFileName,
         int? expectedLength,
+        String? relativeDir,
       }) =>
           inboxCatalog.openReceiveSink(
             preferredFileName: preferredFileName,
             expectedLength: expectedLength,
+            relativeDir: relativeDir,
           ),
       notifyWritten: inboxCatalog.notifyWritten,
     ).handler,

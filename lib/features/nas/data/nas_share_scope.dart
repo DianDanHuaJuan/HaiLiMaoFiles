@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../../core/common/key_value_store.dart';
+import '../../../core/storage/incomplete_file.dart';
+import '../../../core/transfer/stream_transfer_tuning.dart';
 
 /// 本机作为 NAS 时，对端能读到的范围。
 ///
@@ -174,6 +176,65 @@ class NasShareScope {
       return b.modifiedAtMs.compareTo(a.modifiedAtMs);
     });
     return out;
+  }
+
+  /// 流式写入自定义共享槽位下某相对目录（边收边写）。重名自动加序号。
+  Future<String?> writeFileFromStream({
+    required String relativeDir,
+    required String fileName,
+    required Stream<List<int>> stream,
+    int? expectedLength,
+  }) async {
+    if (!isCustom) return null;
+    final dirRel = relativeDir.replaceAll('\\', '/').trim();
+    final baseName = p.basename(fileName.replaceAll('\\', '/')).trim();
+    if (dirRel.isEmpty ||
+        dirRel.contains('..') ||
+        dirRel.startsWith('/') ||
+        baseName.isEmpty ||
+        baseName == '.' ||
+        baseName == '..' ||
+        baseName.contains('\x00')) {
+      return null;
+    }
+    final absDir = absoluteFor(dirRel);
+    if (absDir == null || !allows(absDir)) return null;
+    final dir = Directory(absDir);
+    if (!await dir.exists()) return null;
+    final stored = await _uniqueFileName(dir, baseName);
+    final file = File(p.join(dir.path, stored));
+    final sink = file.openWrite();
+    try {
+      await for (final chunk
+          in StreamTransferTuning.bufferUploadStream(stream)) {
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      final len = await file.length();
+      if (len <= 0) {
+        await discardIncompleteFile(file.path);
+        return null;
+      }
+      return stored;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      await discardIncompleteFile(file.path);
+      rethrow;
+    }
+  }
+
+  Future<String> _uniqueFileName(Directory dir, String preferred) async {
+    if (!await File(p.join(dir.path, preferred)).exists()) return preferred;
+    final stem = p.basenameWithoutExtension(preferred);
+    final ext = p.extension(preferred);
+    for (var i = 1; i < 10000; i++) {
+      final name = '$stem ($i)$ext';
+      if (!await File(p.join(dir.path, name)).exists()) return name;
+    }
+    return '$stem (${DateTime.now().millisecondsSinceEpoch})$ext';
   }
 
   /// 删除槽位下的文件或子目录。不删除已选文件夹本身。
