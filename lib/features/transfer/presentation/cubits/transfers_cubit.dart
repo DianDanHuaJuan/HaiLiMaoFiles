@@ -101,6 +101,11 @@ class TransfersCubit extends Cubit<TransfersState> {
     }
   }
 
+  Future<void> cancelTask(String id) async {
+    await serviceLocator.nasTransferService().cancel(id);
+    await refresh(silent: true);
+  }
+
   Future<void> clearDone() async {
     final store = await serviceLocator.transferTaskStore();
     for (final t in state.recent) {

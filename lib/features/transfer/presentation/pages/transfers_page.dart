@@ -73,11 +73,23 @@ class _TransfersView extends StatelessWidget {
                 ),
               if (state.active.isNotEmpty) ...[
                 const _SectionHeader(title: '正在处理'),
-                for (final task in state.active) _TaskTile(task: task),
+                for (final task in state.active)
+                  _TaskTile(
+                    task: task,
+                    onCancel: () => context.read<TransfersCubit>().cancelTask(
+                          task.id,
+                        ),
+                  ),
               ],
               if (state.queued.isNotEmpty) ...[
                 const _SectionHeader(title: '等待处理'),
-                for (final task in state.queued) _TaskTile(task: task),
+                for (final task in state.queued)
+                  _TaskTile(
+                    task: task,
+                    onCancel: () => context.read<TransfersCubit>().cancelTask(
+                          task.id,
+                        ),
+                  ),
               ],
               if (state.recent.isNotEmpty) ...[
                 const _SectionHeader(title: '最近记录'),
@@ -117,10 +129,12 @@ class _TaskTile extends StatelessWidget {
   const _TaskTile({
     required this.task,
     this.showHistoryMeta = false,
+    this.onCancel,
   });
 
   final TransferTask task;
   final bool showHistoryMeta;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -140,11 +154,14 @@ class _TaskTile extends StatelessWidget {
         side: const BorderSide(color: Color(0xFFE7E3DA)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(_iconFor(task.type), color: scheme.primary, size: 22),
+            Padding(
+              padding: const EdgeInsets.only(left: 8, top: 2),
+              child: Icon(_iconFor(task.type), color: scheme.primary, size: 22),
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -199,6 +216,12 @@ class _TaskTile extends StatelessWidget {
                 ],
               ),
             ),
+            if (onCancel != null)
+              IconButton(
+                tooltip: '取消',
+                onPressed: onCancel,
+                icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
+              ),
           ],
         ),
       ),
