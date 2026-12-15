@@ -81,11 +81,11 @@ class TransfersCubit extends Cubit<TransfersState> {
       }
 
       final store = await serviceLocator.transferTaskStore();
-      final allRecent = await store.listRecent();
+      final allRecent = await store.listRecent(limit: 20);
       final recent = [
         for (final t in allRecent)
           if (!liveIds.contains(t.id)) t,
-      ];
+      ].take(20).toList();
 
       emit(
         state.copyWith(

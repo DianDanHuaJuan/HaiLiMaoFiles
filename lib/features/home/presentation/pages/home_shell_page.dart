@@ -5,8 +5,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/ui/app_dialog.dart';
+import '../../../transfer/presentation/widgets/transfer_live_hint.dart';
 import '../grid_selection_chrome.dart';
-import '../widgets/transfer_floating_bubble.dart';
 
 /// 三导航壳：概览/设备/设置（doc/04 §1.1）。
 /// 底栏视觉对齐旧客户端自定义导航（白底、72+inset、选中绿）。
@@ -35,13 +35,7 @@ class HomeShellPage extends StatelessWidget {
       // 默认 true 会在键盘动画里逐帧压矮 body，并清掉子树的 viewInsets。
       // 聊天页因此整表重排。键盘避让交给当前页（聊天输入栏 / 配对页自己的 Scaffold）。
       resizeToAvoidBottomInset: false,
-      body: Stack(
-        children: [
-          navigationShell,
-          // 有 live 上下传时显示；点进 /transfers。底栏进度条已退役，避免双入口。
-          const TransferFloatingBubble(),
-        ],
-      ),
+      body: navigationShell,
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.white,
@@ -126,6 +120,8 @@ class _BottomNavigationBar extends StatelessWidget {
             label: '设置',
             selected: selectedIndex == 2,
             onTap: () => onSelect(2),
+            // 有后台传输时在设置图标旁提示；点设置进页内「传输列表」。
+            badge: const TransferLiveHint(size: 20, iconSize: 13),
           ),
         ],
       ),
@@ -139,12 +135,14 @@ class _NavigationItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badge,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Widget? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -161,8 +159,24 @@ class _NavigationItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 23),
-            const SizedBox(height: 4),
+            SizedBox(
+              width: 36,
+              height: 26,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Icon(icon, color: color, size: 23),
+                  if (badge != null)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: badge!,
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(

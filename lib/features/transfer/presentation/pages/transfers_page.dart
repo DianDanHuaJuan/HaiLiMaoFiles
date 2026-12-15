@@ -81,7 +81,8 @@ class _TransfersView extends StatelessWidget {
               ],
               if (state.recent.isNotEmpty) ...[
                 const _SectionHeader(title: '最近记录'),
-                for (final task in state.recent) _TaskTile(task: task),
+                for (final task in state.recent)
+                  _TaskTile(task: task, showHistoryMeta: true),
               ],
             ],
           );
@@ -113,9 +114,13 @@ class _SectionHeader extends StatelessWidget {
 }
 
 class _TaskTile extends StatelessWidget {
-  const _TaskTile({required this.task});
+  const _TaskTile({
+    required this.task,
+    this.showHistoryMeta = false,
+  });
 
   final TransferTask task;
+  final bool showHistoryMeta;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +130,7 @@ class _TaskTile extends StatelessWidget {
         : null;
     final showProgress = task.state == TransferTaskState.transferring ||
         (task.state == TransferTaskState.accepted && task.bytesTransferred > 0);
+    final whenMs = task.updatedAtMs ?? task.createdAtMs;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
@@ -155,7 +161,9 @@ class _TaskTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${_typeLabel(task.type)} · ${_stateLabel(task.state)}',
+                    showHistoryMeta
+                        ? '${_typeLabel(task.type)} · ${_stateLabel(task.state)} · ${_sizeLabel(task.sizeBytes)} · ${_timeLabel(whenMs)}'
+                        : '${_typeLabel(task.type)} · ${_stateLabel(task.state)}',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -222,8 +230,24 @@ class _TaskTile extends StatelessWidget {
       };
 
   String _sizeLabel(int n) {
+    if (n <= 0) return '—';
     if (n < 1024) return '$n B';
     if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(1)} KB';
-    return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
+    if (n < 1024 * 1024 * 1024) {
+      return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(n / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
+  String _timeLabel(int ms) {
+    if (ms <= 0) return '—';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    final y = dt.year.toString().padLeft(4, '0');
+    final mo = dt.month.toString().padLeft(2, '0');
+    final dd = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final ss = dt.second.toString().padLeft(2, '0');
+    return '$y-$mo-$dd $hh:$mm:$ss';
   }
 }

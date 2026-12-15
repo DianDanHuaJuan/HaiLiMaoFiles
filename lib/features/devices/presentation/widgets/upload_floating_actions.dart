@@ -8,7 +8,7 @@ import '../../../../core/transfer/nas_transfer_service.dart';
 
 /// 对端文件页的上传悬浮球：可拖动，点开后横向展开相册/文件。
 ///
-/// 上传进度改由壳层传输悬浮球 / 传输列表展示；此处上传中隐藏悬浮球。
+/// 上传进度改由设置页「传输列表」展示；此处上传中隐藏悬浮球。
 class UploadFloatingActions extends StatefulWidget {
   const UploadFloatingActions({
     super.key,

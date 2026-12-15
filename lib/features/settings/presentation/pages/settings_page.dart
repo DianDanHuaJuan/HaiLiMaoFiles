@@ -17,9 +17,10 @@ import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_root_store.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
+import '../../../transfer/presentation/widgets/transfer_live_hint.dart';
 import '../widgets/settings_extra_entry.dart';
 
-/// 设置页（Tab2）：仅设备身份 / 存储位置 / 文件备份 / 关于。
+/// 设置页（Tab2）：设备身份 / 存储位置 / 文件备份 / 传输列表 / 关于。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -84,6 +85,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       icon: Icons.backup_outlined,
                       title: '文件备份',
                       onTap: () => context.push(RoutePaths.backupPlans),
+                    ),
+                    SettingsEntryTile(
+                      icon: Icons.swap_vert_circle_outlined,
+                      title: '传输列表',
+                      trailing: const TransferLiveHint(),
+                      onTap: () => context.push(RoutePaths.transfers),
                     ),
                     SettingsEntryTile(
                       icon: Icons.info_outline,
