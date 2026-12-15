@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../common/app_exception.dart';
 import 'media_library_service.dart';
 import 'media_scanner.dart';
 import 'share_receive_paths.dart';
@@ -57,21 +58,37 @@ class InboxCatalogService {
     return written;
   }
 
-  /// 大文件流式落盘到四分类；调用方负责写入并 close sink，完成后应调用 [notifyWritten]。
+  /// 大文件流式落盘。
+  ///
+  /// - [relativeDir] 为 null：按 MIME/文件名归入四分类（媒体墙 / 无目标目录）。
+  /// - [relativeDir] 非 null：写入共享根下该相对目录（目录树当前路径；可为空串表示根）。
   Future<({IOSink sink, ShareWriteResult result})> openReceiveSink({
     required String preferredFileName,
     int? expectedLength,
     String? mimeType,
+    String? relativeDir,
   }) async {
-    await ensureCategoryFolders();
     final name = p.basename(preferredFileName);
+    final String dir;
+    if (relativeDir == null) {
+      await ensureCategoryFolders();
+      dir = ShareReceivePaths.relativeDirFor(
+        mimeType: mimeType,
+        fileName: name,
+      );
+    } else {
+      dir = relativeDir.replaceAll('\\', '/').trim();
+      if (dir.contains('..') || dir.startsWith('/')) {
+        throw const AppException(
+          code: 'storage_bad_path',
+          message: '非法上传目录',
+        );
+      }
+    }
     return shareWriter.openWriteSink(
       preferredFileName: name,
       expectedLength: expectedLength,
-      relativeDir: ShareReceivePaths.relativeDirFor(
-        mimeType: mimeType,
-        fileName: name,
-      ),
+      relativeDir: dir,
     );
   }
 

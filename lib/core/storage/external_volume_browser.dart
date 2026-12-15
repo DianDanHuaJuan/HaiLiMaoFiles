@@ -45,11 +45,10 @@ class ExternalVolumeBrowser {
     return list;
   }
 
-  /// 非主卷（OTG/SD）；部分机型 isRemovable 不可靠，以 !isPrimary 为准。
+  /// 非权威主卷（OTG/SD/USB）；兼容 OEM 误标 primary。
   Future<List<StorageVolumeInfo>> listExternalVolumes() async {
     final all = await listBrowsableVolumes();
-    final external =
-        all.where((v) => !v.isPrimary).toList(growable: false);
+    final external = StorageVolumeClassifier.secondaryExternals(all);
     AppLogger.log(
       'listExternalVolumes',
       scope: 'extvol',
@@ -61,6 +60,8 @@ class ExternalVolumeBrowser {
             {
               'path': v.path,
               'removable': v.isRemovable,
+              'emulated': v.isEmulated,
+              'primary': v.isPrimary,
               'writable': v.writable,
               'state': v.state,
             },
@@ -255,6 +256,79 @@ class ExternalVolumeBrowser {
       return (ok: true, relativePath: rel, error: null);
     } catch (_) {
       return (ok: false, relativePath: null, error: 'create failed');
+    }
+  }
+
+  /// 同目录重命名文件或文件夹；不覆盖已存在目标。
+  Future<({bool ok, String? relativePath, String? error})> renameEntry({
+    required String volumePath,
+    required String parentRelativePath,
+    required String fromName,
+    required String toName,
+  }) async {
+    final root = _normalizePosixVolumePath(volumePath);
+    if (root.isEmpty || !await isVolumeMounted(root)) {
+      return (ok: false, relativePath: null, error: 'volume unavailable');
+    }
+    final parent = parentRelativePath.replaceAll('\\', '/').trim();
+    if (parent.contains('..') ||
+        parent.startsWith('/') ||
+        parent.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid path');
+    }
+    final from = p.basename(fromName.replaceAll('\\', '/')).trim();
+    final to = p.basename(toName.replaceAll('\\', '/')).trim();
+    if (from.isEmpty ||
+        to.isEmpty ||
+        from == '.' ||
+        from == '..' ||
+        to == '.' ||
+        to == '..' ||
+        from.contains('\x00') ||
+        to.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid name');
+    }
+    if (from == to) {
+      final rel = parent.isEmpty ? from : '$parent/$from';
+      return (ok: true, relativePath: rel, error: null);
+    }
+    final parentAbs = parent.isEmpty
+        ? root
+        : _normalizePosixVolumePath(
+            p.join(root, parent.replaceAll('/', p.separator)),
+          );
+    if (parentAbs != root && !parentAbs.startsWith('$root/')) {
+      return (ok: false, relativePath: null, error: 'out of scope');
+    }
+    final parentDir = Directory(parentAbs.replaceAll('/', p.separator));
+    final fromAbs = p.normalize(p.join(parentDir.path, from));
+    final toAbs = p.normalize(p.join(parentDir.path, to));
+    final fromPosix = _normalizePosixVolumePath(fromAbs);
+    final toPosix = _normalizePosixVolumePath(toAbs);
+    if ((fromPosix != root && !fromPosix.startsWith('$root/')) ||
+        (toPosix != root && !toPosix.startsWith('$root/'))) {
+      return (ok: false, relativePath: null, error: 'out of scope');
+    }
+    final fromType = await FileSystemEntity.type(fromAbs, followLinks: false);
+    if (fromType == FileSystemEntityType.notFound) {
+      return (ok: false, relativePath: null, error: 'not found');
+    }
+    final toType = await FileSystemEntity.type(toAbs, followLinks: false);
+    final caseOnly = from.toLowerCase() == to.toLowerCase() && from != to;
+    if (toType != FileSystemEntityType.notFound && !caseOnly) {
+      final rel = parent.isEmpty ? to : '$parent/$to';
+      return (ok: false, relativePath: rel, error: 'exists');
+    }
+    try {
+      if (fromType == FileSystemEntityType.directory) {
+        await Directory(fromAbs).rename(toAbs);
+      } else {
+        await File(fromAbs).rename(toAbs);
+      }
+      final rel = parent.isEmpty ? to : '$parent/$to';
+      return (ok: true, relativePath: rel, error: null);
+    } catch (_) {
+      return (ok: false, relativePath: null, error: 'rename failed');
     }
   }
 

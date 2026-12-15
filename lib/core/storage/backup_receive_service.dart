@@ -36,10 +36,14 @@ class BackupReceiveService {
     }
   }
 
-  /// 目标分类下是否已有同名文件（文件名去重，不做内容哈希）。
+  /// 目标分类下是否已有「同名且同大小」的文件（不做内容哈希）。
+  ///
+  /// [sizeBytes] 为 null 时退化为仅文件名（兼容旧客户端）。
+  /// 同名但大小不同 → 返回 false，由上传侧自动改名（`name1.ext`）并保留二者。
   Future<({bool exists, String? storedName})> exists({
     required BackupCategory category,
     required String fileName,
+    int? sizeBytes,
   }) async {
     final root = await rootStore.ensureCurrent();
     if (root.revoked || !root.isPath) {
@@ -48,10 +52,16 @@ class BackupReceiveService {
     final base = p.basename(fileName).trim();
     if (base.isEmpty) return (exists: false, storedName: null);
     final file = File(p.join(root.uriOrPath, category.folderName, base));
-    if (await file.exists()) {
-      return (exists: true, storedName: base);
+    if (!await file.exists()) {
+      return (exists: false, storedName: null);
     }
-    return (exists: false, storedName: null);
+    if (sizeBytes != null) {
+      final len = await file.length();
+      if (len != sizeBytes) {
+        return (exists: false, storedName: null);
+      }
+    }
+    return (exists: true, storedName: base);
   }
 
   Future<ShareWriteResult> receiveBytes({

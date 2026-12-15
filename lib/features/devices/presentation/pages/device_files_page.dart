@@ -25,18 +25,25 @@ class DeviceFilesPage extends StatelessWidget {
     required this.isSelf,
     this.peerId,
     this.peerTitle,
+    this.initialDirectoryTree = false,
   });
 
   final bool isSelf;
   final String? peerId;
   final String? peerTitle;
 
+  /// 为 true 时进入后直接打开「目录访问 → 当前共享根」（设置页打开存储位置）。
+  final bool initialDirectoryTree;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) =>
-          DeviceFilesCubit(isSelf: isSelf, peerId: peerId, peerTitle: peerTitle)
-            ..start(),
+      create: (_) => DeviceFilesCubit(
+            isSelf: isSelf,
+            peerId: peerId,
+            peerTitle: peerTitle,
+            initialDirectoryTree: initialDirectoryTree,
+          )..start(),
       child: const _DeviceFilesView(),
     );
   }
@@ -147,7 +154,6 @@ class _DeviceFilesView extends StatelessWidget {
                     state.treeAnchor != DirectoryTreeAnchor.volumePicker &&
                     !state.selectionMode)
                   _DirectoryMoreMenu(
-                    peerId: cubit.isSelf ? null : cubit.peerId,
                     onCreateFolder: () => unawaited(_createFolder(context)),
                   ),
               ],
@@ -162,7 +168,7 @@ class _DeviceFilesView extends StatelessWidget {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 媒体墙 | 目录树（聊天气泡入口改到目录模式「更多」）。
+                      // 媒体墙 | 目录树；对端右侧聊天入口（与是否 NAS 无关）。
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
                         child: Row(
@@ -178,19 +184,24 @@ class _DeviceFilesView extends StatelessWidget {
                               ),
                             ),
                             const Spacer(),
+                            if (!cubit.isSelf && cubit.peerId != null)
+                              _PeerChatAction(peerId: cubit.peerId!),
                           ],
                         ),
                       ),
-                      // 目录树用工具行路径；媒体墙有子路径时才出面包屑。
-                      if (!state.isDirectoryTree &&
-                          state.breadcrumbSegments.isNotEmpty)
-                        _BreadcrumbBar(state: state),
+                      // 目录树：工具行 + 面包屑；媒体墙有子路径时才出面包屑。
                       if (state.isDirectoryTree)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                           child: _DirectoryTreeToolRow(state: state),
-                        )
-                      else
+                        ),
+                      if (state.isDirectoryTree &&
+                          state.treeAnchor != DirectoryTreeAnchor.volumePicker)
+                        _BreadcrumbBar(state: state)
+                      else if (!state.isDirectoryTree &&
+                          state.breadcrumbSegments.isNotEmpty)
+                        _BreadcrumbBar(state: state),
+                      if (!state.isDirectoryTree)
                         Padding(
                           padding: EdgeInsets.fromLTRB(
                             24,
@@ -844,58 +855,67 @@ class _StorageSourceDropdown extends StatelessWidget {
   }
 }
 
-/// 目录模式 AppBar「更多」：新建文件夹 / 文件传输页（原气泡聊天入口）。
+/// 目录模式 AppBar「更多」：新建文件夹 / 传输列表。
+///
+/// 对端气泡聊天已回到「媒体|目录」切换行右侧，不再藏在本菜单里。
 class _DirectoryMoreMenu extends StatelessWidget {
   const _DirectoryMoreMenu({
     required this.onCreateFolder,
-    this.peerId,
   });
 
   final VoidCallback onCreateFolder;
-  final String? peerId;
 
   static const _accent = Color(0xFF3D8A5A);
 
-  void _openTransfers(BuildContext context) {
-    final id = peerId;
-    if (id != null && id.isNotEmpty) {
-      context.go(RoutePaths.deviceChatFor(id));
-      return;
-    }
-    context.push(RoutePaths.transfers);
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: '更多',
+      offset: const Offset(0, 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: (value) {
+        switch (value) {
+          case 'mkdir':
+            onCreateFolder();
+          case 'transfers':
+            context.push(RoutePaths.transfers);
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem<String>(
+          value: 'mkdir',
+          child: Text('新建文件夹'),
+        ),
+        PopupMenuItem<String>(
+          value: 'transfers',
+          child: Text('传输列表'),
+        ),
+      ],
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8),
+        child: Icon(Icons.more_vert, color: _accent),
+      ),
+    );
   }
+}
+
+/// 对端文件页 → 聊天入口；有未读时角标星号。媒体墙 / 目录树均显示。
+class _PeerChatAction extends StatelessWidget {
+  const _PeerChatAction({required this.peerId});
+
+  final String peerId;
 
   @override
   Widget build(BuildContext context) {
-    final id = peerId;
-    final unread = id == null ? null : serviceLocator.chatUnreadStore();
-
-    Widget menu({required bool showStar}) {
-      return PopupMenuButton<String>(
-        tooltip: '更多',
-        offset: const Offset(0, 40),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        onSelected: (value) {
-          switch (value) {
-            case 'mkdir':
-              onCreateFolder();
-            case 'transfers':
-              _openTransfers(context);
-          }
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem<String>(
-            value: 'mkdir',
-            child: Text('新建文件夹'),
-          ),
-          PopupMenuItem<String>(
-            value: 'transfers',
-            child: Text('文件传输页'),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Badge(
+    final unread = serviceLocator.chatUnreadStore();
+    return ListenableBuilder(
+      listenable: unread,
+      builder: (context, _) {
+        final showStar = unread.hasUnread(peerId);
+        return IconButton(
+          tooltip: '聊天',
+          onPressed: () => context.go(RoutePaths.deviceChatFor(peerId)),
+          icon: Badge(
             isLabelVisible: showStar,
             label: const Text(
               '*',
@@ -906,18 +926,10 @@ class _DirectoryMoreMenu extends StatelessWidget {
               ),
             ),
             backgroundColor: const Color(0xFFE53935),
-            child: const Icon(Icons.more_vert, color: _accent),
+            child: const Icon(Icons.chat_bubble_outline),
           ),
-        ),
-      );
-    }
-
-    if (unread == null) {
-      return menu(showStar: false);
-    }
-    return ListenableBuilder(
-      listenable: unread,
-      builder: (context, _) => menu(showStar: unread.hasUnread(id!)),
+        );
+      },
     );
   }
 }
@@ -1193,18 +1205,26 @@ class _BreadcrumbBar extends StatelessWidget {
     final cubit = context.read<DeviceFilesCubit>();
     final scheme = Theme.of(context).colorScheme;
     final segments = state.breadcrumbSegments;
+    final rootLabel = state.rootDisplayName.trim().isEmpty
+        ? (state.treeAnchor == DirectoryTreeAnchor.shareRoot ? '共享根' : '存储')
+        : state.rootDisplayName.trim();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+      padding: EdgeInsets.fromLTRB(
+        state.isDirectoryTree ? 16 : 24,
+        0,
+        state.isDirectoryTree ? 16 : 24,
+        state.isDirectoryTree ? 8 : 4,
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
             InkWell(
-              onTap: () => cubit.goBreadcrumb(-1),
+              onTap: segments.isEmpty ? null : () => cubit.goBreadcrumb(-1),
               child: Text(
-                '根目录',
+                rootLabel,
                 style: TextStyle(
-                  color: scheme.primary,
+                  color: segments.isEmpty ? scheme.onSurface : scheme.primary,
                   fontWeight: FontWeight.w600,
                   fontSize: 13,
                 ),
@@ -1660,7 +1680,7 @@ class _ExitGridSelectionOffFilesState extends State<_ExitGridSelectionOffFiles> 
     gridSelectionChrome.publish(
       count: state.selected.length,
       canDownload: cubit.canDownload,
-      onDownload: () => unawaited(cubit.downloadSelected()),
+      onDownload: () => unawaited(_downloadSelected(context, cubit)),
       onDelete: () async {
         await cubit.deleteSelected();
       },
@@ -1873,7 +1893,7 @@ Future<void> _showPeerFileActions(
                   child: FilledButton.icon(
                     onPressed: () {
                       Navigator.of(dialogContext).pop();
-                      unawaited(cubit.downloadEntry(entry));
+                      unawaited(_downloadPeerEntry(context, cubit, entry));
                     },
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF3D8A5A),
@@ -1884,7 +1904,25 @@ Future<void> _showPeerFileActions(
                       ),
                     ),
                     icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('下载'),
+                    label: Text(entry.isDirectory ? '下载文件夹' : '下载'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      unawaited(_promptRenameEntry(context, entry));
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF3D8A5A),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('重命名'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1987,6 +2025,69 @@ class _SelectionCountStrip extends StatelessWidget {
   }
 }
 
+Future<void> _downloadPeerEntry(
+  BuildContext context,
+  DeviceFilesCubit cubit,
+  FileEntry entry,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (entry.isDirectory) {
+    final n = await cubit.enqueueFolderDownload(entry);
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          n > 0 ? '已加入 $n 个文件到下载队列（保留文件夹结构）' : '文件夹为空或无法列举',
+        ),
+      ),
+    );
+    return;
+  }
+  final ok = await cubit.downloadEntry(entry);
+  if (!context.mounted) return;
+  messenger.showSnackBar(
+    SnackBar(content: Text(ok ? '已加入下载队列' : '下载失败')),
+  );
+}
+
+Future<void> _downloadSelected(
+  BuildContext context,
+  DeviceFilesCubit cubit,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final n = await cubit.downloadSelected();
+  if (!context.mounted) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(n > 0 ? '已加入 $n 个文件到下载队列' : '没有可下载的文件'),
+    ),
+  );
+}
+
+Future<void> _promptRenameEntry(BuildContext context, FileEntry entry) async {
+  final cubit = context.read<DeviceFilesCubit>();
+  final name = await AppDialog.prompt(
+    context,
+    title: '重命名',
+    initial: entry.name,
+    hint: entry.isDirectory ? '文件夹名称' : '文件名称',
+    okLabel: '保存',
+    selectBeforeExtension: !entry.isDirectory,
+  );
+  if (name == null || name.trim().isEmpty) return;
+  if (name.trim() == entry.name) return;
+  final ok = await cubit.renameEntry(entry, name);
+  if (!context.mounted) return;
+  if (!ok) {
+    final err = cubit.state.error;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(err ?? '重命名失败')),
+      );
+  }
+}
+
 class _DirectoryTreeSelectionBar extends StatelessWidget {
   const _DirectoryTreeSelectionBar();
 
@@ -2022,8 +2123,14 @@ class _DirectoryTreeSelectionBar extends StatelessWidget {
                 TextButton(
                   onPressed: count == 0
                       ? null
-                      : () => cubit.downloadSelected(),
+                      : () => unawaited(_downloadSelected(context, cubit)),
                   child: const Text('下载'),
+                ),
+              if (count == 1)
+                TextButton(
+                  onPressed: () =>
+                      unawaited(_promptRenameEntry(context, selected.first)),
+                  child: const Text('重命名'),
                 ),
               TextButton(
                 onPressed: count == 0

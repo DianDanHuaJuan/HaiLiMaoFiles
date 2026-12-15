@@ -50,6 +50,7 @@ app.*.map.json
 # 内部设计/发布备忘：不进公开仓（请放私有仓）
 /docs/
 .cursor/
+公开仓发版操作指南.md
 
 # Android / Gradle 本地构建与缓存（勿提交）
 android/build/

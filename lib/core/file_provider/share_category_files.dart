@@ -7,9 +7,9 @@ Future<List<FileEntry>> collectShareCategoryFiles({
   required Future<List<FileEntry>> Function(String relativePath) listDirectory,
   required bool Function(FileEntry entry) include,
   String startPath = '',
+  int maxDirs = 120,
+  int maxDepth = 8,
 }) async {
-  const maxDirs = 120;
-  const maxDepth = 8;
   final files = <FileEntry>[];
   final pending = <(String, int)>[(startPath, 0)];
   final seenDirs = <String>{startPath};

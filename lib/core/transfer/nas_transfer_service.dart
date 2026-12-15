@@ -51,6 +51,8 @@ class NasTransferService {
   final List<String> _pendingIds = [];
   final Set<String> _runningIds = {};
   final Map<String, int> _liveBytes = {};
+  final Map<String, CancelToken> _cancelTokens = {};
+  final Set<String> _userCancelIds = {};
   var _coldStartDone = false;
   Future<void>? _coldStartFuture;
 
@@ -140,29 +142,50 @@ class NasTransferService {
   static String encodeRemotePath({
     required String rootId,
     required String relativePath,
-  }) =>
-      jsonEncode({'rootId': rootId, 'path': relativePath});
+    String? localRelativeDir,
+  }) {
+    final map = <String, dynamic>{
+      'rootId': rootId,
+      'path': relativePath,
+    };
+    final localDir = localRelativeDir?.replaceAll('\\', '/').trim();
+    if (localDir != null && localDir.isNotEmpty) {
+      map['localDir'] = localDir;
+    }
+    return jsonEncode(map);
+  }
 
-  static ({String rootId, String path})? decodeRemotePath(String? raw) {
+  static ({String rootId, String path, String? localDir})? decodeRemotePath(
+    String? raw,
+  ) {
     if (raw == null || raw.isEmpty) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
       final rootId = m['rootId'] as String? ?? '';
       final path = m['path'] as String? ?? '';
       if (rootId.isEmpty || path.isEmpty) return null;
-      return (rootId: rootId, path: path);
+      final localDir = (m['localDir'] as String?)?.replaceAll('\\', '/').trim();
+      return (
+        rootId: rootId,
+        path: path,
+        localDir: (localDir == null || localDir.isEmpty) ? null : localDir,
+      );
     } catch (_) {
       return null;
     }
   }
 
   /// 从对端下载到本机共享根。
+  ///
+  /// [localRelativeDir] 非空时写入该相对目录（整夹下载保结构）；
+  /// 否则按文件名归入四分类。
   Future<String> enqueueDownload({
     required String peerFingerprint,
     required String rootId,
     required String relativePath,
     required String fileName,
     int sizeBytes = 0,
+    String? localRelativeDir,
   }) async {
     await ensureColdStartCleanup();
     final id = _newId('nasdl');
@@ -176,7 +199,11 @@ class NasTransferService {
       sizeBytes: sizeBytes,
       createdAtMs: now,
       updatedAtMs: now,
-      remotePath: encodeRemotePath(rootId: rootId, relativePath: relativePath),
+      remotePath: encodeRemotePath(
+        rootId: rootId,
+        relativePath: relativePath,
+        localRelativeDir: localRelativeDir,
+      ),
     );
     await (await _tasks).upsert(task);
     _schedule(id, download: true);
@@ -237,6 +264,38 @@ class NasTransferService {
     _pump();
   }
 
+  /// 取消排队或进行中的 NAS 任务：停止传输，保留库记录并标为 [TransferTaskState.cancelled]。
+  Future<void> cancel(String id) async {
+    await ensureColdStartCleanup();
+    _userCancelIds.add(id);
+    final wasPending = _pendingIds.remove(id);
+    final token = _cancelTokens[id];
+    if (token != null && !token.isCancelled) {
+      token.cancel('user_cancel');
+    }
+    final store = await _tasks;
+    final task = await store.findById(id);
+    if (task != null && !task.isTerminal) {
+      await store.updateState(
+        id,
+        TransferTaskState.cancelled,
+        errorMessage: '已取消',
+      );
+    }
+    // 排队中的任务不会再进 _run；进行中的由 catch 收尾半成品。
+    if (wasPending || task == null || task.isTerminal) {
+      _userCancelIds.remove(id);
+    }
+    _liveBytes.remove(id);
+    _notify();
+  }
+
+  bool _isUserCancel(Object e, String id) {
+    if (_userCancelIds.contains(id)) return true;
+    if (e is AppException && e.code == 'cancelled') return true;
+    return false;
+  }
+
   void _pump() {
     while (_active < _maxConcurrent && _pendingIds.isNotEmpty) {
       final id = _pendingIds.removeAt(0);
@@ -290,10 +349,13 @@ class NasTransferService {
 
     String? destPath;
     try {
+      final localDir = remote.localDir;
       final opened = await _writer.openWriteSink(
         preferredFileName: task.fileName,
         expectedLength: task.sizeBytes > 0 ? task.sizeBytes : null,
-        relativeDir: ShareReceivePaths.relativeDirFor(fileName: task.fileName),
+        relativeDir: (localDir != null && localDir.isNotEmpty)
+            ? localDir
+            : ShareReceivePaths.relativeDirFor(fileName: task.fileName),
       );
       await opened.sink.close();
       destPath = opened.result.absolutePath;
@@ -308,6 +370,7 @@ class NasTransferService {
       _notify();
 
       final cancel = CancelToken();
+      _cancelTokens[task.id] = cancel;
       final idle = _IdleWatchdog(
         timeout: StreamTransferTuning.midTransferIdleTimeout,
         onIdle: () {
@@ -349,6 +412,10 @@ class NasTransferService {
         );
       } finally {
         idle.dispose();
+        _cancelTokens.remove(task.id);
+      }
+      if (_userCancelIds.contains(task.id)) {
+        throw const AppException(code: 'cancelled', message: '已取消');
       }
       if (downloaded == null) {
         throw const AppException(code: 'download', message: '下载失败');
@@ -371,18 +438,34 @@ class NasTransferService {
       _noteDlOk();
       _notify();
     } catch (e) {
-      AppLogger.log('nas download failed: $e', scope: 'nas');
-      _noteDlFail();
-      await discardIncompleteFile(destPath);
-      await store.updateState(
-        task.id,
-        TransferTaskState.failed,
-        errorMessage: '$e',
-        bytesTransferred: 0,
-        localPath: '',
+      final userCancel = _isUserCancel(e, task.id);
+      _userCancelIds.remove(task.id);
+      AppLogger.log(
+        userCancel ? 'nas download cancelled' : 'nas download failed: $e',
+        scope: 'nas',
       );
+      await discardIncompleteFile(destPath);
+      if (userCancel) {
+        await store.updateState(
+          task.id,
+          TransferTaskState.cancelled,
+          errorMessage: '已取消',
+          bytesTransferred: 0,
+          localPath: '',
+        );
+      } else {
+        _noteDlFail();
+        await store.updateState(
+          task.id,
+          TransferTaskState.failed,
+          errorMessage: '$e',
+          bytesTransferred: 0,
+          localPath: '',
+        );
+      }
       _notify();
     } finally {
+      _cancelTokens.remove(task.id);
       await TransferKeepAlive.stop();
     }
   }
@@ -438,6 +521,7 @@ class NasTransferService {
       );
       final placed = _uploadTarget(task.remotePath);
       final cancel = CancelToken();
+      _cancelTokens[task.id] = cancel;
       final idle = _IdleWatchdog(
         timeout: StreamTransferTuning.midTransferIdleTimeout,
         onIdle: () {
@@ -477,6 +561,10 @@ class NasTransferService {
         );
       } finally {
         idle.dispose();
+        _cancelTokens.remove(task.id);
+      }
+      if (_userCancelIds.contains(task.id)) {
+        throw const AppException(code: 'cancelled', message: '已取消');
       }
       if (response == null) {
         throw const AppException(code: 'upload', message: '上传失败');
@@ -497,15 +585,29 @@ class NasTransferService {
       _noteUlOk();
       _notify();
     } catch (e) {
-      AppLogger.log('nas upload failed: $e', scope: 'nas');
-      _noteUlFail();
-      await store.updateState(
-        task.id,
-        TransferTaskState.failed,
-        errorMessage: '$e',
+      final userCancel = _isUserCancel(e, task.id);
+      _userCancelIds.remove(task.id);
+      AppLogger.log(
+        userCancel ? 'nas upload cancelled' : 'nas upload failed: $e',
+        scope: 'nas',
       );
+      if (userCancel) {
+        await store.updateState(
+          task.id,
+          TransferTaskState.cancelled,
+          errorMessage: '已取消',
+        );
+      } else {
+        _noteUlFail();
+        await store.updateState(
+          task.id,
+          TransferTaskState.failed,
+          errorMessage: '$e',
+        );
+      }
       _notify();
     } finally {
+      _cancelTokens.remove(task.id);
       await TransferKeepAlive.stop();
     }
   }

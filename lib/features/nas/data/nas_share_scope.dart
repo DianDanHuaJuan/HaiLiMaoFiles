@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../../core/common/key_value_store.dart';
+import '../../../core/storage/incomplete_file.dart';
+import '../../../core/transfer/stream_transfer_tuning.dart';
 
 /// 本机作为 NAS 时，对端能读到的范围。
 ///
@@ -176,6 +178,65 @@ class NasShareScope {
     return out;
   }
 
+  /// 流式写入自定义共享槽位下某相对目录（边收边写）。重名自动加序号。
+  Future<String?> writeFileFromStream({
+    required String relativeDir,
+    required String fileName,
+    required Stream<List<int>> stream,
+    int? expectedLength,
+  }) async {
+    if (!isCustom) return null;
+    final dirRel = relativeDir.replaceAll('\\', '/').trim();
+    final baseName = p.basename(fileName.replaceAll('\\', '/')).trim();
+    if (dirRel.isEmpty ||
+        dirRel.contains('..') ||
+        dirRel.startsWith('/') ||
+        baseName.isEmpty ||
+        baseName == '.' ||
+        baseName == '..' ||
+        baseName.contains('\x00')) {
+      return null;
+    }
+    final absDir = absoluteFor(dirRel);
+    if (absDir == null || !allows(absDir)) return null;
+    final dir = Directory(absDir);
+    if (!await dir.exists()) return null;
+    final stored = await _uniqueFileName(dir, baseName);
+    final file = File(p.join(dir.path, stored));
+    final sink = file.openWrite();
+    try {
+      await for (final chunk
+          in StreamTransferTuning.bufferUploadStream(stream)) {
+        sink.add(chunk);
+      }
+      await sink.flush();
+      await sink.close();
+      final len = await file.length();
+      if (len <= 0) {
+        await discardIncompleteFile(file.path);
+        return null;
+      }
+      return stored;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      await discardIncompleteFile(file.path);
+      rethrow;
+    }
+  }
+
+  Future<String> _uniqueFileName(Directory dir, String preferred) async {
+    if (!await File(p.join(dir.path, preferred)).exists()) return preferred;
+    final stem = p.basenameWithoutExtension(preferred);
+    final ext = p.extension(preferred);
+    for (var i = 1; i < 10000; i++) {
+      final name = '$stem ($i)$ext';
+      if (!await File(p.join(dir.path, name)).exists()) return name;
+    }
+    return '$stem (${DateTime.now().millisecondsSinceEpoch})$ext';
+  }
+
   /// 删除槽位下的文件或子目录。不删除已选文件夹本身。
   Future<bool> deleteRelative(String relativePath) async {
     final parsed = _parseSlot(relativePath);
@@ -239,6 +300,72 @@ class NasShareScope {
     }
     await Directory(joined).create(recursive: false);
     return (ok: true, relativePath: rel, error: null);
+  }
+
+  /// 自定义共享槽位下同目录重命名。
+  Future<({bool ok, String? relativePath, String? error})> renameEntry({
+    required String parentRelativePath,
+    required String fromName,
+    required String toName,
+  }) async {
+    if (!isCustom) {
+      return (ok: false, relativePath: null, error: 'not custom scope');
+    }
+    final from = fromName.trim();
+    final to = toName.trim();
+    if (from.isEmpty ||
+        to.isEmpty ||
+        from == '.' ||
+        from == '..' ||
+        to == '.' ||
+        to == '..' ||
+        from.contains('/') ||
+        from.contains('\\') ||
+        to.contains('/') ||
+        to.contains('\\') ||
+        from.contains('\x00') ||
+        to.contains('\x00')) {
+      return (ok: false, relativePath: null, error: 'invalid name');
+    }
+    final parent = parentRelativePath.replaceAll('\\', '/').trim();
+    if (parent.isEmpty) {
+      return (ok: false, relativePath: null, error: 'parent required');
+    }
+    final parsed = _parseSlot(parent);
+    if (parsed == null) {
+      return (ok: false, relativePath: null, error: 'invalid path');
+    }
+    if (from == to) {
+      return (ok: true, relativePath: '$parent/$from', error: null);
+    }
+    final absParent = absoluteFor(parent);
+    if (absParent == null || !allows(absParent)) {
+      return (ok: false, relativePath: null, error: 'denied');
+    }
+    final fromAbs = p.normalize(p.join(absParent, from));
+    final toAbs = p.normalize(p.join(absParent, to));
+    if (!allows(fromAbs) || !allows(toAbs)) {
+      return (ok: false, relativePath: null, error: 'denied');
+    }
+    final fromType = await FileSystemEntity.type(fromAbs, followLinks: false);
+    if (fromType == FileSystemEntityType.notFound) {
+      return (ok: false, relativePath: null, error: 'not found');
+    }
+    final toType = await FileSystemEntity.type(toAbs, followLinks: false);
+    final caseOnly = from.toLowerCase() == to.toLowerCase() && from != to;
+    if (toType != FileSystemEntityType.notFound && !caseOnly) {
+      return (ok: false, relativePath: '$parent/$to', error: 'exists');
+    }
+    try {
+      if (fromType == FileSystemEntityType.directory) {
+        await Directory(fromAbs).rename(toAbs);
+      } else {
+        await File(fromAbs).rename(toAbs);
+      }
+      return (ok: true, relativePath: '$parent/$to', error: null);
+    } catch (_) {
+      return (ok: false, relativePath: null, error: 'rename failed');
+    }
   }
 
   Future<void> _save(List<String> paths) async {

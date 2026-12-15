@@ -12,6 +12,18 @@ void main() {
     expect(decoded, isNotNull);
     expect(decoded!.rootId, 'r1');
     expect(decoded.path, 'album/a.jpg');
+    expect(decoded.localDir, isNull);
+  });
+
+  test('encode/decode remotePath with localDir', () {
+    final encoded = NasTransferService.encodeRemotePath(
+      rootId: 'r1',
+      relativePath: 'album/2024/a.jpg',
+      localRelativeDir: '下载/album/2024',
+    );
+    final decoded = NasTransferService.decodeRemotePath(encoded);
+    expect(decoded, isNotNull);
+    expect(decoded!.localDir, '下载/album/2024');
   });
 
   test('decode 非法串返回 null', () {

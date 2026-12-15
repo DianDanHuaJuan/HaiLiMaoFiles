@@ -36,6 +36,25 @@ class _HailimaoAppState extends State<HailimaoApp> with WidgetsBindingObserver {
     serviceLocator.discoveryAlert.addListener(_onDiscoveryAlert);
     SleepDisconnectDetector.instance.start();
     SleepDisconnectDetector.instance.alert.addListener(_onSleepDisconnect);
+    // 首帧后再要存储权限：需要 Activity，且不与 bootstrap 抢启动。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_promptStorageOnFirstLaunch());
+    });
+  }
+
+  Future<void> _promptStorageOnFirstLaunch() async {
+    if (WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding')) {
+      return;
+    }
+    try {
+      await serviceLocator.permissionService().ensurePromptedOnFirstLaunch(
+            serviceLocator.keyValueStore,
+          );
+    } catch (_) {
+      // PermissionService 内部已打日志；此处吞掉避免拖垮根组件。
+    }
   }
 
   @override
