@@ -154,7 +154,6 @@ class _DeviceFilesView extends StatelessWidget {
                     state.treeAnchor != DirectoryTreeAnchor.volumePicker &&
                     !state.selectionMode)
                   _DirectoryMoreMenu(
-                    peerId: cubit.isSelf ? null : cubit.peerId,
                     onCreateFolder: () => unawaited(_createFolder(context)),
                   ),
               ],
@@ -169,7 +168,7 @@ class _DeviceFilesView extends StatelessWidget {
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 媒体墙 | 目录树（聊天气泡入口改到目录模式「更多」）。
+                      // 媒体墙 | 目录树；对端右侧聊天入口（与是否 NAS 无关）。
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
                         child: Row(
@@ -185,6 +184,8 @@ class _DeviceFilesView extends StatelessWidget {
                               ),
                             ),
                             const Spacer(),
+                            if (!cubit.isSelf && cubit.peerId != null)
+                              _PeerChatAction(peerId: cubit.peerId!),
                           ],
                         ),
                       ),
@@ -854,58 +855,67 @@ class _StorageSourceDropdown extends StatelessWidget {
   }
 }
 
-/// 目录模式 AppBar「更多」：新建文件夹 / 文件传输页（原气泡聊天入口）。
+/// 目录模式 AppBar「更多」：新建文件夹 / 传输列表。
+///
+/// 对端气泡聊天已回到「媒体|目录」切换行右侧，不再藏在本菜单里。
 class _DirectoryMoreMenu extends StatelessWidget {
   const _DirectoryMoreMenu({
     required this.onCreateFolder,
-    this.peerId,
   });
 
   final VoidCallback onCreateFolder;
-  final String? peerId;
 
   static const _accent = Color(0xFF3D8A5A);
 
-  void _openTransfers(BuildContext context) {
-    final id = peerId;
-    if (id != null && id.isNotEmpty) {
-      context.go(RoutePaths.deviceChatFor(id));
-      return;
-    }
-    context.push(RoutePaths.transfers);
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: '更多',
+      offset: const Offset(0, 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: (value) {
+        switch (value) {
+          case 'mkdir':
+            onCreateFolder();
+          case 'transfers':
+            context.push(RoutePaths.transfers);
+        }
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem<String>(
+          value: 'mkdir',
+          child: Text('新建文件夹'),
+        ),
+        PopupMenuItem<String>(
+          value: 'transfers',
+          child: Text('传输列表'),
+        ),
+      ],
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8),
+        child: Icon(Icons.more_vert, color: _accent),
+      ),
+    );
   }
+}
+
+/// 对端文件页 → 聊天入口；有未读时角标星号。媒体墙 / 目录树均显示。
+class _PeerChatAction extends StatelessWidget {
+  const _PeerChatAction({required this.peerId});
+
+  final String peerId;
 
   @override
   Widget build(BuildContext context) {
-    final id = peerId;
-    final unread = id == null ? null : serviceLocator.chatUnreadStore();
-
-    Widget menu({required bool showStar}) {
-      return PopupMenuButton<String>(
-        tooltip: '更多',
-        offset: const Offset(0, 40),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        onSelected: (value) {
-          switch (value) {
-            case 'mkdir':
-              onCreateFolder();
-            case 'transfers':
-              _openTransfers(context);
-          }
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem<String>(
-            value: 'mkdir',
-            child: Text('新建文件夹'),
-          ),
-          PopupMenuItem<String>(
-            value: 'transfers',
-            child: Text('文件传输页'),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Badge(
+    final unread = serviceLocator.chatUnreadStore();
+    return ListenableBuilder(
+      listenable: unread,
+      builder: (context, _) {
+        final showStar = unread.hasUnread(peerId);
+        return IconButton(
+          tooltip: '聊天',
+          onPressed: () => context.go(RoutePaths.deviceChatFor(peerId)),
+          icon: Badge(
             isLabelVisible: showStar,
             label: const Text(
               '*',
@@ -916,18 +926,10 @@ class _DirectoryMoreMenu extends StatelessWidget {
               ),
             ),
             backgroundColor: const Color(0xFFE53935),
-            child: const Icon(Icons.more_vert, color: _accent),
+            child: const Icon(Icons.chat_bubble_outline),
           ),
-        ),
-      );
-    }
-
-    if (unread == null) {
-      return menu(showStar: false);
-    }
-    return ListenableBuilder(
-      listenable: unread,
-      builder: (context, _) => menu(showStar: unread.hasUnread(id!)),
+        );
+      },
     );
   }
 }

@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../grid_selection_chrome.dart';
-import '../widgets/transfer_progress_bar.dart';
+import '../widgets/transfer_floating_bubble.dart';
 
 /// 三导航壳：概览/设备/设置（doc/04 §1.1）。
 /// 底栏视觉对齐旧客户端自定义导航（白底、72+inset、选中绿）。
@@ -35,7 +35,13 @@ class HomeShellPage extends StatelessWidget {
       // 默认 true 会在键盘动画里逐帧压矮 body，并清掉子树的 viewInsets。
       // 聊天页因此整表重排。键盘避让交给当前页（聊天输入栏 / 配对页自己的 Scaffold）。
       resizeToAvoidBottomInset: false,
-      body: navigationShell,
+      body: Stack(
+        children: [
+          navigationShell,
+          // 有 live 上下传时显示；点进 /transfers。底栏进度条已退役，避免双入口。
+          const TransferFloatingBubble(),
+        ],
+      ),
       bottomNavigationBar: DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.white,
@@ -55,9 +61,7 @@ class HomeShellPage extends StatelessWidget {
               children: [
                 if (gridSelectionChrome.active)
                   // 不可 const：count 变化时需重建，否则删除确认文案会卡在首次数量。
-                  _GridSelectionActions()
-                else
-                  const TransferProgressBar(),
+                  const _GridSelectionActions(),
                 _BottomNavigationBar(
                   selectedIndex: navigationShell.currentIndex,
                   onSelect: (index) {
