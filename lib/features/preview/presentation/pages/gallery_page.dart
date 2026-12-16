@@ -883,7 +883,8 @@ class _OriginalActionButton extends StatelessWidget {
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      color: Color(0xFF3D8A5A),
+                      backgroundColor: Color(0x55FFFFFF),
                     ),
                   )
                 else
@@ -936,7 +937,8 @@ class _OriginalActionButton extends StatelessWidget {
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        color: Color(0xFF3D8A5A),
+                        backgroundColor: Color(0x55FFFFFF),
                       ),
                     )
                   else
@@ -998,7 +1000,8 @@ class _VideoDownloadButton extends StatelessWidget {
                   child: CircularProgressIndicator(
                     value: state.progress > 0 ? state.progress : null,
                     strokeWidth: 2.5,
-                    color: Colors.white,
+                    color: const Color(0xFF3D8A5A),
+                    backgroundColor: const Color(0x55FFFFFF),
                   ),
                 ),
               Icon(
