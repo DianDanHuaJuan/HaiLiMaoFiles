@@ -9,6 +9,7 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../core/pairing/pairing_payload.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../cubits/pairing_flow_cubit.dart';
 import '../peer_landing.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
@@ -22,6 +23,11 @@ Future<void> showPairingSheet(
   String? prefillHost,
   int? prefillPort,
   PairingSheetMode preferredMode = PairingSheetMode.menu,
+  GlobalKey? anchorKey,
+  /// 与本机卡弹窗一致：高度 = 锚点卡高 × 系数（概览连接码用 2/3）。
+  double? anchorHeightFactor,
+  /// 与本机卡弹窗一致：字号缩小约一号。
+  bool compactText = false,
 }) {
   final cubit = PairingFlowCubit(
     hostService: serviceLocator.pairingHostService(),
@@ -33,45 +39,63 @@ Future<void> showPairingSheet(
   if (preferredMode == PairingSheetMode.password) {
     cubit.startPassword();
   } else if (preferredMode == PairingSheetMode.scan) {
-    cubit.startScan();
+    // TV 无摄像头扫码；回退到密码接入。
+    if (TvUi.isTv) {
+      cubit.startPassword();
+    } else {
+      cubit.startScan();
+    }
   } else if (preferredMode == PairingSheetMode.qrShow) {
     unawaited(cubit.startQrShow());
   }
 
   return AppSheet.show<void>(
     context: context,
-    // 连接码：二维码 + 配对密码 + 刷新，略高于 NAS 档。
+    // 连接码：二维码 + 配对密码 + 刷新；TV 锚定伙伴卡时用 2/3 卡高。
     heightFactor: preferredMode == PairingSheetMode.qrShow ? 0.58 : 0.62,
-    builder: (sheetContext) => BlocProvider.value(
-      value: cubit,
-      child: BlocListener<PairingFlowCubit, PairingFlowState>(
-        listener: (ctx, state) {
-          if (state is PairingFlowSuccess) {
-            final peerName = state.peerName;
-            final peerFp = state.peerFingerprint;
-            Future.delayed(const Duration(milliseconds: 900), () async {
-              if (sheetContext.mounted) {
-                Navigator.of(sheetContext).maybePop();
-              }
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('配对成功：$peerName')),
-              );
-              await openPairedPeer(
-                context,
-                peerFp,
-                requireOnline: false,
-              );
-            });
-          }
-        },
-        child: PairingSheetBody(
-          prefillHost: prefillHost,
-          prefillPort: prefillPort,
-          preferredMode: preferredMode,
+    anchorKey: anchorKey,
+    anchorHeightFactor: anchorHeightFactor,
+    builder: (sheetContext) {
+      Widget body = BlocProvider.value(
+        value: cubit,
+        child: BlocListener<PairingFlowCubit, PairingFlowState>(
+          listener: (ctx, state) {
+            if (state is PairingFlowSuccess) {
+              final peerName = state.peerName;
+              final peerFp = state.peerFingerprint;
+              Future.delayed(const Duration(milliseconds: 900), () async {
+                if (sheetContext.mounted) {
+                  Navigator.of(sheetContext).maybePop();
+                }
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('配对成功：$peerName')),
+                );
+                await openPairedPeer(
+                  context,
+                  peerFp,
+                  requireOnline: false,
+                );
+              });
+            }
+          },
+          child: PairingSheetBody(
+            prefillHost: prefillHost,
+            prefillPort: prefillPort,
+            preferredMode: preferredMode,
+          ),
         ),
-      ),
-    ),
+      );
+      if (compactText) {
+        body = MediaQuery(
+          data: MediaQuery.of(sheetContext).copyWith(
+            textScaler: const TextScaler.linear(0.875),
+          ),
+          child: body,
+        );
+      }
+      return body;
+    },
   ).whenComplete(cubit.close);
 }
 
@@ -116,36 +140,37 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: BlocBuilder<PairingFlowCubit, PairingFlowState>(
-        builder: (context, state) => switch (state) {
-          PairingFlowIdle() => _buildIdle(context),
-          PairingFlowQrShow(
-            :final payload,
-            :final password,
-            :final expiresAt,
-            :final expired,
-          ) =>
-            _QrShowPanel(
-              payload: payload,
-              password: password,
-              expiresAt: expiresAt,
-              expired: expired,
-            ),
-          PairingFlowRunning(:final mode) => switch (mode) {
-              PairingMode.qrShow => const AppSheetBody(
-                  title: '连接码',
-                  loading: true,
-                  child: SizedBox.shrink(),
-                ),
-              PairingMode.scan => _buildScan(context),
-              PairingMode.password => _buildPasswordForm(context),
-            },
-          PairingFlowFailed(:final message) => _buildFailed(context, message),
-          PairingFlowSuccess(:final peerName) => _buildSuccess(peerName),
-        },
-      ),
+    final body = BlocBuilder<PairingFlowCubit, PairingFlowState>(
+      builder: (context, state) => switch (state) {
+        PairingFlowIdle() => _buildIdle(context),
+        PairingFlowQrShow(
+          :final payload,
+          :final password,
+          :final expiresAt,
+          :final expired,
+        ) =>
+          _QrShowPanel(
+            payload: payload,
+            password: password,
+            expiresAt: expiresAt,
+            expired: expired,
+          ),
+        PairingFlowRunning(:final mode) => switch (mode) {
+            PairingMode.qrShow => const AppSheetBody(
+                title: '连接码',
+                loading: true,
+                child: SizedBox.shrink(),
+              ),
+            PairingMode.scan => _buildScan(context),
+            PairingMode.password => _buildPasswordForm(context),
+          },
+        PairingFlowFailed(:final message) => _buildFailed(context, message),
+        PairingFlowSuccess(:final peerName) => _buildSuccess(peerName),
+      },
     );
+    // TV 锚定面板已避开系统边，再套 SafeArea 会挤掉 QR 高度。
+    if (TvUi.isTv) return body;
+    return SafeArea(child: body);
   }
 
   Widget _buildIdle(BuildContext context) {
@@ -170,12 +195,13 @@ class _PairingSheetBodyState extends State<PairingSheetBody> {
           subtitle: const Text('展示给对方扫一扫'),
           onTap: () => context.read<PairingFlowCubit>().startQrShow(),
         ),
-        ListTile(
-          leading: const Icon(Icons.photo_camera_outlined),
-          title: const Text('扫一扫'),
-          subtitle: const Text('扫描对方展示的二维码'),
-          onTap: () => context.read<PairingFlowCubit>().startScan(),
-        ),
+        if (!TvUi.isTv)
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text('扫一扫'),
+            subtitle: const Text('扫描对方展示的二维码'),
+            onTap: () => context.read<PairingFlowCubit>().startScan(),
+          ),
         ListTile(
           leading: const Icon(Icons.password_outlined),
           title: const Text('输入密码接入'),
@@ -472,18 +498,30 @@ class _QrShowPanelState extends State<_QrShowPanel> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final side = (constraints.maxWidth < constraints.maxHeight
-                  ? constraints.maxWidth
-                  : constraints.maxHeight)
-              .clamp(120.0, 220.0);
+          // TV 锚定面板偏矮时 Expanded 可能给出 0 高；须给 QrImageView 明确非零 size。
+          final maxW = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : 220.0;
+          final maxH = constraints.maxHeight.isFinite && constraints.maxHeight > 0
+              ? constraints.maxHeight
+              : 220.0;
+          final available = maxW < maxH ? maxW : maxH;
+          final side = (available > 1 ? available : maxW).clamp(120.0, 220.0);
           return Center(
-            child: Opacity(
-              opacity: expired ? 0.28 : 1,
-              child: QrImageView(
-                data: widget.payload.encode(),
-                size: side,
-                backgroundColor: Colors.white,
-                errorCorrectionLevel: QrErrorCorrectLevel.M,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: SizedBox(
+                width: side,
+                height: side,
+                child: Opacity(
+                  opacity: expired ? 0.28 : 1,
+                  child: QrImageView(
+                    data: widget.payload.encode(),
+                    size: side,
+                    backgroundColor: Colors.white,
+                    errorCorrectionLevel: QrErrorCorrectLevel.M,
+                  ),
+                ),
               ),
             ),
           );
