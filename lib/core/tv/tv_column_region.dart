@@ -14,6 +14,8 @@ class TvColumnRegion extends StatelessWidget {
     this.enter = DpadEnterBehavior.restore,
     this.leftEdge = DpadEdgeBehavior.leave,
     this.rightEdge = DpadEdgeBehavior.leave,
+    this.upEdge,
+    this.downEdge,
     this.onEdge,
   });
 
@@ -24,6 +26,9 @@ class TvColumnRegion extends StatelessWidget {
   final DpadEnterBehavior enter;
   final DpadEdgeBehavior leftEdge;
   final DpadEdgeBehavior rightEdge;
+  /// 覆盖默认「上下停」；例如概览顶栏「+」需 [DpadEdgeBehavior.leave]。
+  final DpadEdgeBehavior? upEdge;
+  final DpadEdgeBehavior? downEdge;
   final ValueChanged<TraversalDirection>? onEdge;
 
   @override
@@ -36,6 +41,8 @@ class TvColumnRegion extends StatelessWidget {
       verticalEdge: DpadEdgeBehavior.stop,
       leftEdge: leftEdge,
       rightEdge: rightEdge,
+      upEdge: upEdge,
+      downEdge: downEdge,
       onEdge: onEdge,
       child: child,
     );

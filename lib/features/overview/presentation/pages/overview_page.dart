@@ -60,9 +60,24 @@ class _OverviewView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SectionHeader(
-                  title: '概览',
-                  trailing: _OverviewPairMenuButton(),
+                // 「+」在左右分栏之外；独立 region，两列上键可离开到达。
+                DpadRegion(
+                  memoryKey: 'tv_overview_header',
+                  debugLabel: 'tv_overview_header',
+                  enter: DpadEnterBehavior.entry,
+                  upEdge: DpadEdgeBehavior.stop,
+                  leftEdge: DpadEdgeBehavior.stop,
+                  rightEdge: DpadEdgeBehavior.stop,
+                  downEdge: DpadEdgeBehavior.leave,
+                  onEdge: (dir) {
+                    if (dir == TraversalDirection.left) {
+                      TvShellNavBridge.requestSideNavFocus();
+                    }
+                  },
+                  child: const SectionHeader(
+                    title: '概览',
+                    trailing: _OverviewPairMenuButton(),
+                  ),
                 ),
                 const SizedBox(height: 18),
                 Expanded(
@@ -73,6 +88,7 @@ class _OverviewView extends StatelessWidget {
                         child: TvColumnRegion(
                           memoryKey: 'tv_overview_local',
                           leftEdge: DpadEdgeBehavior.stop,
+                          upEdge: DpadEdgeBehavior.leave,
                           onEdge: (dir) {
                             if (dir == TraversalDirection.left) {
                               TvShellNavBridge.requestSideNavFocus();
@@ -88,6 +104,7 @@ class _OverviewView extends StatelessWidget {
                       Expanded(
                         child: TvColumnRegion(
                           memoryKey: 'tv_overview_partners',
+                          upEdge: DpadEdgeBehavior.leave,
                           child: const SingleChildScrollView(
                             physics: AlwaysScrollableScrollPhysics(),
                             child: _PartnerDevicesCard(),
@@ -227,63 +244,71 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
                         ],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _menuItem(
-                            icon: Icons.qr_code_2_outlined,
-                            label: '连接码',
-                            onTap: () {
-                              _dismiss();
-                              unawaited(
-                                showPairingSheet(
-                                  context,
-                                  preferredMode: PairingSheetMode.qrShow,
-                                ),
-                              );
-                            },
-                          ),
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: _dividerColor,
-                          ),
-                          _menuItem(
-                            // 与项目根目录 扫码02.svg 同构：四角框 + 中间扫描线
-                            icon: Icons.qr_code_scanner,
-                            label: '扫码连接',
-                            onTap: () {
-                              _dismiss();
-                              unawaited(pairByScanningQr(context));
-                            },
-                          ),
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: _dividerColor,
-                          ),
-                          _menuItem(
-                            icon: Icons.lock_outline_rounded,
-                            label: '密码连接',
-                            onTap: () {
-                              _dismiss();
-                              unawaited(pairByPassword(context));
-                            },
-                          ),
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: _dividerColor,
-                          ),
-                          _menuItem(
-                            icon: Icons.lan_outlined,
-                            label: '手动添加',
-                            onTap: () {
-                              _dismiss();
-                              unawaited(pairByRemoteLan(context));
-                            },
-                          ),
-                        ],
+                      child: DpadRegion(
+                        memoryKey: 'tv_overview_pair_menu',
+                        debugLabel: 'tv_overview_pair_menu',
+                        enter: DpadEnterBehavior.entry,
+                        horizontalEdge: DpadEdgeBehavior.stop,
+                        verticalEdge: DpadEdgeBehavior.stop,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _menuItem(
+                              icon: Icons.qr_code_2_outlined,
+                              label: '连接码',
+                              autofocus: true,
+                              onTap: () {
+                                _dismiss();
+                                unawaited(
+                                  showPairingSheet(
+                                    context,
+                                    preferredMode: PairingSheetMode.qrShow,
+                                  ),
+                                );
+                              },
+                            ),
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: _dividerColor,
+                            ),
+                            _menuItem(
+                              // 与项目根目录 扫码02.svg 同构：四角框 + 中间扫描线
+                              icon: Icons.qr_code_scanner,
+                              label: '扫码连接',
+                              onTap: () {
+                                _dismiss();
+                                unawaited(pairByScanningQr(context));
+                              },
+                            ),
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: _dividerColor,
+                            ),
+                            _menuItem(
+                              icon: Icons.lock_outline_rounded,
+                              label: '密码连接',
+                              onTap: () {
+                                _dismiss();
+                                unawaited(pairByPassword(context));
+                              },
+                            ),
+                            const Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: _dividerColor,
+                            ),
+                            _menuItem(
+                              icon: Icons.lan_outlined,
+                              label: '手动添加',
+                              onTap: () {
+                                _dismiss();
+                                unawaited(pairByRemoteLan(context));
+                              },
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -301,8 +326,9 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
+    bool autofocus = false,
   }) {
-    return InkWell(
+    final row = InkWell(
       onTap: onTap,
       child: SizedBox(
         height: 48,
@@ -324,6 +350,20 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
           ),
         ),
       ),
+    );
+    if (!TvUi.isTv) return row;
+    return DpadFocusable(
+      autofocus: autofocus,
+      entry: autofocus,
+      onSelect: onTap,
+      effects: const [
+        DpadBorderEffect(
+          width: 2,
+          color: Color(0xFF3D8A5A),
+          borderRadius: BorderRadius.all(Radius.circular(8)),
+        ),
+      ],
+      child: row,
     );
   }
 
@@ -359,8 +399,8 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
       ),
     );
     if (!TvUi.isTv) return button;
-    // 「+」放在标题行，不进左右分栏；仅作可选入口。
-    return DpadFocusable(onSelect: _toggle, child: button);
+    // 顶栏 region 的 entry：从任一分栏上键进入时落在「+」。
+    return DpadFocusable(entry: true, onSelect: _toggle, child: button);
   }
 }
 
