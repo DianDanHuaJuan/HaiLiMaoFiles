@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,9 @@ import '../../../../core/network/local_ipv4.dart';
 import '../../../../core/network/peer_address.dart';
 import '../../../../core/pairing/pairing_payload.dart';
 import '../../../../core/realtime/peer_runtime.dart';
+import '../../../../core/tv/tv_column_region.dart';
+import '../../../../core/tv/tv_shell_nav.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../devices/presentation/pairing_scan_helper.dart';
 import '../../../devices/presentation/peer_landing.dart';
@@ -48,25 +52,78 @@ class _OverviewView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () => context.read<OverviewCubit>().refresh(),
-          child: ListView(
+    final tv = TvUi.isTv;
+    // TV / 宽屏：对齐 Windows「本机信息 | 伙伴设备」双栏。
+    final body = tv
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionHeader(
+                  title: '概览',
+                  trailing: _OverviewPairMenuButton(),
+                ),
+                const SizedBox(height: 18),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: TvColumnRegion(
+                          memoryKey: 'tv_overview_local',
+                          leftEdge: DpadEdgeBehavior.stop,
+                          onEdge: (dir) {
+                            if (dir == TraversalDirection.left) {
+                              TvShellNavBridge.requestSideNavFocus();
+                            }
+                          },
+                          child: const SingleChildScrollView(
+                            physics: AlwaysScrollableScrollPhysics(),
+                            child: _LocalHeroCard(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: TvColumnRegion(
+                          memoryKey: 'tv_overview_partners',
+                          child: const SingleChildScrollView(
+                            physics: AlwaysScrollableScrollPhysics(),
+                            child: _PartnerDevicesCard(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        : ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(14, 20, 14, 112),
-            children: [
-              const SectionHeader(
+            children: const [
+              SectionHeader(
                 title: '概览',
                 trailing: _OverviewPairMenuButton(),
               ),
-              const SizedBox(height: 16),
-              const _LocalHeroCard(),
-              const SizedBox(height: 14),
-              const _PartnerDevicesCard(),
+              SizedBox(height: 16),
+              _LocalHeroCard(),
+              SizedBox(height: 14),
+              _PartnerDevicesCard(),
             ],
-          ),
-        ),
+          );
+
+    return Scaffold(
+      backgroundColor: tv ? Colors.transparent : null,
+      body: SafeArea(
+        child: tv
+            ? body
+            : RefreshIndicator(
+                onRefresh: () => context.read<OverviewCubit>().refresh(),
+                child: body,
+              ),
       ),
     );
   }
@@ -273,7 +330,7 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
   @override
   Widget build(BuildContext context) {
     // 视觉 22×22，点击区约 36×36，略大于图标本身。
-    return GestureDetector(
+    final button = GestureDetector(
       onTap: _toggle,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
@@ -282,8 +339,8 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
         child: Center(
           child: Container(
             key: _anchorKey,
-            width: 22,
-            height: 22,
+            width: 20,
+            height: 20,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -301,6 +358,9 @@ class _OverviewPairMenuButtonState extends State<_OverviewPairMenuButton> {
         ),
       ),
     );
+    if (!TvUi.isTv) return button;
+    // 「+」放在标题行，不进左右分栏；仅作可选入口。
+    return DpadFocusable(onSelect: _toggle, child: button);
   }
 }
 
@@ -356,15 +416,15 @@ class _LocalHeroCardState extends State<_LocalHeroCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 '本机信息',
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: TvUi.isTv ? 14 : 15,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF1A1918),
+                  color: const Color(0xFF1A1918),
                 ),
               ),
-              const SizedBox(height: 22),
+              SizedBox(height: TvUi.isTv ? 18 : 22),
               FutureBuilder<DeviceIdentity>(
                 future: overview.identityFuture,
                 builder: (context, snapshot) {
@@ -1094,37 +1154,47 @@ class _ActionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final tv = TvUi.isTv;
+    final chip = Material(
       color: const Color(0xFFFAF9F7),
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(12),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: tv ? 10 : 12,
+            vertical: tv ? 10 : 12,
+          ),
           child: Row(
             children: [
-              Icon(icon, size: 18, color: const Color(0xFF3D8A5A)),
-              const SizedBox(width: 8),
+              Icon(icon, size: tv ? 16 : 18, color: const Color(0xFF3D8A5A)),
+              SizedBox(width: tv ? 6 : 8),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
+                  style: TextStyle(
+                    fontSize: tv ? 12 : 13,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF1A1918),
+                    color: const Color(0xFF1A1918),
                   ),
                 ),
               ),
-              const Icon(Icons.expand_more, size: 18, color: Color(0xFF8B867C)),
+              Icon(
+                Icons.expand_more,
+                size: tv ? 16 : 18,
+                color: const Color(0xFF8B867C),
+              ),
             ],
           ),
         ),
       ),
     );
+    if (!tv) return chip;
+    return DpadFocusable(onSelect: onTap, onLongSelect: onLongPress, child: chip);
   }
 }
 
@@ -1418,23 +1488,33 @@ class _PartnerDevicesCardState extends State<_PartnerDevicesCard> {
           ),
         ),
         if (peers.isEmpty)
-          Container(
-            decoration: _surfaceCard,
-            child: InkWell(
-              onTap: () => unawaited(goToDevicesList(context)),
-              borderRadius: BorderRadius.circular(18),
-              child: const Padding(
-                padding: EdgeInsets.fromLTRB(20, 18, 20, 18),
-                child: Text(
-                  '暂无已配对设备',
-                  style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
+          Builder(
+            builder: (context) {
+              final empty = Container(
+                decoration: _surfaceCard,
+                child: InkWell(
+                  onTap: () => unawaited(goToDevicesList(context)),
+                  borderRadius: BorderRadius.circular(16),
+                  child: const Padding(
+                    padding: EdgeInsets.fromLTRB(18, 16, 18, 16),
+                    child: Text(
+                      '暂无已配对设备',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF8B867C)),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+              if (!TvUi.isTv) return empty;
+              return DpadFocusable(
+                entry: true,
+                onSelect: () => unawaited(goToDevicesList(context)),
+                child: empty,
+              );
+            },
           )
         else
           for (var i = 0; i < peers.length; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
+            if (i > 0) SizedBox(height: TvUi.isTv ? 12 : 10),
             _PartnerDeviceTile(
               peer: peers[i],
               online: onlineByFp[peers[i].fingerprint],
@@ -1528,7 +1608,17 @@ class _PartnerDeviceTile extends StatelessWidget {
       if (ip.isNotEmpty) ip,
     ];
 
-    return Container(
+    final openPeer = canOpen
+        ? () => unawaited(
+              openPairedPeer(
+                context,
+                peer.fingerprint,
+                requireOnline: linkState != _PartnerLinkState.offline,
+              ),
+            )
+        : null;
+    final tv = TvUi.isTv;
+    final tile = Container(
       decoration: _cardDecoration,
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -1538,18 +1628,9 @@ class _PartnerDeviceTile extends StatelessWidget {
             children: [
               Expanded(
                 child: InkWell(
-                  onTap: canOpen
-                      ? () => unawaited(
-                            openPairedPeer(
-                              context,
-                              peer.fingerprint,
-                              requireOnline:
-                                  linkState != _PartnerLinkState.offline,
-                            ),
-                          )
-                      : null,
+                  onTap: openPeer,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                    padding: EdgeInsets.fromLTRB(tv ? 12 : 14, tv ? 10 : 12, 8, tv ? 10 : 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1558,7 +1639,7 @@ class _PartnerDeviceTile extends StatelessWidget {
                               ? '未命名设备'
                               : peer.name.trim(),
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: tv ? 14 : 15,
                             fontWeight: FontWeight.w600,
                             color: linkState == _PartnerLinkState.offline
                                 ? const Color(0xFF6E6B64)
@@ -1568,7 +1649,7 @@ class _PartnerDeviceTile extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text.rich(
                           TextSpan(
-                            style: const TextStyle(fontSize: 12),
+                            style: TextStyle(fontSize: tv ? 11 : 12),
                             children: [
                               for (var i = 0; i < subtitleBits.length; i++) ...[
                                 if (i > 0)
@@ -1604,15 +1685,14 @@ class _PartnerDeviceTile extends StatelessWidget {
                   ),
                 ),
               ),
-              // 展开区单独可点，并扩大热区，避免误进聊天。
               InkWell(
                 onTap: onToggle,
                 borderRadius: BorderRadius.circular(20),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                  padding: EdgeInsets.fromLTRB(tv ? 12 : 16, tv ? 12 : 14, tv ? 12 : 14, tv ? 12 : 14),
                   child: Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 22,
+                    size: tv ? 20 : 22,
                     color: const Color(0xFF8B867C),
                   ),
                 ),
@@ -1632,6 +1712,11 @@ class _PartnerDeviceTile extends StatelessWidget {
           ],
         ],
       ),
+    );
+    if (!tv) return tile;
+    return DpadFocusable(
+      onSelect: openPeer ?? onToggle,
+      child: tile,
     );
   }
 }

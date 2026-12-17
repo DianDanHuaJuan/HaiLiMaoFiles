@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +12,9 @@ import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/identity/peer.dart';
 import '../../../../core/network/peer_address.dart';
+import '../../../../core/tv/tv_column_region.dart';
+import '../../../../core/tv/tv_shell_nav.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../nas/presentation/cubits/nas_control_cubit.dart';
 import '../peer_landing.dart';
@@ -35,6 +39,10 @@ class _DevicesPageState extends State<DevicesPage> {
   StreamSubscription<List<OnlinePeer>>? _onlineSub;
   bool _listening = false;
   bool _searching = false;
+
+  /// TV 分栏：选中本机或对端指纹；null 显示右栏空态。
+  String? _tvSelectedId;
+  static const _tvSelfId = '__self__';
 
   @override
   void initState() {
@@ -153,65 +161,365 @@ class _DevicesPageState extends State<DevicesPage> {
       for (final n in _nearby) _DeviceRowData.discovered(n),
     ];
 
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: const Color(0xFF3D8A5A),
-          onRefresh: _refreshDevices,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 112),
-            children: [
-              const SectionHeader(
-                title: '设备',
-                // 占位：日后手动添加对端 IP；暂不展示入口。
-                trailing: SizedBox(width: 36, height: 36),
-              ),
-              const SizedBox(height: 18),
-              BlocBuilder<NasControlCubit, NasControlState>(
-                bloc: serviceLocator.nasControlCubit(),
-                builder: (context, nasState) {
-                  return ValueListenableBuilder<String>(
-                    valueListenable: serviceLocator.hostAddressListenable,
-                    builder: (context, hostIp, _) {
-                      return FutureBuilder<DeviceIdentity>(
-                        future: _identity,
-                        builder: (context, snapshot) {
-                          final name = snapshot.data?.deviceName ?? '本机';
-                          final ip = _displayIp(hostIp);
-                          return _DeviceCard(
-                            emoji: snapshot.data?.emoji ?? '',
-                            title: name,
-                            tags: const [
-                              _DeviceTagLabel(
-                                text: '本机',
-                                color: _tagSelfBlue,
-                              ),
-                            ],
-                            subtitle: _ipLine(
-                              ip: ip,
-                              nasOn: nasState.enabled,
-                            ),
-                            onTap: () =>
-                                context.go(RoutePaths.devicesSelfFiles),
-                            trailing: const Icon(
-                              Icons.chevron_right,
-                              size: 22,
-                              color: Color(0xFFB0ADA6),
-                            ),
-                          );
+    final tv = TvUi.isTv;
+
+    // 选中项已离线/消失时回到空态（对齐 Windows effectiveChatId 清理）。
+    final selectedStillValid = _tvSelectedId == null ||
+        _tvSelectedId == _tvSelfId ||
+        others.any((r) => r.peer?.fingerprint == _tvSelectedId);
+    final effectiveSelectedId = selectedStillValid ? _tvSelectedId : null;
+    if (tv &&
+        !selectedStillValid &&
+        _tvSelectedId != null &&
+        mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tvSelectedId != null) {
+          setState(() => _tvSelectedId = null);
+        }
+      });
+    }
+
+    final listPane = RefreshIndicator(
+      color: const Color(0xFF3D8A5A),
+      onRefresh: _refreshDevices,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(16, tv ? 14 : 20, 16, tv ? 28 : 112),
+        children: [
+          SectionHeader(
+            title: '设备',
+            trailing: tv
+                ? DpadFocusable(
+                    onSelect: () => unawaited(_refreshDevices()),
+                    child: IconButton(
+                      tooltip: '刷新',
+                      onPressed: () => unawaited(_refreshDevices()),
+                      icon: const Icon(Icons.refresh, size: 22),
+                    ),
+                  )
+                : const SizedBox(width: 36, height: 36),
+          ),
+          SizedBox(height: tv ? 18 : 18),
+          BlocBuilder<NasControlCubit, NasControlState>(
+            bloc: serviceLocator.nasControlCubit(),
+            builder: (context, nasState) {
+              return ValueListenableBuilder<String>(
+                valueListenable: serviceLocator.hostAddressListenable,
+                builder: (context, hostIp, _) {
+                  return FutureBuilder<DeviceIdentity>(
+                    future: _identity,
+                    builder: (context, snapshot) {
+                      final name = snapshot.data?.deviceName ?? '本机';
+                      final ip = _displayIp(hostIp);
+                      return _DeviceCard(
+                        emoji: snapshot.data?.emoji ?? '',
+                        title: name,
+                        tags: const [
+                          _DeviceTagLabel(
+                            text: '本机',
+                            color: _tagSelfBlue,
+                          ),
+                        ],
+                        subtitle: _ipLine(
+                          ip: ip,
+                          nasOn: nasState.enabled,
+                        ),
+                        selected: tv && effectiveSelectedId == _tvSelfId,
+                        onTap: () {
+                          if (tv) {
+                            setState(() => _tvSelectedId = _tvSelfId);
+                            return;
+                          }
+                          context.go(RoutePaths.devicesSelfFiles);
                         },
+                        trailing: const Icon(
+                          Icons.chevron_right,
+                          size: 22,
+                          color: Color(0xFFB0ADA6),
+                        ),
                       );
                     },
                   );
                 },
-              ),
-              for (final row in others) ...[
-                const SizedBox(height: 12),
-                _RemoteDeviceCard(data: row),
-              ],
-            ],
+              );
+            },
           ),
+          for (final row in others) ...[
+            SizedBox(height: tv ? 12 : 12),
+            _RemoteDeviceCard(
+              data: row,
+              selected: tv &&
+                  row.peer != null &&
+                  effectiveSelectedId == row.peer!.fingerprint,
+              onTvSelect: tv
+                  ? () => setState(
+                        () => _tvSelectedId = row.peer?.fingerprint,
+                      )
+                  : null,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (!tv) {
+      return Scaffold(
+        body: SafeArea(child: listPane),
+      );
+    }
+
+    // 对齐 Windows：左列表 flex5 + 右详情 flex7；每列独立 DpadRegion。
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 5,
+              child: TvColumnRegion(
+                memoryKey: 'tv_devices_list',
+                // 第二栏左缘：Navigator scope 内找不到侧栏，显式切回。
+                leftEdge: DpadEdgeBehavior.stop,
+                onEdge: (dir) {
+                  if (dir == TraversalDirection.left) {
+                    TvShellNavBridge.requestSideNavFocus();
+                  }
+                },
+                child: listPane,
+              ),
+            ),
+            const VerticalDivider(width: 1, color: Color(0xFFE7E3DA)),
+            Expanded(
+              flex: 7,
+              child: TvColumnRegion(
+                memoryKey: 'tv_devices_detail',
+                child: _TvDeviceDetailPane(
+                  selectedId: effectiveSelectedId,
+                  selfId: _tvSelfId,
+                  others: others,
+                  identityFuture: _identity,
+                  onOpenSelfFiles: () =>
+                      context.go(RoutePaths.devicesSelfFiles),
+                  onOpenPeer: (fp) => unawaited(openPairedPeer(context, fp)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TvDeviceDetailPane extends StatelessWidget {
+  const _TvDeviceDetailPane({
+    required this.selectedId,
+    required this.selfId,
+    required this.others,
+    required this.identityFuture,
+    required this.onOpenSelfFiles,
+    required this.onOpenPeer,
+  });
+
+  final String? selectedId;
+  final String selfId;
+  final List<_DeviceRowData> others;
+  final Future<DeviceIdentity> identityFuture;
+  final VoidCallback onOpenSelfFiles;
+  final ValueChanged<String> onOpenPeer;
+
+  @override
+  Widget build(BuildContext context) {
+    if (selectedId == null) {
+      return const ColoredBox(
+        color: Color(0xFFF7F6F3),
+        child: Center(
+          child: TvFocusAnchor(
+            entry: true,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Text(
+                '选择左侧设备',
+                style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (selectedId == selfId) {
+      return FutureBuilder<DeviceIdentity>(
+        future: identityFuture,
+        builder: (context, snapshot) {
+          final name = snapshot.data?.deviceName ?? '本机';
+          final face = (snapshot.data?.emoji.trim().isNotEmpty ?? false)
+              ? snapshot.data!.emoji.trim()
+              : '🙂';
+          return _TvDeviceDetailBody(
+            title: name,
+            emoji: face,
+            subtitle: '本机文件',
+            actionLabel: '浏览本机文件',
+            onAction: onOpenSelfFiles,
+          );
+        },
+      );
+    }
+
+    _DeviceRowData? row;
+    for (final r in others) {
+      if (r.peer?.fingerprint == selectedId) {
+        row = r;
+        break;
+      }
+    }
+    if (row == null) {
+      return const ColoredBox(
+        color: Color(0xFFF7F6F3),
+        child: Center(
+          child: TvFocusAnchor(
+            entry: true,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Text(
+                '选择左侧设备',
+                style: TextStyle(fontSize: 13, color: Color(0xFF8B867C)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final canFiles = row.kind == _DeviceKind.paired && row.nasOn;
+    return _TvDeviceDetailBody(
+      title: row.title,
+      emoji: row.emoji.isEmpty ? '🙂' : row.emoji,
+      subtitle: row.subtitle,
+      actionLabel: canFiles ? '打开共享文件' : '对端未开 NAS',
+      onAction: canFiles
+          ? () => onOpenPeer(row!.peer!.fingerprint)
+          : null,
+      hint: canFiles
+          ? null
+          : '电视端不支持聊天。请对端开启 NAS 文件服务后再打开。',
+    );
+  }
+}
+
+class _TvDeviceDetailBody extends StatelessWidget {
+  const _TvDeviceDetailBody({
+    required this.title,
+    required this.emoji,
+    required this.subtitle,
+    required this.actionLabel,
+    this.onAction,
+    this.hint,
+  });
+
+  final String title;
+  final String emoji;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback? onAction;
+  final String? hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
+    return ColoredBox(
+      color: const Color(0xFFF7F6F3),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(32, 32, 32, 28),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1A1918),
+              ),
+            ),
+            const SizedBox(height: 36),
+            Center(
+              child: Container(
+                width: 64,
+                height: 64,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF3EC),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(emoji, style: const TextStyle(fontSize: 30)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 13,
+                color: Color(0xFF5C5A55),
+              ),
+            ),
+            const Spacer(),
+            if (hint != null) ...[
+              Text(
+                hint!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: Color(0xFF8B867C),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+            if (onAction != null)
+              DpadFocusable(
+                entry: true,
+                onSelect: onAction,
+                child: FilledButton(
+                  onPressed: onAction,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primary,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    actionLabel,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              )
+            else
+              TvFocusAnchor(
+                entry: true,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    actionLabel,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF8B867C),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -246,15 +554,16 @@ String _ipLine({required String ip, bool nasOn = false}) {
   return '$base · NAS服务';
 }
 
-TextSpan _subtitleSpans(String subtitle) {
+TextSpan _subtitleSpans(String subtitle, {bool compact = false}) {
   const nasSuffix = 'NAS服务';
-  const baseStyle = TextStyle(
-    fontSize: 13,
+  final size = compact ? 12.0 : 13.0;
+  final baseStyle = TextStyle(
+    fontSize: size,
     height: 1.25,
     color: _subtitleGray,
   );
-  const nasStyle = TextStyle(
-    fontSize: 13,
+  final nasStyle = TextStyle(
+    fontSize: size,
     height: 1.25,
     fontWeight: FontWeight.w600,
     color: _nasHintGreen,
@@ -266,7 +575,7 @@ TextSpan _subtitleSpans(String subtitle) {
   return TextSpan(
     children: [
       TextSpan(text: subtitle.substring(0, idx), style: baseStyle),
-      const TextSpan(text: nasSuffix, style: nasStyle),
+      TextSpan(text: nasSuffix, style: nasStyle),
     ],
   );
 }
@@ -340,9 +649,15 @@ class _DeviceRowData {
 enum _DeviceKind { paired, discovered }
 
 class _RemoteDeviceCard extends StatelessWidget {
-  const _RemoteDeviceCard({required this.data});
+  const _RemoteDeviceCard({
+    required this.data,
+    this.selected = false,
+    this.onTvSelect,
+  });
 
   final _DeviceRowData data;
+  final bool selected;
+  final VoidCallback? onTvSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +675,7 @@ class _RemoteDeviceCard extends StatelessWidget {
           title: data.title,
           tags: data.tags,
           subtitle: data.subtitle,
+          selected: selected,
           onTap: () => _onTap(context),
           onLongPress: data.kind == _DeviceKind.paired
               ? () => unawaited(_confirmRevoke(context))
@@ -397,11 +713,21 @@ class _RemoteDeviceCard extends StatelessWidget {
 
   void _onTap(BuildContext context) {
     if (data.kind == _DeviceKind.discovered) {
+      if (TvUi.isTv) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('电视端暂不支持扫码/确认配对，请用手机 App 完成配对')),
+        );
+        return;
+      }
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => DevicePairPage(device: data.discovered!),
         ),
       );
+      return;
+    }
+    if (onTvSelect != null) {
+      onTvSelect!();
       return;
     }
     unawaited(openPairedPeer(context, data.peer!.fingerprint));
@@ -442,6 +768,7 @@ class _DeviceCard extends StatelessWidget {
     this.emoji = '',
     this.onLongPress,
     this.trailing,
+    this.selected = false,
   });
 
   final String emoji;
@@ -451,49 +778,62 @@ class _DeviceCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final Widget? trailing;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
+    final tv = TvUi.isTv;
     final face = emoji.trim().isEmpty ? '🙂' : emoji.trim();
-    return Material(
+    final borderColor = selected ? const Color(0xFF3D8A5A) : _cardBorder;
+    final borderWidth = selected ? 2.0 : 1.25;
+    // TV：对齐 Windows 字号，略增行距留白，避免 1080p 上偏大。
+    final card = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        onLongPress: onLongPress,
-        borderRadius: BorderRadius.circular(20),
+        onLongPress: tv ? null : onLongPress,
+        borderRadius: BorderRadius.circular(18),
         child: Ink(
           decoration: BoxDecoration(
             color: _cardBg,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _cardBorder, width: 1.25),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: borderColor, width: borderWidth),
             boxShadow: [
               BoxShadow(
                 color: const Color(0xFF3D8A5A).withValues(alpha: 0.07),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
               ),
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 5,
+                blurRadius: 4,
                 offset: const Offset(0, 2),
               ),
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
+            padding: EdgeInsets.fromLTRB(
+              tv ? 14 : 14,
+              tv ? 14 : 16,
+              tv ? 14 : 14,
+              tv ? 14 : 16,
+            ),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: tv ? 40 : 44,
+                  height: tv ? 40 : 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: const Color(0xFFEAF3EC),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(face, style: const TextStyle(fontSize: 24)),
+                  child: Text(
+                    face,
+                    style: TextStyle(fontSize: tv ? 20 : 24),
+                  ),
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: tv ? 12 : 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,30 +842,29 @@ class _DeviceCard extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
+                        style: TextStyle(
+                          fontSize: tv ? 14 : 15,
                           fontWeight: FontWeight.w600,
                           height: 1.2,
-                          color: Color(0xFF1A1918),
+                          color: const Color(0xFF1A1918),
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       Text.rich(
-                        _subtitleSpans(subtitle),
+                        _subtitleSpans(subtitle, compact: tv),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
-                // 标签靠右、与展开箭头留间隙，勿贴标题也不贴 trailing。
                 for (final tag in tags)
                   Padding(
-                    padding: const EdgeInsets.only(left: 8, right: 10),
+                    padding: const EdgeInsets.only(left: 8, right: 8),
                     child: Text(
                       tag.text,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: tv ? 11 : 12,
                         fontWeight: FontWeight.w600,
                         color: tag.color,
                         height: 1.2,
@@ -538,6 +877,12 @@ class _DeviceCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!tv) return card;
+    return DpadFocusable(
+      onSelect: onTap,
+      onLongSelect: onLongPress,
+      child: card,
     );
   }
 }

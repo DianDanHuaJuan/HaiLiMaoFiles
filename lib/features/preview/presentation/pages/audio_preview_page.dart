@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -9,6 +10,7 @@ import '../../../../core/file_provider/file_entry.dart';
 import '../../../../core/protocol/nas_api_paths.dart';
 import '../../../../core/storage/external_volume_browser.dart';
 import '../../../../core/storage/media_library_service.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../widgets/nas_audio_session.dart';
 
 /// 单曲音频预览页：点开即播，退出即停。
@@ -256,15 +258,9 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
                           ],
                         ),
                         const SizedBox(height: 20),
-                        IconButton(
-                          onPressed: () => unawaited(_togglePlay()),
-                          iconSize: 64,
-                          color: Colors.white,
-                          icon: Icon(
-                            _playing
-                                ? Icons.pause_circle_filled
-                                : Icons.play_circle_filled,
-                          ),
+                        _PlayPauseButton(
+                          playing: _playing,
+                          onToggle: () => unawaited(_togglePlay()),
                         ),
                       ],
                     ),
@@ -299,5 +295,34 @@ class _AudioPreviewPageState extends State<AudioPreviewPage> {
     final m = (total ~/ 60).toString().padLeft(2, '0');
     final s = (total % 60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+}
+
+class _PlayPauseButton extends StatelessWidget {
+  const _PlayPauseButton({
+    required this.playing,
+    required this.onToggle,
+  });
+
+  final bool playing;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = IconButton(
+      autofocus: TvUi.isTv,
+      onPressed: onToggle,
+      iconSize: TvUi.isTv ? 88 : 64,
+      color: Colors.white,
+      icon: Icon(
+        playing ? Icons.pause_circle_filled : Icons.play_circle_filled,
+      ),
+    );
+    if (!TvUi.isTv) return button;
+    return DpadFocusable(
+      autofocus: true,
+      onSelect: onToggle,
+      child: button,
+    );
   }
 }

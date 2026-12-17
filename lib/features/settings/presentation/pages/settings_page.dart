@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -11,16 +12,24 @@ import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../core/common/app_exception.dart';
+import '../../../../core/identity/device_emoji_presets.dart';
 import '../../../../core/identity/device_identity_service.dart';
 import '../../../../core/storage/storage_path_policy.dart';
 import '../../../../core/storage/storage_root.dart';
 import '../../../../core/storage/storage_root_store.dart';
+import '../../../../core/tv/tv_column_region.dart';
+import '../../../../core/tv/tv_shell_nav.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../../../common/widgets/section_header.dart';
 import '../../../common/widgets/settings_entry_tile.dart';
+import '../../../transfer/presentation/pages/transfers_page.dart';
 import '../../../transfer/presentation/widgets/transfer_live_hint.dart';
 import '../widgets/settings_extra_entry.dart';
 
+enum _SettingsSection { identity, storage, backup, transfers, about }
+
 /// 设置页（Tab2）：设备身份 / 存储位置 / 文件备份 / 传输列表 / 关于。
+/// TV：对齐 Windows 左菜单 + 右详情分栏。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -31,9 +40,31 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late Future<DeviceIdentity> _identity =
       serviceLocator.deviceIdentityService.identity;
+  _SettingsSection _section = _SettingsSection.identity;
+  String _storageLabel = '';
 
   static const _openSourceUrl =
       'https://github.com/DianDanHuaJuan/HaiLiMaoFiles';
+
+  @override
+  void initState() {
+    super.initState();
+    if (TvUi.isTv) {
+      unawaited(_loadStorageLabel());
+    }
+  }
+
+  Future<void> _loadStorageLabel() async {
+    try {
+      final root = await serviceLocator.storageRootStore().ensureCurrent();
+      if (!mounted) return;
+      setState(() {
+        _storageLabel = root.displayName.trim().isNotEmpty
+            ? root.displayName
+            : root.uriOrPath;
+      });
+    } catch (_) {}
+  }
 
   Future<void> _openIdentity(DeviceIdentity? seed) async {
     await context.push(
@@ -46,8 +77,243 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  void _select(_SettingsSection section) {
+    setState(() => _section = section);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (TvUi.isTv) return _buildTvLayout();
+    return _buildPhoneLayout();
+  }
+
+  /// Windows 同款：左菜单 + 右详情；每列独立 DpadRegion。
+  Widget _buildTvLayout() {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 280,
+              child: TvColumnRegion(
+                memoryKey: 'tv_settings_menu',
+                leftEdge: DpadEdgeBehavior.stop,
+                onEdge: (dir) {
+                  if (dir == TraversalDirection.left) {
+                    TvShellNavBridge.requestSideNavFocus();
+                  }
+                },
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 16, 8, 28),
+                  children: [
+                    const SectionHeader(title: '设置'),
+                    const SizedBox(height: 18),
+                    FutureBuilder<DeviceIdentity>(
+                      future: _identity,
+                      builder: (context, snapshot) {
+                        final emoji = snapshot.data?.emoji.trim() ?? '';
+                        final face = emoji.isEmpty ? '🙂' : emoji;
+                        return SettingsGroup(
+                          children: [
+                            SettingsEntryTile(
+                              leading: Container(
+                                width: 34,
+                                height: 34,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEAF3EC),
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  face,
+                                  style: const TextStyle(fontSize: 17),
+                                ),
+                              ),
+                              title: '设备身份',
+                              selected: _section == _SettingsSection.identity,
+                              onTap: () => _select(_SettingsSection.identity),
+                            ),
+                            SettingsEntryTile(
+                              icon: Icons.folder_outlined,
+                              title: '存储位置',
+                              selected: _section == _SettingsSection.storage,
+                              onTap: () => _select(_SettingsSection.storage),
+                            ),
+                            SettingsEntryTile(
+                              icon: Icons.backup_outlined,
+                              title: '文件备份',
+                              selected: _section == _SettingsSection.backup,
+                              onTap: () => _select(_SettingsSection.backup),
+                            ),
+                            SettingsEntryTile(
+                              icon: Icons.swap_vert_circle_outlined,
+                              title: '传输列表',
+                              trailing: const TransferLiveHint(),
+                              selected: _section == _SettingsSection.transfers,
+                              onTap: () => _select(_SettingsSection.transfers),
+                            ),
+                            SettingsEntryTile(
+                              icon: Icons.info_outline,
+                              title: '关于',
+                              selected: _section == _SettingsSection.about,
+                              onTap: () => _select(_SettingsSection.about),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const VerticalDivider(width: 1, color: Color(0xFFE7E3DA)),
+            Expanded(
+              child: TvColumnRegion(
+                memoryKey: 'tv_settings_detail',
+                child: _buildTvDetail(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTvDetail() {
+    switch (_section) {
+      case _SettingsSection.identity:
+        return _TvIdentityEditor(
+          onChanged: () {
+            if (!mounted) return;
+            setState(() {
+              _identity = serviceLocator.deviceIdentityService.identity;
+            });
+          },
+        );
+      case _SettingsSection.storage:
+        return _TvSettingsDetailScaffold(
+          title: '存储位置',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TvDetailCard(
+                child: Text(
+                  _storageLabel.isEmpty ? '读取中…' : _storageLabel,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1A1918),
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '修改共享存储路径请在手机或电脑端操作。',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: Color(0xFF8B867C),
+                ),
+              ),
+            ],
+          ),
+        );
+      case _SettingsSection.backup:
+        return const _TvSettingsDetailScaffold(
+          title: '文件备份',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _TvDetailCard(
+                child: Text(
+                  '备份文件夹',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF1A1918),
+                  ),
+                ),
+              ),
+              SizedBox(height: 18),
+              Text(
+                '备份记录',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1A1918),
+                ),
+              ),
+              SizedBox(height: 8),
+              Text(
+                '最近的立即备份结果，包含成功、跳过和失败数量。',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.35,
+                  color: Color(0xFF8B867C),
+                ),
+              ),
+              SizedBox(height: 20),
+              Text(
+                '还没有可展示的备份记录。\n备份计划请在手机或电脑端配置。',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.45,
+                  color: Color(0xFF8B867C),
+                ),
+              ),
+            ],
+          ),
+        );
+      case _SettingsSection.transfers:
+        return const TransfersPage();
+      case _SettingsSection.about:
+        return _TvSettingsDetailScaffold(
+          title: '关于',
+          child: FutureBuilder<PackageInfo>(
+            future: PackageInfo.fromPlatform(),
+            builder: (context, snapshot) {
+              final version = snapshot.data?.version ?? '…';
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '本软件(海狸猫文件)为免费，开源作品。',
+                    style: TextStyle(
+                      fontSize: 15,
+                      height: 1.4,
+                      color: Color(0xFF1A1918),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const SelectableText(
+                    _openSourceUrl,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: Color(0xFF1A5FAD),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '当前版本：$version',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.35,
+                      color: Color(0xFF8B867C),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+    }
+  }
+
+  Widget _buildPhoneLayout() {
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -185,6 +451,343 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 enum _ShareLocationAction { openFolder }
+
+class _TvSettingsDetailScaffold extends StatelessWidget {
+  const _TvSettingsDetailScaffold({
+    required this.title,
+    required this.child,
+    this.anchorFocus = true,
+  });
+
+  final String title;
+  final Widget child;
+  final bool anchorFocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xFFFCFBF9),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF1A1918),
+            ),
+          ),
+          const SizedBox(height: 22),
+          if (anchorFocus)
+            TvFocusAnchor(entry: true, child: child)
+          else
+            child,
+        ],
+      ),
+    );
+  }
+}
+
+/// TV 设备身份：改名 + 选头像（对齐 Windows / 手机能力）。
+class _TvIdentityEditor extends StatefulWidget {
+  const _TvIdentityEditor({required this.onChanged});
+
+  final VoidCallback onChanged;
+
+  @override
+  State<_TvIdentityEditor> createState() => _TvIdentityEditorState();
+}
+
+class _TvIdentityEditorState extends State<_TvIdentityEditor> {
+  static const _presets = DeviceEmojiPresets.list;
+  static const _surface = Color(0xFFFCFBF9);
+  static const _softGreen = Color(0xFFEAF3EC);
+  static const _muted = Color(0xFF8B867C);
+  static const _ink = Color(0xFF1A1918);
+  static const _primary = Color(0xFF3D8A5A);
+
+  late final TextEditingController _nameController;
+  late final FocusNode _nameFocus;
+  DeviceIdentity? _identity;
+  String _savedName = '';
+  var _nameDirty = false;
+  var _savingName = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController()..addListener(_onNameEdited);
+    _nameFocus = FocusNode();
+    _apply(serviceLocator.deviceIdentityService.cachedIdentity);
+    unawaited(_reload());
+  }
+
+  @override
+  void dispose() {
+    _nameController.removeListener(_onNameEdited);
+    unawaited(_commitNameIfNeeded(showFeedback: false));
+    _nameFocus.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _apply(DeviceIdentity? identity) {
+    if (identity == null) return;
+    _identity = identity;
+    _savedName = identity.deviceName.trim();
+    _nameController.text = _savedName;
+    _nameDirty = false;
+  }
+
+  Future<void> _reload() async {
+    final identity = await serviceLocator.deviceIdentityService.identity;
+    if (!mounted) return;
+    setState(() => _apply(identity));
+  }
+
+  void _onNameEdited() {
+    final dirty = _nameController.text.trim() != _savedName &&
+        _nameController.text.trim().isNotEmpty;
+    if (dirty != _nameDirty && mounted) {
+      setState(() => _nameDirty = dirty);
+    }
+  }
+
+  Future<void> _commitNameIfNeeded({bool showFeedback = true}) async {
+    if (_savingName) return;
+    final next = _nameController.text.trim();
+    if (next.isEmpty) {
+      if (_savedName.isNotEmpty && mounted) {
+        _nameController.text = _savedName;
+        setState(() => _nameDirty = false);
+      }
+      return;
+    }
+    if (next == _savedName) {
+      if (mounted) setState(() => _nameDirty = false);
+      return;
+    }
+    _savingName = true;
+    if (mounted) setState(() {});
+    try {
+      await serviceLocator.deviceIdentityService.rename(next);
+      await serviceLocator.publishLocalIdentityDisplay();
+      _savedName = next;
+      if (mounted) {
+        setState(() {
+          _identity = serviceLocator.deviceIdentityService.cachedIdentity;
+          _nameDirty = false;
+        });
+        widget.onChanged();
+        if (showFeedback) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('设备名已保存')),
+          );
+        }
+      }
+    } finally {
+      _savingName = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _pickEmoji(String emoji) async {
+    if (_identity?.emoji == emoji) return;
+    await serviceLocator.deviceIdentityService.setEmoji(emoji);
+    await serviceLocator.publishLocalIdentityDisplay();
+    if (!mounted) return;
+    setState(() {
+      _identity = serviceLocator.deviceIdentityService.cachedIdentity;
+    });
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedEmoji = _identity?.emoji.trim() ?? '';
+    final face = selectedEmoji.isEmpty ? '🙂' : selectedEmoji;
+
+    return _TvSettingsDetailScaffold(
+      title: '设备身份',
+      anchorFocus: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '设备名',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _muted,
+            ),
+          ),
+          const SizedBox(height: 8),
+          DpadFocusable(
+            entry: true,
+            onSelect: () => _nameFocus.requestFocus(),
+            child: Material(
+              color: _surface,
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _softGreen,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(face, style: const TextStyle(fontSize: 20)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _nameController,
+                        focusNode: _nameFocus,
+                        textInputAction: TextInputAction.done,
+                        maxLength: 32,
+                        maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: _ink,
+                          height: 1.25,
+                        ),
+                        cursorColor: _primary,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          counterText: '',
+                          hintText: '输入设备名',
+                          hintStyle: TextStyle(
+                            color: _muted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: EdgeInsets.symmetric(vertical: 8),
+                        ),
+                        onSubmitted: (_) => unawaited(
+                          _commitNameIfNeeded(showFeedback: true),
+                        ),
+                      ),
+                    ),
+                    if (_nameDirty || _savingName)
+                      DpadFocusable(
+                        onSelect: _savingName
+                            ? null
+                            : () => unawaited(
+                                  _commitNameIfNeeded(showFeedback: true),
+                                ),
+                        child: TextButton(
+                          onPressed: _savingName
+                              ? null
+                              : () => unawaited(
+                                    _commitNameIfNeeded(showFeedback: true),
+                                  ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: _primary,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          child: _savingName
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _primary,
+                                  ),
+                                )
+                              : const Text(
+                                  '保存',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            '设备头像',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _muted,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final item in _presets)
+                DpadFocusable(
+                  onSelect: () => unawaited(_pickEmoji(item)),
+                  effects: const [
+                    DpadScaleEffect(scale: 1.06),
+                    DpadBorderEffect(
+                      width: 2,
+                      color: _primary,
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
+                  ],
+                  child: Material(
+                    color: item == selectedEmoji ? _softGreen : Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => unawaited(_pickEmoji(item)),
+                      child: SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: Center(
+                          child: Text(
+                            item,
+                            style: const TextStyle(fontSize: 22),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TvDetailCard extends StatelessWidget {
+  const _TvDetailCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE7E3DA)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+        child: child,
+      ),
+    );
+  }
+}
 
 class _ShareLocationSheet extends StatefulWidget {
   const _ShareLocationSheet();

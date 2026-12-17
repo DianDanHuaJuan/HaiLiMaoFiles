@@ -9,6 +9,7 @@ import '../../../app/ui/app_dialog.dart';
 import '../../../core/discovery/discovery_service.dart';
 import '../../../core/discovery/peer_registry.dart';
 import '../../../core/network/peer_api_client.dart';
+import '../../../core/tv/tv_ui.dart';
 import '../data/host_endpoints/ping_endpoint.dart';
 
 /// 点进已配对设备前的 HTTPS 探活超时（与 presence 门闸同档）。
@@ -19,6 +20,7 @@ bool _openingPeer = false;
 /// 已配对设备落地页：NAS 开 → 文件预览；否则气泡聊天。
 ///
 /// 连通性由 [openPairedPeer] 的 ping 负责；此处只做 NAS / 聊天分流。
+/// TV：无 NAS 时不进聊天（返回空串，由调用方提示）。
 Future<String> peerLandingPath(String fingerprint) async {
   final online = _onlineOf(fingerprint);
   if (online?.nasService == true) {
@@ -49,6 +51,7 @@ Future<String> peerLandingPath(String fingerprint) async {
     }
   } catch (_) {}
 
+  if (TvUi.isTv) return '';
   return RoutePaths.deviceChatFor(fingerprint);
 }
 
@@ -104,6 +107,15 @@ Future<void> openPairedPeer(
     if (!context.mounted) return;
     _popSpinner(context, spinnerShown);
     spinnerShown = false;
+    if (path.isEmpty) {
+      await AppDialog.alert(
+        context,
+        title: '暂无法在电视端打开',
+        message: '对端未开启 NAS 文件服务。电视端不支持聊天，请用手机 App 访问，'
+            '或请对端开启 NAS 后再试。',
+      );
+      return;
+    }
     // 点进该设备即清列表新消息红点（文字/图片统一走 ChatUnreadStore）。
     serviceLocator.chatUnreadStore().clear(fingerprint);
     context.go(path);

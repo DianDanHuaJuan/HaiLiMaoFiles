@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart'
 import '../common/app_logger.dart';
 import '../common/key_value_store.dart';
 import '../storage/storage_access_diagnostics.dart';
+import '../tv/tv_ui.dart';
 
 /// 本机权限申请/检查。
 ///
@@ -86,6 +87,16 @@ class PermissionService {
     if (_firstLaunchPromptStarted) return;
     if (kv.getBool(storageFirstLaunchPromptedKey) == true) return;
     _firstLaunchPromptStarted = true;
+
+    // TV / Leanback：系统设置页与「所有文件访问」弹窗体验差且易拖死首帧，跳过。
+    if (TvUi.isTv) {
+      await kv.setBool(storageFirstLaunchPromptedKey, true);
+      AppLogger.log(
+        'first-launch storage skipped on TV',
+        scope: 'storage_perm',
+      );
+      return;
+    }
 
     AppLogger.log('first-launch storage prompt begin', scope: 'storage_perm');
     try {

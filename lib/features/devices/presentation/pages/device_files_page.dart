@@ -1,3 +1,4 @@
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +11,7 @@ import '../../../../app/router/peer_session_navigation.dart';
 import '../../../../app/router/route_paths.dart';
 import '../../../../app/ui/app_dialog.dart';
 import '../../../../core/file_provider/file_entry.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../../../home/presentation/grid_selection_chrome.dart';
 import '../../../preview/audio_launcher.dart';
 import '../cubits/device_files_cubit.dart';
@@ -141,17 +143,27 @@ class _DeviceFilesView extends StatelessWidget {
             }
           },
           child: Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: TvUi.isTv ? Colors.transparent : Colors.white,
             appBar: AppBar(
-              backgroundColor: Colors.white,
+              backgroundColor:
+                  TvUi.isTv ? Colors.transparent : Colors.white,
               elevation: 0,
-              leading: IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: () => _handleBack(context, state),
-              ),
+              leading: TvUi.isTv
+                  ? DpadFocusable(
+                      onSelect: () => _handleBack(context, state),
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        onPressed: () => _handleBack(context, state),
+                      ),
+                    )
+                  : IconButton(
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => _handleBack(context, state),
+                    ),
               title: Text(cubit.appBarTitle),
               actions: [
-                if (state.isDirectoryTree &&
+                if (!TvUi.isTv &&
+                    state.isDirectoryTree &&
                     state.treeAnchor != DirectoryTreeAnchor.volumePicker &&
                     !state.selectionMode)
                   _DirectoryMoreMenu(
@@ -165,11 +177,11 @@ class _DeviceFilesView extends StatelessWidget {
                   child: _ExitGridSelectionOffFiles(
                     child: _PeerFileSignals(
                     hintEnabled: !cubit.isSelf,
-                    gridSelect: !state.isDirectoryTree,
+                    gridSelect: !state.isDirectoryTree && !TvUi.isTv,
                     child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 媒体墙 | 目录树；对端右侧聊天入口（与是否 NAS 无关）。
+                      // 媒体墙 | 目录树；对端右侧聊天入口（TV 裁剪聊天）。
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
                         child: Row(
@@ -185,7 +197,9 @@ class _DeviceFilesView extends StatelessWidget {
                               ),
                             ),
                             const Spacer(),
-                            if (!cubit.isSelf && cubit.peerId != null)
+                            if (!TvUi.isTv &&
+                                !cubit.isSelf &&
+                                cubit.peerId != null)
                               _PeerChatAction(peerId: cubit.peerId!),
                           ],
                         ),
@@ -238,7 +252,9 @@ class _DeviceFilesView extends StatelessWidget {
                   ),
                   ),
                 ),
-                if (cubit.canUpload && cubit.peerId != null)
+                if (!TvUi.isTv &&
+                    cubit.canUpload &&
+                    cubit.peerId != null)
                   UploadFloatingActions(
                     peerId: cubit.peerId!,
                     showUploadAction: !state.selectionMode &&
@@ -248,7 +264,9 @@ class _DeviceFilesView extends StatelessWidget {
                     onUploadMediaTap: () => _upload(context, media: true),
                     onUploadFilesTap: () => _upload(context, media: false),
                   ),
-                if (state.selectionMode && state.isDirectoryTree)
+                if (!TvUi.isTv &&
+                    state.selectionMode &&
+                    state.isDirectoryTree)
                   const _DirectoryTreeSelectionBar(),
               ],
             ),
@@ -959,12 +977,12 @@ class _SlidingSegHit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = !enabled ? _disabled : (selected ? _on : _off);
-    return Padding(
+    final hit = Padding(
       padding: padding,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
+          onTap: enabled ? onTap : null,
           borderRadius: BorderRadius.circular(18),
           child: Center(
             child: Opacity(
@@ -992,6 +1010,8 @@ class _SlidingSegHit extends StatelessWidget {
         ),
       ),
     );
+    if (!TvUi.isTv || !enabled) return hit;
+    return DpadFocusable(onSelect: onTap, child: hit);
   }
 }
 
@@ -1797,6 +1817,49 @@ class _PeerFileTouch extends StatelessWidget {
   final FileEntry entry;
   final Widget child;
 
+  void _activate(BuildContext context) {
+    final cubit = context.read<DeviceFilesCubit>();
+    final signals = _PeerFileSignals.maybeOf(context);
+    final peer = signals != null && signals.widget.hintEnabled;
+    final grid = signals != null && signals.widget.gridSelect;
+    final treeSelect = cubit.state.isDirectoryTree &&
+        cubit.state.treeAnchor != DirectoryTreeAnchor.volumePicker;
+    if (cubit.state.selectionMode && grid && entry.isDirectory) {
+      cubit.openEntry(entry);
+      return;
+    }
+    if (cubit.state.selectionMode) {
+      if (treeSelect || !entry.isDirectory) {
+        cubit.toggleSelect(entry);
+      }
+      return;
+    }
+    if (entry.isDirectory) {
+      cubit.openEntry(entry);
+      return;
+    }
+    if (entry.isImage || entry.isVideo) {
+      openFilePreview(context, entry);
+      return;
+    }
+    if (entry.isAudio) {
+      unawaited(
+        openAudioPreview(
+          context: context,
+          entry: entry,
+          isSelf: cubit.isSelf,
+          peerFingerprint: cubit.peerId,
+        ),
+      );
+      return;
+    }
+    if (peer) {
+      signals.showUnpreviewable();
+      return;
+    }
+    openFilePreview(context, entry);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<DeviceFilesCubit>();
@@ -1806,55 +1869,25 @@ class _PeerFileTouch extends StatelessWidget {
     final dragOwned = DragSelectLayer.owns(context);
     final treeSelect = cubit.state.isDirectoryTree &&
         cubit.state.treeAnchor != DirectoryTreeAnchor.volumePicker;
-    return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (cubit.state.selectionMode && grid && entry.isDirectory) {
-            cubit.openEntry(entry);
-            return;
-          }
-          if (cubit.state.selectionMode) {
-            if (treeSelect || !entry.isDirectory) {
-              cubit.toggleSelect(entry);
-            }
-            return;
-          }
-          if (entry.isDirectory) {
-            cubit.openEntry(entry);
-            return;
-          }
-          if (entry.isImage || entry.isVideo) {
-            openFilePreview(context, entry);
-            return;
-          }
-          if (entry.isAudio) {
-            unawaited(
-              openAudioPreview(
-                context: context,
-                entry: entry,
-                isSelf: cubit.isSelf,
-                peerFingerprint: cubit.peerId,
-              ),
-            );
-            return;
-          }
-          if (peer) {
-            signals.showUnpreviewable();
-            return;
-          }
-          openFilePreview(context, entry);
-        },
-        onLongPress: dragOwned || grid || peer
-            ? null
-            : () {
-                if (!cubit.state.selectionMode) {
-                  if (!treeSelect && entry.isDirectory) return;
-                  cubit.enterSelection();
-                  cubit.toggleSelect(entry);
-                }
-              },
-        child: child,
-      );
+    final body = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _activate(context),
+      onLongPress: TvUi.isTv || dragOwned || grid || peer
+          ? null
+          : () {
+              if (!cubit.state.selectionMode) {
+                if (!treeSelect && entry.isDirectory) return;
+                cubit.enterSelection();
+                cubit.toggleSelect(entry);
+              }
+            },
+      child: child,
+    );
+    if (!TvUi.isTv) return body;
+    return DpadFocusable(
+      onSelect: () => _activate(context),
+      child: body,
+    );
   }
 }
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与手机 ic_launcher_background 同色，保证猫描边抗锯齿不露边。 -->
+    <color name="ic_launcher_tv_background">#4A7A54</color>
+</resources>
