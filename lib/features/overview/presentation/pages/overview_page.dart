@@ -11,6 +11,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../app/di/service_locator.dart';
 import '../../../../app/router/peer_session_navigation.dart';
+import '../../../../app/ui/app_dialog.dart';
 import '../../../../app/ui/app_sheet.dart';
 import '../../../../app/ui/app_sheet_body.dart';
 import '../../../../app/ui/sheet_transition_gate.dart';
@@ -1745,7 +1746,76 @@ class _PartnerDeviceTile extends StatelessWidget {
             )
         : null;
     final tv = TvUi.isTv;
-    final tile = Container(
+    final openArea = InkWell(
+      onTap: openPeer,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(tv ? 12 : 14, tv ? 10 : 12, 8, tv ? 10 : 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              peer.name.trim().isEmpty
+                  ? '未命名设备'
+                  : peer.name.trim(),
+              style: TextStyle(
+                fontSize: tv ? 14 : 15,
+                fontWeight: FontWeight.w600,
+                color: linkState == _PartnerLinkState.offline
+                    ? const Color(0xFF6E6B64)
+                    : const Color(0xFF1A1918),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text.rich(
+              TextSpan(
+                style: TextStyle(fontSize: tv ? 11 : 12),
+                children: [
+                  for (var i = 0; i < subtitleBits.length; i++) ...[
+                    if (i > 0)
+                      const TextSpan(
+                        text: ' · ',
+                        style: TextStyle(
+                          color: Color(0xFF8B867C),
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    TextSpan(
+                      text: subtitleBits[i],
+                      style: TextStyle(
+                        fontWeight: i == 0
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: i == 0
+                            ? _statusColor
+                            : (linkState ==
+                                    _PartnerLinkState.offline
+                                ? const Color(0xFF9E9B94)
+                                : const Color(0xFF8B867C)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+    final expandBtn = InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(20),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(tv ? 12 : 16, tv ? 12 : 14, tv ? 12 : 14, tv ? 12 : 14),
+        child: Icon(
+          expanded ? Icons.expand_less : Icons.expand_more,
+          size: tv ? 20 : 22,
+          color: const Color(0xFF8B867C),
+        ),
+      ),
+    );
+    return Container(
       decoration: _cardDecoration,
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -1754,76 +1824,16 @@ class _PartnerDeviceTile extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: InkWell(
-                  onTap: openPeer,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(tv ? 12 : 14, tv ? 10 : 12, 8, tv ? 10 : 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          peer.name.trim().isEmpty
-                              ? '未命名设备'
-                              : peer.name.trim(),
-                          style: TextStyle(
-                            fontSize: tv ? 14 : 15,
-                            fontWeight: FontWeight.w600,
-                            color: linkState == _PartnerLinkState.offline
-                                ? const Color(0xFF6E6B64)
-                                : const Color(0xFF1A1918),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text.rich(
-                          TextSpan(
-                            style: TextStyle(fontSize: tv ? 11 : 12),
-                            children: [
-                              for (var i = 0; i < subtitleBits.length; i++) ...[
-                                if (i > 0)
-                                  const TextSpan(
-                                    text: ' · ',
-                                    style: TextStyle(
-                                      color: Color(0xFF8B867C),
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                TextSpan(
-                                  text: subtitleBits[i],
-                                  style: TextStyle(
-                                    fontWeight: i == 0
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: i == 0
-                                        ? _statusColor
-                                        : (linkState ==
-                                                _PartnerLinkState.offline
-                                            ? const Color(0xFF9E9B94)
-                                            : const Color(0xFF8B867C)),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                child: tv
+                    ? DpadFocusable(
+                        onSelect: openPeer ?? onToggle,
+                        child: openArea,
+                      )
+                    : openArea,
               ),
-              InkWell(
-                onTap: onToggle,
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(tv ? 12 : 16, tv ? 12 : 14, tv ? 12 : 14, tv ? 12 : 14),
-                  child: Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                    size: tv ? 20 : 22,
-                    color: const Color(0xFF8B867C),
-                  ),
-                ),
-              ),
+              tv
+                  ? DpadFocusable(onSelect: onToggle, child: expandBtn)
+                  : expandBtn,
             ],
           ),
           if (expanded) ...[
@@ -1840,12 +1850,24 @@ class _PartnerDeviceTile extends StatelessWidget {
         ],
       ),
     );
-    if (!tv) return tile;
-    return DpadFocusable(
-      onSelect: openPeer ?? onToggle,
-      child: tile,
-    );
   }
+}
+
+Future<void> _confirmDeletePeer(BuildContext context, Peer peer) async {
+  final name = peer.name.trim().isEmpty ? '未命名设备' : peer.name.trim();
+  final ok = await AppDialog.confirm(
+    context,
+    title: '删除本设备',
+    message: '仅本机忘记；对端若仍保留配对，链接时可能会失败',
+    okLabel: '删除',
+    destructive: true,
+  );
+  if (!ok || !context.mounted) return;
+  await serviceLocator.revokePeer(peer.fingerprint);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('已删除「$name」')),
+  );
 }
 
 /// 伙伴详情：按连接态裁剪字段；电量/环图仅「已连接」展示。
@@ -1912,7 +1934,34 @@ class _PartnerDetailBody extends StatelessWidget {
           const SizedBox(height: 14),
           _PartnerRuntimeSection(fingerprint: peer.fingerprint),
         ],
+        const SizedBox(height: 16),
+        _DeletePeerButton(peer: peer),
       ],
+    );
+  }
+}
+
+/// 展开详情底部：删除本机保存的该设备全部信息。
+class _DeletePeerButton extends StatelessWidget {
+  const _DeletePeerButton({required this.peer});
+
+  final Peer peer;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = OutlinedButton(
+      onPressed: () => unawaited(_confirmDeletePeer(context, peer)),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xFFB3261E),
+        side: const BorderSide(color: Color(0xFFE7C8C4)),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+      ),
+      child: const Text('删除本设备'),
+    );
+    if (!TvUi.isTv) return button;
+    return DpadFocusable(
+      onSelect: () => unawaited(_confirmDeletePeer(context, peer)),
+      child: button,
     );
   }
 }

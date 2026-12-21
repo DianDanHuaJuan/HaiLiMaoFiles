@@ -737,16 +737,16 @@ class _RemoteDeviceCard extends StatelessWidget {
     final peer = data.peer!;
     final ok = await AppDialog.confirm(
       context,
-      title: '解除配对',
-      message: '确定忘记「${peer.name}」？双方需各自解除后才能重新配对。',
-      okLabel: '解除',
+      title: '删除本设备',
+      message: '仅本机忘记；对端若仍保留配对，链接时可能会失败',
+      okLabel: '删除',
       destructive: true,
     );
     if (!ok || !context.mounted) return;
     await serviceLocator.revokePeer(peer.fingerprint);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已解除与「${peer.name}」的配对')),
+      SnackBar(content: Text('已删除「${peer.name}」')),
     );
   }
 }

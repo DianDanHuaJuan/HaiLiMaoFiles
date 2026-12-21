@@ -11,6 +11,7 @@ import '../../../core/discovery/peer_registry.dart';
 import '../../../core/network/peer_api_client.dart';
 import '../../../core/tv/tv_ui.dart';
 import '../data/host_endpoints/ping_endpoint.dart';
+import 'pages/device_pair_page.dart';
 
 /// 点进已配对设备前的 HTTPS 探活超时（与 presence 门闸同档）。
 const enterPeerPingTimeout = presencePingGateTimeout;
@@ -55,7 +56,8 @@ Future<String> peerLandingPath(String fingerprint) async {
   return RoutePaths.deviceChatFor(fingerprint);
 }
 
-/// 列表点进：灰灯弹窗拦截；绿灯先 ping，通了再进落地页。
+/// 列表点进：灰灯弹窗拦截；绿灯先 ping。
+/// 200 进入落地页；401 提示重新配对；超时/不可达提示不在线。
 ///
 /// [requireOnline] 为 false 时跳过 UDP 灯（刚配对、announce 可能尚未入表）。
 Future<void> openPairedPeer(
@@ -71,6 +73,7 @@ Future<void> openPairedPeer(
 
   _openingPeer = true;
   var spinnerShown = false;
+  var needRepair = false;
   try {
     if (!context.mounted) return;
     spinnerShown = true;
@@ -94,40 +97,49 @@ Future<void> openPairedPeer(
       ),
     );
 
-    final reachable = await _pingReachable(fingerprint);
+    final ping = await _pingReachable(fingerprint);
     if (!context.mounted) return;
-    if (!reachable) {
+    if (ping != _EnterPeerPing.ok) {
       _popSpinner(context, spinnerShown);
       spinnerShown = false;
-      await _showOffline(context);
-      return;
+      if (ping == _EnterPeerPing.unauthorized) {
+        needRepair = true;
+      } else {
+        await _showOffline(context);
+      }
+    } else {
+      final path = await peerLandingPath(fingerprint);
+      if (!context.mounted) return;
+      _popSpinner(context, spinnerShown);
+      spinnerShown = false;
+      if (path.isEmpty) {
+        await AppDialog.alert(
+          context,
+          title: '暂无法在电视端打开',
+          message: '对端未开启 NAS 文件服务。电视端不支持聊天，请用手机 App 访问，'
+              '或请对端开启 NAS 后再试。',
+        );
+      } else {
+        // 点进该设备即清列表新消息红点（文字/图片统一走 ChatUnreadStore）。
+        serviceLocator.chatUnreadStore().clear(fingerprint);
+        context.go(path);
+      }
     }
-
-    final path = await peerLandingPath(fingerprint);
-    if (!context.mounted) return;
-    _popSpinner(context, spinnerShown);
-    spinnerShown = false;
-    if (path.isEmpty) {
-      await AppDialog.alert(
-        context,
-        title: '暂无法在电视端打开',
-        message: '对端未开启 NAS 文件服务。电视端不支持聊天，请用手机 App 访问，'
-            '或请对端开启 NAS 后再试。',
-      );
-      return;
-    }
-    // 点进该设备即清列表新消息红点（文字/图片统一走 ChatUnreadStore）。
-    serviceLocator.chatUnreadStore().clear(fingerprint);
-    context.go(path);
   } finally {
     if (spinnerShown && context.mounted) {
       _popSpinner(context, true);
     }
     _openingPeer = false;
   }
+  // 配对成功后会再次 openPairedPeer；须先放开重入锁。
+  if (needRepair && context.mounted) {
+    await _showNeedRepair(context, fingerprint);
+  }
 }
 
-Future<bool> _pingReachable(String fingerprint) async {
+enum _EnterPeerPing { ok, unauthorized, unreachable }
+
+Future<_EnterPeerPing> _pingReachable(String fingerprint) async {
   try {
     final response = await serviceLocator.peerApiClient().get(
           fingerprint,
@@ -135,9 +147,12 @@ Future<bool> _pingReachable(String fingerprint) async {
           connectTimeout: enterPeerPingTimeout,
           receiveTimeout: enterPeerPingTimeout,
         );
-    return response != null && response.statusCode == 200;
+    if (response == null) return _EnterPeerPing.unreachable;
+    if (response.statusCode == 200) return _EnterPeerPing.ok;
+    if (response.statusCode == 401) return _EnterPeerPing.unauthorized;
+    return _EnterPeerPing.unreachable;
   } catch (_) {
-    return false;
+    return _EnterPeerPing.unreachable;
   }
 }
 
@@ -148,6 +163,103 @@ Future<void> _showOffline(BuildContext context) {
     title: '设备不在线',
     message: '对端设备当前不在线，无法进入。请确认对方 APP 在前台且已连上同一 Wi‑Fi。',
   );
+}
+
+const _repairGreen = Color(0xFF3D8A5A);
+const _repairGray = Color(0xFF9E9E9E);
+
+ButtonStyle _repairFilledStyle({
+  required Color background,
+  required Color foreground,
+}) {
+  return FilledButton.styleFrom(
+    backgroundColor: background,
+    foregroundColor: foreground,
+    minimumSize: const Size(0, 44),
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+  );
+}
+
+Future<void> _showNeedRepair(BuildContext context, String fingerprint) async {
+  if (!context.mounted) return;
+  final tv = TvUi.isTv;
+  final reconnect = await showDialog<bool>(
+    context: context,
+    useRootNavigator: true,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('无法连接对方'),
+      content: SizedBox(
+        width: 280,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              tv
+                  ? '无法连接对方，请重新输入密码接入'
+                  : '无法连接对方，请重新扫码或者输入密码接入',
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: _repairFilledStyle(
+                      background: _repairGreen,
+                      foreground: Colors.white,
+                    ),
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('重新连接'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    style: _repairFilledStyle(
+                      background: Colors.white,
+                      foreground: _repairGray,
+                    ).copyWith(
+                      side: const WidgetStatePropertyAll(
+                        BorderSide(color: Color(0xFFE0E0E0)),
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('取消'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted || reconnect != true) return;
+
+  final device = _pairTargetOf(fingerprint);
+  if (device == null) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => DevicePairPage(device: device)),
+  );
+}
+
+OnlinePeer? _pairTargetOf(String fingerprint) {
+  final online = _onlineOf(fingerprint);
+  if (online != null) return online;
+  for (final peer in serviceLocator.pairedPeers.value) {
+    if (peer.fingerprint != fingerprint) continue;
+    return OnlinePeer(
+      fingerprint: peer.fingerprint,
+      name: peer.name,
+      brand: peer.brand,
+      model: peer.model,
+      emoji: peer.emoji,
+      address: peer.lastSeenAddress ?? '',
+      lastSeenMillis: 0,
+    );
+  }
+  return null;
 }
 
 void _popSpinner(BuildContext context, bool shown) {

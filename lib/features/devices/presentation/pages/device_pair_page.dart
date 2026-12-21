@@ -5,6 +5,7 @@ import '../../../../app/di/service_locator.dart';
 import '../../../../core/discovery/peer_registry.dart';
 import '../../../../core/network/peer_address.dart';
 import '../../../../core/pairing/pairing_payload.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../../data/datasources/pairing_remote_data_source.dart';
 import '../cubits/pairing_flow_cubit.dart';
 import '../peer_landing.dart';
@@ -175,7 +176,9 @@ class _DevicePairViewState extends State<_DevicePairView> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
               children: [
                 Text(
-                  '请扫描对方连接二维码完成配对；或使用配对密码。',
+                  TvUi.isTv
+                      ? '请使用配对密码完成配对。'
+                      : '请扫描对方连接二维码完成配对；或使用配对密码。',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontSize: 13,
                         color: overviewMuted,
@@ -243,28 +246,47 @@ class _DevicePairViewState extends State<_DevicePairView> {
                 ],
                 const SizedBox(height: 22),
                 // 对齐旧客户端：主按钮扫码 + 次按钮密钥（尺寸/字色贴近概览）
-                ElevatedButton.icon(
-                  onPressed: busy ? null : _openScanner,
-                  style: buttonStyle,
-                  icon: busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                  label: Text(busy ? '正在连接…' : '扫描连接二维码'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : _showPasswordDialog,
-                  style: outlinedStyle,
-                  icon: const Icon(Icons.lock_outline_rounded, size: 18),
-                  label: const Text('配对密码接入'),
-                ),
+                if (!TvUi.isTv) ...[
+                  ElevatedButton.icon(
+                    onPressed: busy ? null : _openScanner,
+                    style: buttonStyle,
+                    icon: busy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                    label: Text(busy ? '正在连接…' : '扫描连接二维码'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (TvUi.isTv)
+                  ElevatedButton.icon(
+                    onPressed: busy ? null : _showPasswordDialog,
+                    style: buttonStyle,
+                    icon: busy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.lock_outline_rounded, size: 18),
+                    label: Text(busy ? '正在连接…' : '配对密码接入'),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : _showPasswordDialog,
+                    style: outlinedStyle,
+                    icon: const Icon(Icons.lock_outline_rounded, size: 18),
+                    label: const Text('配对密码接入'),
+                  ),
               ],
             ),
           ),
