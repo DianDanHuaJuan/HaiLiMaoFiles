@@ -6,11 +6,14 @@ import '../../features/devices/presentation/pages/device_chat_page.dart';
 import '../../features/devices/presentation/pages/device_files_page.dart';
 import '../../features/devices/presentation/pages/devices_page.dart';
 import '../../features/home/presentation/pages/home_shell_page.dart';
+import '../../features/home/presentation/pages/tv_shell_page.dart';
 import '../../features/overview/presentation/pages/overview_page.dart';
 import '../../features/preview/presentation/pages/video_preview_page.dart';
 import '../../features/preview/presentation/preview_args.dart';
 import '../../core/identity/device_identity_service.dart';
+import '../../core/tv/tv_ui.dart';
 import '../../features/settings/presentation/pages/device_identity_page.dart';
+import '../../features/settings/presentation/pages/playback_settings_page.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/transfer/presentation/pages/transfers_page.dart';
 import 'route_paths.dart';
@@ -18,14 +21,19 @@ import 'route_paths.dart';
 /// 三导航路由表（doc/04 §7.2，决策 #16）：
 /// Tab0 概览（初始）/ Tab1 设备（列表级→chat|files）/ Tab2 设置；
 /// 传输、设备详情信息、预览、备份、peer 管理为顶层 push，阶段 2-4 陆续接入。
+/// TV：同路由树，壳换 [TvShellPage]；首屏与焦点均落「概览」。
 GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
   return GoRouter(
     navigatorKey: navigatorKey,
     initialLocation: RoutePaths.overview,
     routes: [
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) =>
-            HomeShellPage(navigationShell: navigationShell),
+        builder: (context, state, navigationShell) {
+          if (TvUi.isTv) {
+            return TvShellPage(navigationShell: navigationShell);
+          }
+          return HomeShellPage(navigationShell: navigationShell);
+        },
         branches: [
           StatefulShellBranch(
             routes: [
@@ -103,6 +111,10 @@ GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
             initialIdentity: extra is DeviceIdentity ? extra : null,
           );
         },
+      ),
+      GoRoute(
+        path: RoutePaths.settingsPlayback,
+        builder: (context, state) => const PlaybackSettingsPage(),
       ),
       GoRoute(
         path: RoutePaths.backupPlans,

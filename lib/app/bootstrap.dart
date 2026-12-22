@@ -9,12 +9,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/common/app_logger.dart';
 import '../core/common/key_value_store.dart';
 import '../core/nas/nas_runtime_ipc.dart';
+import '../core/tv/tv_ui.dart';
 import 'di/service_locator.dart';
 
 /// 启动编排：仅 A 档路径（bindings → prefs → 最小 DI）。
 /// B/C/D 由 [scheduleDeferredStartup] 在首帧后执行；见 doc/启动项梳理与改进方案.md。
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // TV 壳开关须在 runApp / GoRouter 构建前就绪。
+  await TvUi.ensureInitialized();
   if (Platform.isAndroid) {
     FlutterForegroundTask.initCommunicationPort();
     // UI Engine：接收 FGS 配对结果 / 在线快照（见 docs/FGS和UI双引擎交互策略.md）。

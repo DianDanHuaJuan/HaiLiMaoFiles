@@ -1,7 +1,9 @@
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/task/transfer_task.dart';
+import '../../../../core/tv/tv_ui.dart';
 import '../cubits/transfers_cubit.dart';
 
 /// 传输任务列表：进行中 / 排队中 / 最近记录。
@@ -22,20 +24,43 @@ class _TransfersView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tv = TvUi.isTv;
     return Scaffold(
+      backgroundColor: tv ? Colors.transparent : null,
       appBar: AppBar(
+        automaticallyImplyLeading: !tv,
         title: const Text('传输列表'),
         actions: [
-          IconButton(
-            tooltip: '清理已完成',
-            onPressed: () => context.read<TransfersCubit>().clearDone(),
-            icon: const Icon(Icons.cleaning_services_outlined),
-          ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: () => context.read<TransfersCubit>().refresh(),
-            icon: const Icon(Icons.refresh),
-          ),
+          if (tv)
+            DpadFocusable(
+              onSelect: () => context.read<TransfersCubit>().clearDone(),
+              child: IconButton(
+                tooltip: '清理已完成',
+                onPressed: () => context.read<TransfersCubit>().clearDone(),
+                icon: const Icon(Icons.cleaning_services_outlined),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: '清理已完成',
+              onPressed: () => context.read<TransfersCubit>().clearDone(),
+              icon: const Icon(Icons.cleaning_services_outlined),
+            ),
+          if (tv)
+            DpadFocusable(
+              onSelect: () => context.read<TransfersCubit>().refresh(),
+              child: IconButton(
+                tooltip: '刷新',
+                onPressed: () => context.read<TransfersCubit>().refresh(),
+                icon: const Icon(Icons.refresh),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: '刷新',
+              onPressed: () => context.read<TransfersCubit>().refresh(),
+              icon: const Icon(Icons.refresh),
+            ),
         ],
       ),
       body: BlocBuilder<TransfersCubit, TransfersState>(
@@ -59,7 +84,7 @@ class _TransfersView extends StatelessWidget {
           }
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+            padding: EdgeInsets.fromLTRB(12, 8, 12, tv ? 24 : 24),
             children: [
               if (state.liveCount > 0)
                 Padding(
@@ -145,8 +170,10 @@ class _TaskTile extends StatelessWidget {
     final showProgress = task.state == TransferTaskState.transferring ||
         (task.state == TransferTaskState.accepted && task.bytesTransferred > 0);
     final whenMs = task.updatedAtMs ?? task.createdAtMs;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+    final tv = TvUi.isTv;
+    // 与 Windows 同款浅色卡；TV 字号贴近桌面，行距略增。
+    final card = Card(
+      margin: EdgeInsets.only(bottom: tv ? 10 : 8),
       elevation: 0,
       color: const Color(0xFFFCFBF9),
       shape: RoundedRectangleBorder(
@@ -154,13 +181,17 @@ class _TaskTile extends StatelessWidget {
         side: const BorderSide(color: Color(0xFFE7E3DA)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+        padding: EdgeInsets.fromLTRB(12, tv ? 10 : 10, 4, tv ? 10 : 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
               padding: const EdgeInsets.only(left: 8, top: 2),
-              child: Icon(_iconFor(task.type), color: scheme.primary, size: 22),
+              child: Icon(
+                _iconFor(task.type),
+                color: scheme.primary,
+                size: tv ? 20 : 22,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -171,9 +202,9 @@ class _TaskTile extends StatelessWidget {
                     task.fileName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.w600,
-                      fontSize: 15,
+                      fontSize: tv ? 14 : 15,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -182,7 +213,7 @@ class _TaskTile extends StatelessWidget {
                         ? '${_typeLabel(task.type)} · ${_stateLabel(task.state)} · ${_sizeLabel(task.sizeBytes)} · ${_timeLabel(whenMs)}'
                         : '${_typeLabel(task.type)} · ${_stateLabel(task.state)}',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: tv ? 12 : 12,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
@@ -190,7 +221,7 @@ class _TaskTile extends StatelessWidget {
                     const SizedBox(height: 8),
                     LinearProgressIndicator(
                       value: progress,
-                      minHeight: 4,
+                      minHeight: tv ? 4 : 4,
                       borderRadius: BorderRadius.circular(2),
                     ),
                     const SizedBox(height: 4),
@@ -199,7 +230,7 @@ class _TaskTile extends StatelessWidget {
                           ? _sizeLabel(task.bytesTransferred)
                           : '${_sizeLabel(task.bytesTransferred)} / ${_sizeLabel(task.sizeBytes)}',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: tv ? 12 : 12,
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
@@ -210,22 +241,36 @@ class _TaskTile extends StatelessWidget {
                     Text(
                       task.errorMessage!,
                       maxLines: 2,
-                      style: TextStyle(fontSize: 12, color: scheme.error),
+                      style: TextStyle(
+                        fontSize: tv ? 12 : 12,
+                        color: scheme.error,
+                      ),
                     ),
                   ],
                 ],
               ),
             ),
             if (onCancel != null)
-              IconButton(
-                tooltip: '取消',
-                onPressed: onCancel,
-                icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
-              ),
+              tv
+                  ? DpadFocusable(
+                      onSelect: onCancel,
+                      child: IconButton(
+                        tooltip: '取消',
+                        onPressed: onCancel,
+                        icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: '取消',
+                      onPressed: onCancel,
+                      icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
+                    ),
           ],
         ),
       ),
     );
+    if (!tv || onCancel != null) return card;
+    return DpadFocusable(child: card);
   }
 
   IconData _iconFor(TransferTaskType t) => switch (t) {

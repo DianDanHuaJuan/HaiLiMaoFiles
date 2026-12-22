@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:dpad/dpad.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/device/battery_optimization.dart';
 import '../core/device/sleep_disconnect_detector.dart';
 import '../core/discovery/discovery_foreground_guard.dart';
+import '../core/tv/tv_shell_nav.dart';
+import '../core/tv/tv_ui.dart';
 import 'di/service_locator.dart';
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
@@ -155,15 +158,39 @@ class _HailimaoAppState extends State<HailimaoApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final tv = TvUi.isTv;
     return MaterialApp.router(
       title: '海狸猫文件',
-      theme: buildAppTheme(),
+      theme: tv ? buildTvAppTheme() : buildAppTheme(),
       routerConfig: HailimaoApp.router,
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
-        return StableKeyboardInsets(
+        Widget page = StableKeyboardInsets(
           child: child ?? const SizedBox.shrink(),
         );
+        if (tv) {
+          page = Dpad(
+            // 内容页在 Navigator FocusScope 内，左键 leave 找不到侧栏；
+            // 撞墙时桥接回 TvShell 侧栏。
+            onBlockedMove: (direction) {
+              if (direction == TraversalDirection.left) {
+                TvShellNavBridge.requestSideNavFocus();
+              }
+            },
+            theme: const DpadThemeData(
+              effects: [
+                DpadScaleEffect(scale: 1.03),
+                DpadBorderEffect(
+                  width: 2,
+                  color: Color(0xFF3D8A5A),
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                ),
+              ],
+            ),
+            child: page,
+          );
+        }
+        return page;
       },
     );
   }

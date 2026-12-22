@@ -200,3 +200,110 @@ ThemeData buildAppTheme() {
     ),
   );
 }
+
+/// Android TV 主题：对齐 Windows 奶油/叶绿视觉；字号贴近桌面，避免 1080p 偏大。
+ThemeData buildTvAppTheme() {
+  // 与 [buildAppTheme] / Windows 同色板，避免 TV 另起一套深色壳。
+  const scaffoldColor = Color(0xFFF5F4F1);
+  const surfaceColor = Colors.white;
+  const primaryColor = Color(0xFF3D8A5A);
+  const primarySoftColor = Color(0xFFE8F3EB);
+  const textColor = Color(0xFF1A1918);
+  const mutedTextColor = Color(0xFF8B867C);
+  const dividerColor = Color(0xFFE7E3DA);
+  const errorColor = Color(0xFFB64848);
+
+  final colorScheme =
+      ColorScheme.fromSeed(
+        seedColor: primaryColor,
+        brightness: Brightness.light,
+      ).copyWith(
+        primary: primaryColor,
+        onPrimary: Colors.white,
+        secondary: primarySoftColor,
+        onSecondary: textColor,
+        surface: surfaceColor,
+        onSurface: textColor,
+        outline: dividerColor,
+        error: errorColor,
+        onError: Colors.white,
+      );
+
+  final baseTheme = ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    colorScheme: colorScheme,
+    scaffoldBackgroundColor: scaffoldColor,
+  );
+
+  return baseTheme.copyWith(
+    textTheme: baseTheme.textTheme.copyWith(
+      headlineMedium: const TextStyle(
+        color: textColor,
+        fontSize: 26,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.5,
+      ),
+      titleLarge: const TextStyle(
+        color: textColor,
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: const TextStyle(
+        color: textColor,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+      bodyLarge: const TextStyle(
+        color: textColor,
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+      ),
+      bodyMedium: const TextStyle(
+        color: textColor,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      bodySmall: const TextStyle(
+        color: mutedTextColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+    appBarTheme: const AppBarTheme(
+      backgroundColor: scaffoldColor,
+      foregroundColor: textColor,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        color: textColor,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+      ),
+      iconTheme: IconThemeData(size: 22, color: textColor),
+    ),
+    iconTheme: const IconThemeData(size: 22, color: textColor),
+    cardTheme: CardThemeData(
+      color: surfaceColor,
+      elevation: 0,
+      shadowColor: Colors.black.withValues(alpha: 0.05),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      margin: EdgeInsets.zero,
+    ),
+    listTileTheme: const ListTileThemeData(
+      iconColor: textColor,
+      textColor: textColor,
+      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      visualDensity: VisualDensity.compact,
+    ),
+    dividerColor: dividerColor,
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: primaryColor,
+      linearTrackColor: Color(0xFFE7E3DA),
+      circularTrackColor: Color(0xFFE7E3DA),
+    ),
+  );
+}

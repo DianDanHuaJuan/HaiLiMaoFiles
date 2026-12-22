@@ -61,11 +61,17 @@ android {
         }
     }
 
-    // 丢弃 x86_64（模拟器/极少设备）。Flutter 插件会 clear 并写回三 ABI 的
-    // buildTypes.ndk.abiFilters，defaultConfig 里设无效；用 packaging 从最终 APK 剔除。
+    // release/bundle 丢弃 x86/_64（商店包减体积）；debug 保留给 TV/手机模拟器。
+    // Flutter 会改 abiFilters，故用 packaging excludes，且仅在正式构建任务时生效。
     packaging {
         jniLibs {
-            excludes += listOf("**/x86_64/**", "**/x86/**")
+            val stripEmulatorAbis = gradle.startParameter.taskNames.any { name ->
+                name.contains("Release", ignoreCase = true) ||
+                    name.contains("Bundle", ignoreCase = true)
+            }
+            if (stripEmulatorAbis) {
+                excludes += listOf("**/x86_64/**", "**/x86/**")
+            }
         }
     }
 }
