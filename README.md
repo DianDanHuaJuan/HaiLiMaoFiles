@@ -2,7 +2,7 @@
 
 局域网 **对等** 文件互传与 NAS（Flutter Android 应用）：每台设备既可作客户端，也可开启本机 NAS 服务供其它已配对设备浏览与收发文件。无需独立 NAS 服务器。
 
-**版本：** 2.0.0（见 `pubspec.yaml`）· **applicationId：** `com.hailimaofiles`
+**版本：** 2.0.3（见 `pubspec.yaml`）· **applicationId：** `com.hailimaofiles`
 
 > Windows 桌面版见同系列仓库（构建与安装包说明在对应仓的 README / `packaging/windows`）。
 
