@@ -19,7 +19,6 @@ class PlaybackSettingsPage extends StatefulWidget {
 
 class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
   PlaybackPrefs _prefs = const PlaybackPrefs();
-  PlaybackDiagnostics? _diagnostics;
   var _loading = true;
 
   @override
@@ -30,11 +29,9 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
 
   Future<void> _reload() async {
     final prefs = await PlaybackSettings.load();
-    final diagnostics = await PlaybackSettings.loadDiagnostics();
     if (!mounted) return;
     setState(() {
       _prefs = prefs;
-      _diagnostics = diagnostics;
       _loading = false;
     });
   }
@@ -61,79 +58,32 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                 const SizedBox(height: 18),
               ],
               const Text(
-                '默认使用硬件解码。硬件解码失败时会自动改用软件解码，下一次播放仍先尝试硬件解码。',
+                '解码方式',
                 style: TextStyle(
-                  fontSize: 14,
-                  height: 1.45,
-                  color: Color(0xFF8B867C),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1A1918),
                 ),
               ),
-              const SizedBox(height: 18),
-              _OptionGroup(
-                title: '解码方式',
-                children: [
-                  _choice(
-                    title: '硬件解码',
-                    subtitle: '默认方式，尽量使用本机解码芯片，高清更流畅',
-                    selected: _prefs.decode == PlaybackDecodeMode.hardware,
-                    onTap: () => unawaited(
-                      _save(
-                        _prefs.copyWith(decode: PlaybackDecodeMode.hardware),
-                      ),
-                    ),
+              const SizedBox(height: 10),
+              _DecodeChoiceButton(
+                title: '硬件解码',
+                subtitle: '使用硬件GPU解码，默认方式',
+                selected: _prefs.decode == PlaybackDecodeMode.hardware,
+                onTap: () => unawaited(
+                  _save(
+                    _prefs.copyWith(decode: PlaybackDecodeMode.hardware),
                   ),
-                  _choice(
-                    title: '软件解码',
-                    subtitle: '更稳，但高清片源更容易卡顿',
-                    selected: _prefs.decode == PlaybackDecodeMode.software,
-                    onTap: () => unawaited(
-                      _save(
-                        _prefs.copyWith(decode: PlaybackDecodeMode.software),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-              const SizedBox(height: 16),
-              _OptionGroup(
-                title: '播放诊断',
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                    child: _diagnostics == null
-                        ? const Text(
-                            '还没有播放记录。先播一条视频，再回到这里查看实际解码结果。',
-                            style: TextStyle(
-                              fontSize: 14,
-                              height: 1.45,
-                              color: Color(0xFF8B867C),
-                            ),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _DiagLine(
-                                label: '解码',
-                                value: _diagnostics!.decodeLabel,
-                              ),
-                              const SizedBox(height: 8),
-                              _DiagLine(
-                                label: '分辨率',
-                                value: _diagnostics!.resolutionLabel,
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _FocusWrap(
-                  onSelect: () => unawaited(_restoreDefaults()),
-                  child: OutlinedButton(
-                    onPressed: () => unawaited(_restoreDefaults()),
-                    child: const Text('恢复默认'),
+              const SizedBox(height: 10),
+              _DecodeChoiceButton(
+                title: '软件解码',
+                subtitle: '使用CPU软件解码，兼容性更好',
+                selected: _prefs.decode == PlaybackDecodeMode.software,
+                onTap: () => unawaited(
+                  _save(
+                    _prefs.copyWith(decode: PlaybackDecodeMode.software),
                   ),
                 ),
               ),
@@ -152,108 +102,86 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
       body: body,
     );
   }
-
-  Widget _choice({
-    required String title,
-    required String subtitle,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return _FocusWrap(
-      onSelect: onTap,
-      child: ListTile(
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: selected
-            ? const Icon(Icons.check, color: Color(0xFF3D8A5A))
-            : null,
-        onTap: onTap,
-      ),
-    );
-  }
-
-  Future<void> _restoreDefaults() async {
-    await PlaybackSettings.reset();
-    await _reload();
-  }
 }
 
-class _OptionGroup extends StatelessWidget {
-  const _OptionGroup({required this.title, required this.children});
+class _DecodeChoiceButton extends StatelessWidget {
+  const _DecodeChoiceButton({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String title;
-  final List<Widget> children;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF1A1918),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: children),
-        ),
-      ],
-    );
-  }
-}
-
-class _DiagLine extends StatelessWidget {
-  const _DiagLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 64,
-          child: Text(
-            label,
-            style: const TextStyle(fontSize: 14, color: Color(0xFF8B867C)),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF1A1918),
+    final tv = TvUi.isTv;
+    final button = Material(
+      color: selected ? const Color(0xFFEAF3EC) : Colors.white,
+      elevation: tv ? 0 : 2,
+      shadowColor: Colors.black.withValues(alpha: 0.10),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          constraints: BoxConstraints(minHeight: tv ? 68 : 76),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected
+                  ? const Color(0xFF3D8A5A)
+                  : const Color(0xFFE7E3DA),
+              width: selected ? 1.5 : 1,
             ),
           ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: tv ? 15 : 16,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        color: selected
+                            ? const Color(0xFF2F6B45)
+                            : const Color(0xFF1A1918),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: tv ? 11 : 12,
+                        fontWeight: FontWeight.w400,
+                        height: 1.3,
+                        color: const Color(0xFF8B867C),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (selected)
+                const Icon(Icons.check, color: Color(0xFF3D8A5A), size: 22),
+            ],
+          ),
         ),
-      ],
+      ),
     );
-  }
-}
-
-class _FocusWrap extends StatelessWidget {
-  const _FocusWrap({required this.child, required this.onSelect});
-
-  final Widget child;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!TvUi.isTv) return child;
+    if (!tv) return button;
     return DpadFocusable(
-      onSelect: onSelect,
-      child: child,
+      onSelect: onTap,
+      child: button,
     );
   }
 }
