@@ -13,6 +13,7 @@ import '../../features/preview/presentation/preview_args.dart';
 import '../../core/identity/device_identity_service.dart';
 import '../../core/tv/tv_ui.dart';
 import '../../features/settings/presentation/pages/device_identity_page.dart';
+import '../../features/settings/presentation/pages/playback_settings_page.dart';
 import '../../features/settings/presentation/pages/settings_page.dart';
 import '../../features/transfer/presentation/pages/transfers_page.dart';
 import 'route_paths.dart';
@@ -110,6 +111,10 @@ GoRouter buildAppRouter({GlobalKey<NavigatorState>? navigatorKey}) {
             initialIdentity: extra is DeviceIdentity ? extra : null,
           );
         },
+      ),
+      GoRoute(
+        path: RoutePaths.settingsPlayback,
+        builder: (context, state) => const PlaybackSettingsPage(),
       ),
       GoRoute(
         path: RoutePaths.backupPlans,

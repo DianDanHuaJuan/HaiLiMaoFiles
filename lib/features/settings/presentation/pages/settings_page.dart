@@ -25,8 +25,16 @@ import '../../../common/widgets/settings_entry_tile.dart';
 import '../../../transfer/presentation/pages/transfers_page.dart';
 import '../../../transfer/presentation/widgets/transfer_live_hint.dart';
 import '../widgets/settings_extra_entry.dart';
+import 'playback_settings_page.dart';
 
-enum _SettingsSection { identity, storage, backup, transfers, about }
+enum _SettingsSection {
+  identity,
+  storage,
+  backup,
+  transfers,
+  playback,
+  about,
+}
 
 /// 设置页（Tab2）：设备身份 / 存储位置 / 文件备份 / 传输列表 / 关于。
 /// TV：对齐 Windows 左菜单 + 右详情分栏。
@@ -155,6 +163,12 @@ class _SettingsPageState extends State<SettingsPage> {
                               onTap: () => _select(_SettingsSection.transfers),
                             ),
                             SettingsEntryTile(
+                              icon: Icons.play_circle_outline,
+                              title: '播放设置',
+                              selected: _section == _SettingsSection.playback,
+                              onTap: () => _select(_SettingsSection.playback),
+                            ),
+                            SettingsEntryTile(
                               icon: Icons.info_outline,
                               title: '关于',
                               selected: _section == _SettingsSection.about,
@@ -269,6 +283,8 @@ class _SettingsPageState extends State<SettingsPage> {
         );
       case _SettingsSection.transfers:
         return const TransfersPage();
+      case _SettingsSection.playback:
+        return const PlaybackSettingsPage(embedded: true);
       case _SettingsSection.about:
         return _TvSettingsDetailScaffold(
           title: '关于',
@@ -357,6 +373,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: '传输列表',
                       trailing: const TransferLiveHint(),
                       onTap: () => context.push(RoutePaths.transfers),
+                    ),
+                    SettingsEntryTile(
+                      icon: Icons.play_circle_outline,
+                      title: '播放设置',
+                      onTap: () => context.push(RoutePaths.settingsPlayback),
                     ),
                     SettingsEntryTile(
                       icon: Icons.info_outline,
